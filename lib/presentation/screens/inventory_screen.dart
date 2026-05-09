@@ -152,31 +152,38 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           if (!context.mounted) return;
 
                           if (success) {
-                            final reaction = getFeedingReaction(item.foodId);
                             final newPet = ref.read(petProvider);
 
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Row(
-                                  children: [
-                                    Text(foodEmoji(item.foodId),
-                                        style: const TextStyle(fontSize: 20)),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '$reaction  EXP +${food.expValue}',
-                                        style: const TextStyle(fontSize: 14),
+                            // 変身アイテムの場合は専用ダイアログ
+                            if (food.kind != FoodKind.normal && newPet.isTransformed) {
+                              _showTransformDialog(context, newPet);
+                            } else {
+                              // 通常食材
+                              final reaction = getTransformFeedingReaction(
+                                  newPet.form, item.foodId);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Row(
+                                    children: [
+                                      Text(foodEmoji(item.foodId),
+                                          style: const TextStyle(fontSize: 20)),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '$reaction  EXP +${food.expValue}',
+                                          style: const TextStyle(fontSize: 14),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
+                                  duration: const Duration(seconds: 2),
                                 ),
-                                behavior: SnackBarBehavior.floating,
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
+                              );
 
-                            if (previousStage != newPet.stage) {
-                              _showStageUpDialog(context, newPet);
+                              if (previousStage != newPet.stage) {
+                                _showStageUpDialog(context, newPet);
+                              }
                             }
                           } else {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -232,6 +239,49 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       ),
     );
   }
+
+  /// 変身成功ダイアログ
+  void _showTransformDialog(BuildContext context, Pet pet) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            const Text('✨', style: TextStyle(fontSize: 28)),
+            const SizedBox(width: 8),
+            const Text('変身しました！'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PetDisplay(pet: pet, size: 80),
+            const SizedBox(height: 16),
+            Text(
+              '${pet.name}が ${pet.formLabel} の姿になりました！',
+              style: const TextStyle(fontSize: 16),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '3日間、この姿です。',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('すごい！', style: TextStyle(fontSize: 16)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 食材アイテムタイル
@@ -262,7 +312,9 @@ class _FoodItemTile extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.grey.shade100,
+                color: food.kind == FoodKind.normal
+                    ? Colors.grey.shade100
+                    : Colors.purple.shade50,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(emoji, style: const TextStyle(fontSize: 36)),
@@ -297,14 +349,20 @@ class _FoodItemTile extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.green.shade50,
+                          color: food.kind == FoodKind.normal
+                              ? Colors.green.shade50
+                              : Colors.purple.shade50,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          'EXP +${food.expValue}',
+                          food.kind == FoodKind.normal
+                              ? 'EXP +${food.expValue}'
+                              : '✨ 変身アイテム',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.green.shade700,
+                            color: food.kind == FoodKind.normal
+                                ? Colors.green.shade700
+                                : Colors.purple.shade700,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -328,10 +386,17 @@ class _FoodItemTile extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                backgroundColor: food.kind == FoodKind.normal
+                    ? null
+                    : Colors.purple.shade100,
               ),
-              child: Text('$petNameに\nあげる',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13)),
+              child: Text(
+                food.kind == FoodKind.normal
+                    ? '$petNameに\nあげる'
+                    : '使ってみる',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13),
+              ),
             ),
           ],
         ),

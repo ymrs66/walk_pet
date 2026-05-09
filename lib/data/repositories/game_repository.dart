@@ -1,14 +1,25 @@
+import 'dart:math';
+
 import '../datasources/local_datasource.dart';
 import '../models/pet.dart';
 import '../models/inventory_item.dart';
 import '../models/daily_reward_state.dart';
 import '../models/food.dart';
 
+/// ランダム変身の候補
+const _transformableForms = [
+  PetForm.fairy,
+  PetForm.werewolf,
+  PetForm.dwarf,
+];
+
 /// ゲームデータ操作リポジトリ
 class GameRepository {
   final LocalDatasource _datasource;
+  final Random _random;
 
-  GameRepository(this._datasource);
+  GameRepository(this._datasource, {Random? random})
+      : _random = random ?? Random();
 
   // --- Pet ---
 
@@ -22,6 +33,19 @@ class GameRepository {
     final updated = pet.copyWith(exp: pet.exp + expAmount);
     await savePet(updated);
     return updated;
+  }
+
+  /// 変身期限切れチェック。期限切れなら通常姿に戻す。
+  /// 戻り値: 変身が解除されたかどうか。
+  Future<bool> refreshPetFormIfExpired() async {
+    final pet = loadPet();
+    if (!pet.isTransformed) return false;
+    if (!pet.isFormExpired) return false;
+
+    // 期限切れ → 通常姿に戻す
+    final updated = pet.clearForm();
+    await savePet(updated);
+    return true;
   }
 
   // --- Inventory ---
@@ -116,7 +140,7 @@ class GameRepository {
     );
   }
 
-  /// 餌やり: 食材消費 + EXP加算 + Stage更新
+  /// 餌やり: 食材消費 + 食材種別に応じた効果
   Future<({Pet pet, List<InventoryItem> inventory, bool success})> feedPet(
       String foodId) async {
     final food = findFoodById(foodId);
@@ -133,7 +157,56 @@ class GameRepository {
       );
     }
 
-    final updatedPet = await addExp(food.expValue);
+    Pet updatedPet;
+
+    switch (food.kind) {
+      case FoodKind.normal:
+        // 通常食材: EXP加算 + Stage自動更新（従来通り）
+        updatedPet = await addExp(food.expValue);
+
+        // 変身中に通常食材を食べたら変身期限をリフレッシュ（現在から3日後）
+        if (updatedPet.isTransformed) {
+          final extendedUntil =
+              DateTime.now().add(const Duration(days: 3)).toIso8601String();
+          updatedPet = updatedPet.copyWith(formUntilDate: extendedUntil);
+          await savePet(updatedPet);
+        }
+        break;
+
+      case FoodKind.transformRandom:
+        // ランダム変身: EXPは加算しない
+        final selectedForm =
+            _transformableForms[_random.nextInt(_transformableForms.length)];
+        final until =
+            DateTime.now().add(const Duration(days: 3)).toIso8601String();
+        final currentPet = loadPet();
+        updatedPet = currentPet.copyWith(
+          form: selectedForm,
+          formUntilDate: until,
+        );
+        await savePet(updatedPet);
+        break;
+
+      case FoodKind.transformFixed:
+        // 確定変身: targetForm が指定されている場合のみ
+        if (food.targetForm == null) {
+          return (
+            pet: loadPet(),
+            inventory: consumeResult.inventory,
+            success: false,
+          );
+        }
+        final until =
+            DateTime.now().add(const Duration(days: 3)).toIso8601String();
+        final currentPet = loadPet();
+        updatedPet = currentPet.copyWith(
+          form: food.targetForm,
+          formUntilDate: until,
+        );
+        await savePet(updatedPet);
+        break;
+    }
+
     return (
       pet: updatedPet,
       inventory: consumeResult.inventory,

@@ -81,6 +81,65 @@ class PetDialogueResolver {
     ],
   };
 
+  // -------------------------------------------------------
+  // 変身フォーム別セリフ
+  // -------------------------------------------------------
+
+  /// form × emotion → ひとこと文言リスト
+  static const Map<PetForm, Map<PetEmotion, List<String>>> _formDialogues = {
+    PetForm.fairy: {
+      PetEmotion.normal: [
+        'きょうの風、きらきらしてるね♫',
+        'おさんぽの道に魔法をかけたよ',
+        'お花が話しかけてきたよ♪',
+      ],
+      PetEmotion.happy: [
+        'きらきらきら～！✨',
+        'しあわせの魔法、とどけ！',
+        'おなかいっぱい…きらきら♫',
+      ],
+      PetEmotion.hungry: [
+        '魔法のちからが足りない…',
+        'おなかすいたよぅ…',
+        '何かたべたいなぁ…✨',
+      ],
+    },
+    PetForm.werewolf: {
+      PetEmotion.normal: [
+        'たくさん歩いたな！えらいぞ！',
+        '安心しろ、ぼくがついてるぞ',
+        'いい天気だな！走るか？',
+      ],
+      PetEmotion.happy: [
+        'うまいぞぉ！ガオー！',
+        '力がみなぎってくる！',
+        'ありがとう！大事に食べるぞ！',
+      ],
+      PetEmotion.hungry: [
+        '腹が減ったぞ…ガルル…',
+        '何か食べないと力が…',
+        'おなかすいた…でもやさしいぞ',
+      ],
+    },
+    PetForm.dwarf: {
+      PetEmotion.normal: [
+        'いやあ、今日の散歩には語ることが多いね！',
+        'この道、なかなか味があるよ',
+        '知ってるかい？この花はね…',
+      ],
+      PetEmotion.happy: [
+        'これはいい！語らせてくれ！',
+        'うまい！これは記録するぞ！',
+        'おお、これは珍しい♫',
+      ],
+      PetEmotion.hungry: [
+        '話の途中だが…おなかが…',
+        '考えるにはエネルギーが要る…',
+        'まずは腹ごしらえだね！',
+      ],
+    },
+  };
+
   /// stage × emotion × context からひとこと文言を取得
   /// context がマッチした場合はそちらを優先表示
   static String resolve(
@@ -102,6 +161,41 @@ class PetDialogueResolver {
     if (emotionMap == null) return '…';
 
     final list = emotionMap[emotion] ?? emotionMap[PetEmotion.normal] ?? ['…'];
+    return list[DateTime.now().millisecondsSinceEpoch % list.length];
+  }
+
+  /// 変身フォーム専用セリフ解決
+  ///
+  /// 変身中の場合、フォーム別のセリフを返す。
+  /// context が normal 以外なら context セリフを優先。
+  /// 未変身なら通常の resolve にフォールバック。
+  static String resolveForForm(
+    PetForm form,
+    PetStage stage,
+    PetEmotion emotion, {
+    DialogueContext context = DialogueContext.normal,
+  }) {
+    // 未変身なら従来処理
+    if (form == PetForm.normal) {
+      return resolve(stage, emotion, context: context);
+    }
+
+    // context 専用セリフがあればそちらを優先
+    if (context != DialogueContext.normal) {
+      final contextList = _contextDialogues[context];
+      if (contextList != null && contextList.isNotEmpty) {
+        return contextList[
+            DateTime.now().millisecondsSinceEpoch % contextList.length];
+      }
+    }
+
+    // フォーム別セリフ
+    final formMap = _formDialogues[form];
+    if (formMap == null) {
+      return resolve(stage, emotion, context: context);
+    }
+
+    final list = formMap[emotion] ?? formMap[PetEmotion.normal] ?? ['…'];
     return list[DateTime.now().millisecondsSinceEpoch % list.length];
   }
 }

@@ -3,11 +3,18 @@ import '../../data/models/pet_emotion.dart';
 
 /// stage × emotion から画像アセットパスを解決する
 ///
-/// 命名規則: assets/images/pet/{stage}_{emotion}.png
+/// 命名規則:
+///   通常: assets/images/pet/{stage}_{emotion}.png
+///   変身: assets/images/pet/forms/{form}_{emotion}.png
 /// フォールバック: emotion画像なし → normal → 絵文字
 class PetAssetResolver {
   /// アセットベースパス
   static const String _basePath = 'assets/images/pet';
+
+  /// 変身フォーム用ベースパス
+  static const String _formsPath = 'assets/images/pet/forms';
+
+  // --- 通常ペット (既存) ---
 
   /// stage × emotion → アセットパス
   /// 画像ファイルが存在しない可能性があるため、呼び出し側でエラーハンドリングすること
@@ -29,6 +36,32 @@ class PetAssetResolver {
         return 'stage2';
       case PetStage.stage3:
         return 'stage3';
+    }
+  }
+
+  // --- 変身フォーム ---
+
+  /// form × emotion → アセットパス
+  static String formAssetPath(PetForm form, PetEmotion emotion) {
+    return '$_formsPath/${_formName(form)}_${emotion.name}.png';
+  }
+
+  /// フォールバック用: form の normal アセットパス
+  static String formNormalAssetPath(PetForm form) {
+    return '$_formsPath/${_formName(form)}_normal.png';
+  }
+
+  /// Form名 (ファイル名用)
+  static String _formName(PetForm form) {
+    switch (form) {
+      case PetForm.normal:
+        return 'normal'; // 通常はこのパスを使わない
+      case PetForm.fairy:
+        return 'fairy';
+      case PetForm.werewolf:
+        return 'werewolf';
+      case PetForm.dwarf:
+        return 'dwarf';
     }
   }
 

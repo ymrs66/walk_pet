@@ -3,7 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/datasources/local_datasource.dart';
 import 'package:walk_pet/data/repositories/game_repository.dart';
 import 'package:walk_pet/data/models/pet.dart';
-import 'package:walk_pet/data/models/inventory_item.dart';
+
 
 void main() {
   late SharedPreferences prefs;
@@ -91,7 +91,7 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await repo.addFood('kinomi'); // EXP +1 × 5 = 5
       }
-      late var result;
+      late dynamic result;
       for (var i = 0; i < 5; i++) {
         result = await repo.feedPet('kinomi');
       }

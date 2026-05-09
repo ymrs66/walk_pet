@@ -162,13 +162,531 @@ void main() {
 }
 
 
+# ===== FILE: test/feed_transform_test.dart =====
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/data/datasources/local_datasource.dart';
+import 'package:walk_pet/data/repositories/game_repository.dart';
+import 'package:walk_pet/data/models/pet.dart';
+
+/// テスト用の固定 Random（常に指定された値を返す）
+class _FixedRandom implements Random {
+  final int fixedValue;
+  _FixedRandom(this.fixedValue);
+
+  @override
+  int nextInt(int max) => fixedValue % max;
+
+  @override
+  double nextDouble() => 0.0;
+
+  @override
+  bool nextBool() => false;
+}
+
+void main() {
+  late SharedPreferences prefs;
+  late LocalDatasource datasource;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    datasource = LocalDatasource(prefs);
+  });
+
+  group('feedPet: mystery_berry 変身', () {
+    test('在庫がない場合は失敗', () async {
+      final repo = GameRepository(datasource);
+      final result = await repo.feedPet('mystery_berry');
+      expect(result.success, isFalse);
+    });
+
+    test('食べると在庫が1減る', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('mystery_berry');
+      await repo.addFood('mystery_berry');
+
+      final inv1 = repo.loadInventory();
+      final before =
+          inv1.firstWhere((i) => i.foodId == 'mystery_berry').count;
+      expect(before, 2);
+
+      final result = await repo.feedPet('mystery_berry');
+      expect(result.success, isTrue);
+
+      final after = result.inventory
+          .firstWhere((i) => i.foodId == 'mystery_berry')
+          .count;
+      expect(after, 1);
+    });
+
+    test('食べると pet.form != PetForm.normal になる', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('mystery_berry');
+
+      final result = await repo.feedPet('mystery_berry');
+      expect(result.success, isTrue);
+      expect(result.pet.form, isNot(PetForm.normal));
+      expect(result.pet.isTransformed, isTrue);
+    });
+
+    test('formUntilDate が null ではない', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('mystery_berry');
+
+      final result = await repo.feedPet('mystery_berry');
+      expect(result.success, isTrue);
+      expect(result.pet.formUntilDate, isNotNull);
+
+      // ISO8601 文字列としてパースできる
+      final parsed = DateTime.parse(result.pet.formUntilDate!);
+      expect(parsed.isAfter(DateTime.now()), isTrue);
+    });
+
+    test('EXPは増えない', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('mystery_berry');
+
+      final before = repo.loadPet().exp;
+      final result = await repo.feedPet('mystery_berry');
+      expect(result.success, isTrue);
+      expect(result.pet.exp, before);
+    });
+
+    test('固定 Random で変身先を制御できる', () async {
+      // index 0 → fairy, 1 → werewolf, 2 → dwarf
+      final repo = GameRepository(datasource, random: _FixedRandom(0));
+      await repo.addFood('mystery_berry');
+
+      final result = await repo.feedPet('mystery_berry');
+      expect(result.success, isTrue);
+      expect(result.pet.form, PetForm.fairy);
+    });
+
+    test('固定 Random index=2 で dwarf になる', () async {
+      final repo = GameRepository(datasource, random: _FixedRandom(2));
+      await repo.addFood('mystery_berry');
+
+      final result = await repo.feedPet('mystery_berry');
+      expect(result.success, isTrue);
+      expect(result.pet.form, PetForm.dwarf);
+    });
+  });
+
+  group('feedPet: 通常食材の挙動が変わらない', () {
+    test('kinomi を食べるとEXPが1増える', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('kinomi');
+
+      final result = await repo.feedPet('kinomi');
+      expect(result.success, isTrue);
+      expect(result.pet.exp, 1);
+      expect(result.pet.form, PetForm.normal, reason: '通常食材で変身しないこと');
+    });
+
+    test('ninjin を食べるとEXPが3増える', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('ninjin');
+
+      final result = await repo.feedPet('ninjin');
+      expect(result.success, isTrue);
+      expect(result.pet.exp, 3);
+    });
+
+    test('osakana を食べるとEXPが5増える', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('osakana');
+
+      final result = await repo.feedPet('osakana');
+      expect(result.success, isTrue);
+      expect(result.pet.exp, 5);
+    });
+  });
+}
+
+
+# ===== FILE: test/form_dialogue_test.dart =====
+import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/core/pet_dialogue_resolver.dart';
+import 'package:walk_pet/data/models/pet.dart';
+import 'package:walk_pet/data/models/pet_emotion.dart';
+import 'package:walk_pet/presentation/widgets/food_helpers.dart';
+
+void main() {
+  group('PetDialogueResolver: resolveForForm', () {
+    test('PetForm.normal の場合は従来の resolve と同じ結果を返す', () {
+      // 複数回呼んでもクラッシュしないことを確認
+      for (var i = 0; i < 10; i++) {
+        final result = PetDialogueResolver.resolveForForm(
+          PetForm.normal,
+          PetStage.stage1,
+          PetEmotion.normal,
+        );
+        expect(result, isNotEmpty);
+      }
+    });
+
+    test('fairy フォームの normal セリフが返る', () {
+      final results = <String>{};
+      for (var i = 0; i < 100; i++) {
+        results.add(PetDialogueResolver.resolveForForm(
+          PetForm.fairy,
+          PetStage.stage1,
+          PetEmotion.normal,
+        ));
+      }
+      // fairy の normal セリフリストのどれかが返る
+      const expected = [
+        'きょうの風、きらきらしてるね♫',
+        'おさんぽの道に魔法をかけたよ',
+        'お花が話しかけてきたよ♪',
+      ];
+      for (final r in results) {
+        expect(expected, contains(r));
+      }
+    });
+
+    test('werewolf フォームの normal セリフが返る', () {
+      final result = PetDialogueResolver.resolveForForm(
+        PetForm.werewolf,
+        PetStage.stage2,
+        PetEmotion.normal,
+      );
+      const expected = [
+        'たくさん歩いたな！えらいぞ！',
+        '安心しろ、ぼくがついてるぞ',
+        'いい天気だな！走るか？',
+      ];
+      expect(expected, contains(result));
+    });
+
+    test('dwarf フォームの happy セリフが返る', () {
+      final result = PetDialogueResolver.resolveForForm(
+        PetForm.dwarf,
+        PetStage.stage3,
+        PetEmotion.happy,
+      );
+      const expected = [
+        'これはいい！語らせてくれ！',
+        'うまい！これは記録するぞ！',
+        'おお、これは珍しい♫',
+      ];
+      expect(expected, contains(result));
+    });
+
+    test('context が rewardAvailable なら context セリフが優先される (変身中でも)', () {
+      final result = PetDialogueResolver.resolveForForm(
+        PetForm.fairy,
+        PetStage.stage1,
+        PetEmotion.normal,
+        context: DialogueContext.rewardAvailable,
+      );
+      const expected = [
+        'おみやげがあるみたい！',
+        '何かみつけたよ！受け取って！',
+        'プレゼントがとどいてるよ♪',
+      ];
+      expect(expected, contains(result));
+    });
+  });
+
+  group('getTransformFeedingReaction', () {
+    test('通常フォームでは従来のリアクションが返る', () {
+      expect(
+        getTransformFeedingReaction(PetForm.normal, 'kinomi'),
+        'しゃくしゃく食べた！',
+      );
+      expect(
+        getTransformFeedingReaction(PetForm.normal, 'ninjin'),
+        'うれしそうに食べた！',
+      );
+    });
+
+    test('fairy + kinomi → きらきら嬉しそう！', () {
+      expect(
+        getTransformFeedingReaction(PetForm.fairy, 'kinomi'),
+        'きらきら嬉しそう！',
+      );
+    });
+
+    test('werewolf + osakana → 力が湧いてきたみたい！でも優しいまま！', () {
+      expect(
+        getTransformFeedingReaction(PetForm.werewolf, 'osakana'),
+        '力が湧いてきたみたい！でも優しいまま！',
+      );
+    });
+
+    test('dwarf + ninjin → にんじんについて語り始めた！', () {
+      expect(
+        getTransformFeedingReaction(PetForm.dwarf, 'ninjin'),
+        'にんじんについて語り始めた！',
+      );
+    });
+
+    test('存在しない food の場合は通常フォールバック', () {
+      expect(
+        getTransformFeedingReaction(PetForm.fairy, 'unknown_food'),
+        'もぐもぐ食べた！',
+      );
+    });
+
+    test('全フォーム × 全通常食材で専用リアクションが存在する', () {
+      const forms = [PetForm.fairy, PetForm.werewolf, PetForm.dwarf];
+      const foods = ['kinomi', 'ninjin', 'osakana'];
+
+      for (final form in forms) {
+        for (final foodId in foods) {
+          final reaction = getTransformFeedingReaction(form, foodId);
+          // 通常リアクションとは異なるはず
+          final normalReaction = getFeedingReaction(foodId);
+          expect(reaction, isNot(normalReaction),
+              reason: '$form × $foodId should have a unique reaction');
+        }
+      }
+    });
+  });
+}
+
+
+# ===== FILE: test/form_expiry_test.dart =====
+import 'dart:math';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/data/datasources/local_datasource.dart';
+import 'package:walk_pet/data/repositories/game_repository.dart';
+import 'package:walk_pet/data/models/pet.dart';
+
+/// テスト用の固定 Random
+class _FixedRandom implements Random {
+  final int fixedValue;
+  _FixedRandom(this.fixedValue);
+
+  @override
+  int nextInt(int max) => fixedValue % max;
+
+  @override
+  double nextDouble() => 0.0;
+
+  @override
+  bool nextBool() => false;
+}
+
+void main() {
+  late SharedPreferences prefs;
+  late LocalDatasource datasource;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    datasource = LocalDatasource(prefs);
+  });
+
+  group('refreshPetFormIfExpired', () {
+    test('通常姿のペットは何もしない', () async {
+      final repo = GameRepository(datasource);
+      final result = await repo.refreshPetFormIfExpired();
+      expect(result, isFalse);
+      expect(repo.loadPet().form, PetForm.normal);
+    });
+
+    test('変身中で期限内なら何もしない', () async {
+      final repo = GameRepository(datasource, random: _FixedRandom(0));
+      await repo.addFood('mystery_berry');
+      await repo.feedPet('mystery_berry');
+
+      // 変身直後は期限内
+      final result = await repo.refreshPetFormIfExpired();
+      expect(result, isFalse);
+      expect(repo.loadPet().form, isNot(PetForm.normal));
+    });
+
+    test('変身中で期限切れなら通常姿に戻す', () async {
+      final repo = GameRepository(datasource, random: _FixedRandom(0));
+
+      // 手動で期限切れの変身状態を作る
+      final pet = repo.loadPet();
+      final expiredDate =
+          DateTime.now().subtract(const Duration(hours: 1)).toIso8601String();
+      final transformedPet = pet.copyWith(
+        form: PetForm.fairy,
+        formUntilDate: expiredDate,
+      );
+      await repo.savePet(transformedPet);
+
+      expect(repo.loadPet().form, PetForm.fairy);
+
+      final result = await repo.refreshPetFormIfExpired();
+      expect(result, isTrue);
+      expect(repo.loadPet().form, PetForm.normal);
+      expect(repo.loadPet().formUntilDate, isNull);
+    });
+
+    test('formUntilDate が null の変身ペットは通常姿に戻す', () async {
+      final repo = GameRepository(datasource);
+
+      // formUntilDate が null だが変身中の不正状態
+      final pet = repo.loadPet();
+      final badPet = Pet(
+        id: pet.id,
+        name: pet.name,
+        exp: pet.exp,
+        stage: pet.stage,
+        form: PetForm.werewolf,
+        formUntilDate: null,
+      );
+      await repo.savePet(badPet);
+
+      final result = await repo.refreshPetFormIfExpired();
+      expect(result, isTrue);
+      expect(repo.loadPet().form, PetForm.normal);
+    });
+  });
+
+  group('変身中の餌やりで期限延長', () {
+    test('変身中に通常食材を食べると期限がリフレッシュされる', () async {
+      final repo = GameRepository(datasource, random: _FixedRandom(0));
+
+      // 変身させる
+      await repo.addFood('mystery_berry');
+      await repo.feedPet('mystery_berry');
+      final afterTransform = repo.loadPet();
+      expect(afterTransform.isTransformed, isTrue);
+
+      final originalUntil = afterTransform.formUntilDate!;
+
+      // 少し待って (同じテスト内なのでほぼ同時だが)
+      // 通常食材を食べさせる
+      await repo.addFood('kinomi');
+      final result = await repo.feedPet('kinomi');
+      expect(result.success, isTrue);
+
+      // EXPは増えている
+      expect(result.pet.exp, 1);
+
+      // 変身は維持されている
+      expect(result.pet.isTransformed, isTrue);
+      expect(result.pet.form, PetForm.fairy);
+
+      // formUntilDate は更新されている（新しい値）
+      expect(result.pet.formUntilDate, isNotNull);
+      // 少なくとも元の値以上（更新されている）
+      final updatedUntil = DateTime.parse(result.pet.formUntilDate!);
+      final original = DateTime.parse(originalUntil);
+      expect(
+        updatedUntil.isAfter(original) ||
+            updatedUntil.isAtSameMomentAs(original),
+        isTrue,
+      );
+    });
+
+    test('通常状態で通常食材を食べてもformUntilDateは変わらない', () async {
+      final repo = GameRepository(datasource);
+      await repo.addFood('kinomi');
+      final result = await repo.feedPet('kinomi');
+      expect(result.success, isTrue);
+      expect(result.pet.form, PetForm.normal);
+      expect(result.pet.formUntilDate, isNull);
+    });
+  });
+
+  group('Pet model: clearForm / remainingFormDays / isFormExpired', () {
+    test('clearForm で通常姿に戻る', () {
+      const pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        exp: 5,
+        stage: PetStage.stage2,
+        form: PetForm.fairy,
+        formUntilDate: '2099-01-01T00:00:00.000',
+      );
+
+      final cleared = pet.clearForm();
+      expect(cleared.form, PetForm.normal);
+      expect(cleared.formUntilDate, isNull);
+      expect(cleared.exp, 5, reason: 'EXPは維持されること');
+      expect(cleared.stage, PetStage.stage2, reason: 'stageは維持されること');
+    });
+
+    test('remainingFormDays: 未変身なら null', () {
+      const pet = Pet(id: 'test', name: 'テスト');
+      expect(pet.remainingFormDays, isNull);
+    });
+
+    test('remainingFormDays: 期限内なら正の値', () {
+      final future =
+          DateTime.now().add(const Duration(days: 2, hours: 12)).toIso8601String();
+      final pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.fairy,
+        formUntilDate: future,
+      );
+      expect(pet.remainingFormDays, greaterThanOrEqualTo(2));
+    });
+
+    test('remainingFormDays: 期限切れなら 0', () {
+      final past =
+          DateTime.now().subtract(const Duration(hours: 1)).toIso8601String();
+      final pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.fairy,
+        formUntilDate: past,
+      );
+      expect(pet.remainingFormDays, 0);
+    });
+
+    test('isFormExpired: 通常姿は false', () {
+      const pet = Pet(id: 'test', name: 'テスト');
+      expect(pet.isFormExpired, isFalse);
+    });
+
+    test('isFormExpired: 期限内は false', () {
+      final future =
+          DateTime.now().add(const Duration(days: 3)).toIso8601String();
+      final pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.fairy,
+        formUntilDate: future,
+      );
+      expect(pet.isFormExpired, isFalse);
+    });
+
+    test('isFormExpired: 期限切れは true', () {
+      final past =
+          DateTime.now().subtract(const Duration(hours: 1)).toIso8601String();
+      final pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.fairy,
+        formUntilDate: past,
+      );
+      expect(pet.isFormExpired, isTrue);
+    });
+
+    test('isFormExpired: formUntilDate が null なら true', () {
+      const pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.werewolf,
+      );
+      expect(pet.isFormExpired, isTrue);
+    });
+  });
+}
+
+
 # ===== FILE: test/game_repository_test.dart =====
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/datasources/local_datasource.dart';
 import 'package:walk_pet/data/repositories/game_repository.dart';
 import 'package:walk_pet/data/models/pet.dart';
-import 'package:walk_pet/data/models/inventory_item.dart';
+
 
 void main() {
   late SharedPreferences prefs;
@@ -256,13 +774,102 @@ void main() {
       for (var i = 0; i < 5; i++) {
         await repo.addFood('kinomi'); // EXP +1 × 5 = 5
       }
-      late var result;
+      late dynamic result;
       for (var i = 0; i < 5; i++) {
         result = await repo.feedPet('kinomi');
       }
       expect(result.success, isTrue);
       expect(result.pet.exp, 5);
       expect(result.pet.stage, PetStage.stage2);
+    });
+  });
+}
+
+
+# ===== FILE: test/mystery_berry_reward_test.dart =====
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/data/datasources/local_datasource.dart';
+import 'package:walk_pet/data/repositories/game_repository.dart';
+import 'package:walk_pet/data/models/food.dart';
+
+void main() {
+  late SharedPreferences prefs;
+  late LocalDatasource datasource;
+  late GameRepository repo;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    datasource = LocalDatasource(prefs);
+    repo = GameRepository(datasource);
+  });
+
+  group('mystery_berry 報酬', () {
+    test('9999歩では mystery_berry が受け取れない', () async {
+      final result = await repo.claimReward('mystery_berry', 9999);
+      expect(result.success, isFalse);
+      expect(result.rewardState.hasClaimed('mystery_berry'), isFalse);
+    });
+
+    test('10000歩では mystery_berry が受け取れる', () async {
+      final result = await repo.claimReward('mystery_berry', 10000);
+      expect(result.success, isTrue);
+      expect(result.rewardState.hasClaimed('mystery_berry'), isTrue);
+    });
+
+    test('受け取ると inventory に mystery_berry が1個追加される', () async {
+      final result = await repo.claimReward('mystery_berry', 10000);
+      expect(result.success, isTrue);
+      final mysteryBerry =
+          result.inventory.firstWhere((i) => i.foodId == 'mystery_berry');
+      expect(mysteryBerry.count, 1);
+    });
+
+    test('同じ日に二重受取できない', () async {
+      await repo.claimReward('mystery_berry', 10000);
+      final result2 = await repo.claimReward('mystery_berry', 10000);
+      expect(result2.success, isFalse);
+      // 在庫は1つのまま
+      final mysteryBerry =
+          result2.inventory.firstWhere((i) => i.foodId == 'mystery_berry');
+      expect(mysteryBerry.count, 1);
+    });
+  });
+
+  group('既存食材の報酬挙動が変わらない', () {
+    test('kinomi: 1000歩で受取可能', () async {
+      final result = await repo.claimReward('kinomi', 1000);
+      expect(result.success, isTrue);
+      expect(result.rewardState.hasClaimed('kinomi'), isTrue);
+    });
+
+    test('ninjin: 3000歩で受取可能', () async {
+      final result = await repo.claimReward('ninjin', 3000);
+      expect(result.success, isTrue);
+      expect(result.rewardState.hasClaimed('ninjin'), isTrue);
+    });
+
+    test('osakana: 5000歩で受取可能', () async {
+      final result = await repo.claimReward('osakana', 5000);
+      expect(result.success, isTrue);
+      expect(result.rewardState.hasClaimed('osakana'), isTrue);
+    });
+
+    test('既存食材の kind は FoodKind.normal', () {
+      final kinomi = findFoodById('kinomi')!;
+      final ninjin = findFoodById('ninjin')!;
+      final osakana = findFoodById('osakana')!;
+      expect(kinomi.kind, FoodKind.normal);
+      expect(ninjin.kind, FoodKind.normal);
+      expect(osakana.kind, FoodKind.normal);
+    });
+
+    test('mystery_berry の kind は FoodKind.transformRandom', () {
+      final mysteryBerry = findFoodById('mystery_berry')!;
+      expect(mysteryBerry.kind, FoodKind.transformRandom);
+      expect(mysteryBerry.expValue, 0);
+      expect(mysteryBerry.requiredSteps, 10000);
     });
   });
 }
@@ -327,6 +934,218 @@ void main() {
           expect(result, isNotEmpty, reason: '$stage × $emotion');
         }
       }
+    });
+  });
+}
+
+
+# ===== FILE: test/pet_form_display_test.dart =====
+import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/core/pet_asset_resolver.dart';
+import 'package:walk_pet/data/models/pet.dart';
+import 'package:walk_pet/data/models/pet_emotion.dart';
+
+void main() {
+  group('PetAssetResolver: 通常ペット (既存)', () {
+    test('stage × emotion でパスが生成される', () {
+      expect(
+        PetAssetResolver.assetPath(PetStage.stage1, PetEmotion.normal),
+        'assets/images/pet/stage1_normal.png',
+      );
+      expect(
+        PetAssetResolver.assetPath(PetStage.stage2, PetEmotion.happy),
+        'assets/images/pet/stage2_happy.png',
+      );
+      expect(
+        PetAssetResolver.assetPath(PetStage.stage3, PetEmotion.hungry),
+        'assets/images/pet/stage3_hungry.png',
+      );
+    });
+
+    test('normalAssetPath は _normal.png を返す', () {
+      expect(
+        PetAssetResolver.normalAssetPath(PetStage.stage1),
+        'assets/images/pet/stage1_normal.png',
+      );
+    });
+  });
+
+  group('PetAssetResolver: 変身フォーム', () {
+    test('form × emotion でパスが生成される', () {
+      expect(
+        PetAssetResolver.formAssetPath(PetForm.fairy, PetEmotion.normal),
+        'assets/images/pet/forms/fairy_normal.png',
+      );
+      expect(
+        PetAssetResolver.formAssetPath(PetForm.werewolf, PetEmotion.happy),
+        'assets/images/pet/forms/werewolf_happy.png',
+      );
+      expect(
+        PetAssetResolver.formAssetPath(PetForm.dwarf, PetEmotion.hungry),
+        'assets/images/pet/forms/dwarf_hungry.png',
+      );
+    });
+
+    test('formNormalAssetPath は _normal.png を返す', () {
+      expect(
+        PetAssetResolver.formNormalAssetPath(PetForm.fairy),
+        'assets/images/pet/forms/fairy_normal.png',
+      );
+      expect(
+        PetAssetResolver.formNormalAssetPath(PetForm.werewolf),
+        'assets/images/pet/forms/werewolf_normal.png',
+      );
+      expect(
+        PetAssetResolver.formNormalAssetPath(PetForm.dwarf),
+        'assets/images/pet/forms/dwarf_normal.png',
+      );
+    });
+  });
+
+  group('Pet: 変身時の表示プロパティ', () {
+    test('PetForm.normal の場合は既存 stageEmoji が返る', () {
+      const pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        stage: PetStage.stage2,
+        form: PetForm.normal,
+      );
+      expect(pet.isTransformed, isFalse);
+      expect(pet.formEmoji, pet.stageEmoji);
+      expect(pet.formLabel, pet.stageLabel);
+    });
+
+    test('PetForm.fairy の場合は fairy 用の絵文字・ラベルが返る', () {
+      const pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.fairy,
+      );
+      expect(pet.isTransformed, isTrue);
+      expect(pet.formEmoji, '🧚');
+      expect(pet.formLabel, 'かわいい妖精');
+    });
+
+    test('PetForm.werewolf の場合は werewolf 用の絵文字・ラベルが返る', () {
+      const pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.werewolf,
+      );
+      expect(pet.isTransformed, isTrue);
+      expect(pet.formEmoji, '🐺');
+      expect(pet.formLabel, '優しい狼男');
+    });
+
+    test('PetForm.dwarf の場合は dwarf 用の絵文字・ラベルが返る', () {
+      const pet = Pet(
+        id: 'test',
+        name: 'テスト',
+        form: PetForm.dwarf,
+      );
+      expect(pet.isTransformed, isTrue);
+      expect(pet.formEmoji, '🧝');
+      expect(pet.formLabel, 'おしゃべりな小人');
+    });
+  });
+
+  group('PetDisplay: フォールバックチェーン', () {
+    test('happy 画像がない場合は normal パスへフォールバックする設計', () {
+      // formAssetPath(fairy, happy) != formNormalAssetPath(fairy)
+      // → fallbackPath が設定される
+      final emotionPath =
+          PetAssetResolver.formAssetPath(PetForm.fairy, PetEmotion.happy);
+      final normalPath =
+          PetAssetResolver.formNormalAssetPath(PetForm.fairy);
+
+      expect(emotionPath, isNot(normalPath));
+      expect(emotionPath, 'assets/images/pet/forms/fairy_happy.png');
+      expect(normalPath, 'assets/images/pet/forms/fairy_normal.png');
+    });
+
+    test('emotion=normal の場合は fallbackPath が null になる設計', () {
+      final emotionPath =
+          PetAssetResolver.formAssetPath(PetForm.fairy, PetEmotion.normal);
+      final normalPath =
+          PetAssetResolver.formNormalAssetPath(PetForm.fairy);
+
+      // 同じパスなので fallbackPath は不要
+      expect(emotionPath, normalPath);
+    });
+  });
+}
+
+
+# ===== FILE: test/pet_model_test.dart =====
+import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/data/models/pet.dart';
+
+void main() {
+  group('Pet Model', () {
+    test('旧形式のJSONからfromJsonしても落ちないこと（後方互換性）', () {
+      final oldJson = {
+        'id': 'test_1',
+        'name': 'ポチ',
+        'exp': 5,
+        'stage': PetStage.stage2.index,
+        // form, formUntilDate が存在しない
+      };
+
+      final pet = Pet.fromJson(oldJson);
+
+      expect(pet.id, 'test_1');
+      expect(pet.name, 'ポチ');
+      expect(pet.exp, 5);
+      expect(pet.stage, PetStage.stage2);
+      expect(pet.form, PetForm.normal, reason: '旧形式ではformがnormalになること');
+      expect(pet.formUntilDate, isNull);
+      expect(pet.isTransformed, isFalse);
+    });
+
+    test('copyWithで変身状態を変更できること', () {
+      const initialPet = Pet(
+        id: 'test_1',
+        name: 'ポチ',
+        exp: 10,
+        stage: PetStage.stage2,
+      );
+
+      final transformedPet = initialPet.copyWith(form: PetForm.fairy);
+
+      expect(transformedPet.form, PetForm.fairy);
+      expect(transformedPet.isTransformed, isTrue);
+      expect(transformedPet.formLabel, 'かわいい妖精');
+      expect(transformedPet.formEmoji, '🧚');
+      expect(transformedPet.exp, 10, reason: '他のプロパティは維持されること');
+      expect(transformedPet.stage, PetStage.stage2);
+    });
+
+    test('exp変更時のstage判定は従来通り機能すること', () {
+      const pet = Pet(
+        id: 'test_1',
+        name: 'ポチ',
+        exp: 0,
+        form: PetForm.werewolf,
+      );
+
+      final leveledUpPet = pet.copyWith(exp: 15);
+
+      expect(leveledUpPet.exp, 15);
+      expect(leveledUpPet.stage, PetStage.stage3, reason: 'exp15なのでstage3になること');
+      expect(leveledUpPet.form, PetForm.werewolf, reason: 'formは維持されること');
+    });
+    
+    test('formに不正なindexが入っているJSONでもクラッシュしないこと', () {
+      final invalidJson = {
+        'id': 'test_1',
+        'name': 'ポチ',
+        'exp': 5,
+        'stage': PetStage.stage2.index,
+        'form': 999, // 不正なインデックス
+      };
+
+      final pet = Pet.fromJson(invalidJson);
+      expect(pet.form, PetForm.normal);
     });
   });
 }
@@ -536,6 +1355,7 @@ void main() {
 // ignore_for_file: type=lint
 
 import 'package:device_info_plus/src/device_info_plus_web.dart';
+import 'package:permission_handler_html/permission_handler_html.dart';
 import 'package:shared_preferences_web/shared_preferences_web.dart';
 import 'package:url_launcher_web/url_launcher_web.dart';
 import 'package:flutter_web_plugins/flutter_web_plugins.dart';
@@ -543,6 +1363,7 @@ import 'package:flutter_web_plugins/flutter_web_plugins.dart';
 void registerPlugins([final Registrar? pluginRegistrar]) {
   final Registrar registrar = pluginRegistrar ?? webPluginRegistrar;
   DeviceInfoPlusWebPlugin.registerWith(registrar);
+  WebPermissionHandler.registerWith(registrar);
   SharedPreferencesPlugin.registerWith(registrar);
   UrlLauncherPlugin.registerWith(registrar);
   registrar.registerMessageHandler();
@@ -750,11 +1571,18 @@ import '../../data/models/pet_emotion.dart';
 
 /// stage × emotion から画像アセットパスを解決する
 ///
-/// 命名規則: assets/images/pet/{stage}_{emotion}.png
+/// 命名規則:
+///   通常: assets/images/pet/{stage}_{emotion}.png
+///   変身: assets/images/pet/forms/{form}_{emotion}.png
 /// フォールバック: emotion画像なし → normal → 絵文字
 class PetAssetResolver {
   /// アセットベースパス
   static const String _basePath = 'assets/images/pet';
+
+  /// 変身フォーム用ベースパス
+  static const String _formsPath = 'assets/images/pet/forms';
+
+  // --- 通常ペット (既存) ---
 
   /// stage × emotion → アセットパス
   /// 画像ファイルが存在しない可能性があるため、呼び出し側でエラーハンドリングすること
@@ -776,6 +1604,32 @@ class PetAssetResolver {
         return 'stage2';
       case PetStage.stage3:
         return 'stage3';
+    }
+  }
+
+  // --- 変身フォーム ---
+
+  /// form × emotion → アセットパス
+  static String formAssetPath(PetForm form, PetEmotion emotion) {
+    return '$_formsPath/${_formName(form)}_${emotion.name}.png';
+  }
+
+  /// フォールバック用: form の normal アセットパス
+  static String formNormalAssetPath(PetForm form) {
+    return '$_formsPath/${_formName(form)}_normal.png';
+  }
+
+  /// Form名 (ファイル名用)
+  static String _formName(PetForm form) {
+    switch (form) {
+      case PetForm.normal:
+        return 'normal'; // 通常はこのパスを使わない
+      case PetForm.fairy:
+        return 'fairy';
+      case PetForm.werewolf:
+        return 'werewolf';
+      case PetForm.dwarf:
+        return 'dwarf';
     }
   }
 
@@ -876,6 +1730,65 @@ class PetDialogueResolver {
     ],
   };
 
+  // -------------------------------------------------------
+  // 変身フォーム別セリフ
+  // -------------------------------------------------------
+
+  /// form × emotion → ひとこと文言リスト
+  static const Map<PetForm, Map<PetEmotion, List<String>>> _formDialogues = {
+    PetForm.fairy: {
+      PetEmotion.normal: [
+        'きょうの風、きらきらしてるね♫',
+        'おさんぽの道に魔法をかけたよ',
+        'お花が話しかけてきたよ♪',
+      ],
+      PetEmotion.happy: [
+        'きらきらきら～！✨',
+        'しあわせの魔法、とどけ！',
+        'おなかいっぱい…きらきら♫',
+      ],
+      PetEmotion.hungry: [
+        '魔法のちからが足りない…',
+        'おなかすいたよぅ…',
+        '何かたべたいなぁ…✨',
+      ],
+    },
+    PetForm.werewolf: {
+      PetEmotion.normal: [
+        'たくさん歩いたな！えらいぞ！',
+        '安心しろ、ぼくがついてるぞ',
+        'いい天気だな！走るか？',
+      ],
+      PetEmotion.happy: [
+        'うまいぞぉ！ガオー！',
+        '力がみなぎってくる！',
+        'ありがとう！大事に食べるぞ！',
+      ],
+      PetEmotion.hungry: [
+        '腹が減ったぞ…ガルル…',
+        '何か食べないと力が…',
+        'おなかすいた…でもやさしいぞ',
+      ],
+    },
+    PetForm.dwarf: {
+      PetEmotion.normal: [
+        'いやあ、今日の散歩には語ることが多いね！',
+        'この道、なかなか味があるよ',
+        '知ってるかい？この花はね…',
+      ],
+      PetEmotion.happy: [
+        'これはいい！語らせてくれ！',
+        'うまい！これは記録するぞ！',
+        'おお、これは珍しい♫',
+      ],
+      PetEmotion.hungry: [
+        '話の途中だが…おなかが…',
+        '考えるにはエネルギーが要る…',
+        'まずは腹ごしらえだね！',
+      ],
+    },
+  };
+
   /// stage × emotion × context からひとこと文言を取得
   /// context がマッチした場合はそちらを優先表示
   static String resolve(
@@ -897,6 +1810,41 @@ class PetDialogueResolver {
     if (emotionMap == null) return '…';
 
     final list = emotionMap[emotion] ?? emotionMap[PetEmotion.normal] ?? ['…'];
+    return list[DateTime.now().millisecondsSinceEpoch % list.length];
+  }
+
+  /// 変身フォーム専用セリフ解決
+  ///
+  /// 変身中の場合、フォーム別のセリフを返す。
+  /// context が normal 以外なら context セリフを優先。
+  /// 未変身なら通常の resolve にフォールバック。
+  static String resolveForForm(
+    PetForm form,
+    PetStage stage,
+    PetEmotion emotion, {
+    DialogueContext context = DialogueContext.normal,
+  }) {
+    // 未変身なら従来処理
+    if (form == PetForm.normal) {
+      return resolve(stage, emotion, context: context);
+    }
+
+    // context 専用セリフがあればそちらを優先
+    if (context != DialogueContext.normal) {
+      final contextList = _contextDialogues[context];
+      if (contextList != null && contextList.isNotEmpty) {
+        return contextList[
+            DateTime.now().millisecondsSinceEpoch % contextList.length];
+      }
+    }
+
+    // フォーム別セリフ
+    final formMap = _formDialogues[form];
+    if (formMap == null) {
+      return resolve(stage, emotion, context: context);
+    }
+
+    final list = formMap[emotion] ?? formMap[PetEmotion.normal] ?? ['…'];
     return list[DateTime.now().millisecondsSinceEpoch % list.length];
   }
 }
@@ -957,7 +1905,7 @@ import '../config/debug_config.dart';
 
 /// 広告ID設定
 ///
-/// iOS: 本番ID / Android: テストID
+/// iOS: 本番ID / Android: 本番ID
 class AdConfig {
   /// 広告を有効にするか
   /// debugMode時は無効にする
@@ -969,11 +1917,11 @@ class AdConfig {
   static const String _iosRewardAdUnitId =
       'ca-app-pub-7942729921826461/1336397545';
 
-  // ----- Android テストID (Google公式) -----
+  // ----- Android 本番ID -----
   static const String _androidBannerAdUnitId =
-      'ca-app-pub-3940256099942544/6300978111';
+      'ca-app-pub-7942729921826461/2943738047';
   static const String _androidRewardAdUnitId =
-      'ca-app-pub-3940256099942544/5224354917';
+      'ca-app-pub-7942729921826461/1712761860';
 
   /// バナー広告ユニットID (プラットフォーム別)
   static String get bannerAdUnitId =>
@@ -1022,7 +1970,10 @@ class DebugConfig {
 # ===== FILE: lib/data/datasources/health_datasource.dart =====
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:health/health.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../models/health_permission_status.dart';
 
 /// health プラグインのラッパー
@@ -1033,6 +1984,9 @@ class HealthDatasource {
   final Health _health = Health();
   bool _configured = false;
 
+  /// Android ネイティブとの通信チャネル
+  static const _channel = MethodChannel('com.ymdev.walk_pet/health_connect');
+
   /// health プラグインの初期化
   Future<void> configure() async {
     if (_configured) return;
@@ -1042,29 +1996,164 @@ class HealthDatasource {
     debugPrint('[HealthDatasource] configure() 完了');
   }
 
-  /// Android: Health Connect の利用可否を判定
-  /// iOS: 常に true (HealthKit は OS 標準のため利用可能)
-  Future<bool> isHealthConnectAvailable() async {
-    if (!Platform.isAndroid) return true; // iOS は常に利用可能
+  // =============================================================
+  // Health Connect 可否判定 (Android 専用)
+  // =============================================================
+
+  /// Android: Health Connect の利用可否を詳細に判定
+  /// iOS: 常に null (HealthKit は OS 標準のため利用可能)
+  ///
+  /// 戻り値:
+  ///   null            → 利用可能 (正常続行)
+  ///   unavailable     → 未対応 / 未インストール
+  ///   updateRequired  → 更新が必要
+  ///   error           → 判定中にエラー
+  Future<HealthPermissionStatus?> checkHealthConnectStatus() async {
+    if (!Platform.isAndroid) return null; // iOS は常に利用可能
+
     try {
+      // Android version 情報を出力
+      debugPrint('[HealthDatasource] ===== Health Connect 可否判定 =====');
+      debugPrint('[HealthDatasource] Platform.operatingSystemVersion=${Platform.operatingSystemVersion}');
+
+      // MethodChannel で正確な SDK int を取得
+      int? sdkInt;
+      try {
+        sdkInt = await _channel.invokeMethod<int>('getAndroidSdkInt');
+      } catch (_) {
+        // MethodChannel 未接続時は無視
+      }
+      debugPrint('[HealthDatasource] Android SDK_INT=$sdkInt');
+
       final status = await _health.getHealthConnectSdkStatus();
-      final available = status == HealthConnectSdkStatus.sdkAvailable;
-      debugPrint('[HealthDatasource] Health Connect available=$available (status=$status)');
-      return available;
-    } catch (e) {
+      debugPrint('[HealthDatasource] getHealthConnectSdkStatus() → $status');
+
+      switch (status) {
+        case HealthConnectSdkStatus.sdkAvailable:
+          debugPrint('[HealthDatasource] → SDK 利用可能');
+          return null; // 正常続行
+
+        case HealthConnectSdkStatus.sdkUnavailableProviderUpdateRequired:
+          debugPrint('[HealthDatasource] → SDK 更新が必要');
+          return HealthPermissionStatus.updateRequired;
+
+        default:
+          // sdkUnavailable, null, その他
+          debugPrint('[HealthDatasource] → SDK 利用不可 (status=$status)');
+          return HealthPermissionStatus.unavailable;
+      }
+    } catch (e, stackTrace) {
       debugPrint('[HealthDatasource] Health Connect check error: $e');
-      return false;
+      debugPrint('[HealthDatasource] stackTrace: $stackTrace');
+      return HealthPermissionStatus.error;
     }
   }
 
+  /// 後方互換: bool を返す簡易版
+  Future<bool> isHealthConnectAvailable() async {
+    final status = await checkHealthConnectStatus();
+    return status == null; // null = 利用可能
+  }
+
+  // =============================================================
+  // ACTIVITY_RECOGNITION 権限 (Android 専用)
+  // =============================================================
+
+  /// Android: ACTIVITY_RECOGNITION ランタイム権限を要求
+  /// iOS では呼ばない (HealthKit は別途 requestAuthorization で処理)
+  ///
+  /// 戻り値:
+  ///   null               → 許可された (正常続行)
+  ///   denied             → 拒否 (再要求可能)
+  ///   permanentlyDenied  → 永続拒否 (ダイアログ非表示)
+  ///   error              → エラー
+  Future<HealthPermissionStatus?> _requestActivityRecognition() async {
+    if (!Platform.isAndroid) return null;
+
+    try {
+      debugPrint('[HealthDatasource] ===== ACTIVITY_RECOGNITION 権限要求 =====');
+
+      // request 前の状態を確認
+      final preStatus = await Permission.activityRecognition.status;
+      debugPrint('[HealthDatasource] request 前: status=$preStatus');
+      debugPrint('[HealthDatasource]   isGranted=${preStatus.isGranted}');
+      debugPrint('[HealthDatasource]   isDenied=${preStatus.isDenied}');
+      debugPrint('[HealthDatasource]   isPermanentlyDenied=${preStatus.isPermanentlyDenied}');
+      debugPrint('[HealthDatasource]   isRestricted=${preStatus.isRestricted}');
+      debugPrint('[HealthDatasource]   isLimited=${preStatus.isLimited}');
+
+      // 既に許可済みならスキップ
+      if (preStatus.isGranted) {
+        debugPrint('[HealthDatasource] → 既に許可済み');
+        return null;
+      }
+
+      // 既に永続拒否なら request しても意味がない
+      if (preStatus.isPermanentlyDenied) {
+        debugPrint('[HealthDatasource] → request 前に既に permanentlyDenied');
+        return HealthPermissionStatus.permanentlyDenied;
+      }
+
+      // 権限要求
+      debugPrint('[HealthDatasource] Permission.activityRecognition.request() 実行中...');
+      final result = await Permission.activityRecognition.request();
+      debugPrint('[HealthDatasource] request 結果: $result');
+      debugPrint('[HealthDatasource]   isGranted=${result.isGranted}');
+      debugPrint('[HealthDatasource]   isDenied=${result.isDenied}');
+      debugPrint('[HealthDatasource]   isPermanentlyDenied=${result.isPermanentlyDenied}');
+      debugPrint('[HealthDatasource]   isRestricted=${result.isRestricted}');
+      debugPrint('[HealthDatasource]   isLimited=${result.isLimited}');
+
+      if (result.isGranted) {
+        debugPrint('[HealthDatasource] → 許可された');
+        return null;
+      }
+
+      if (result.isPermanentlyDenied) {
+        debugPrint('[HealthDatasource] → 永続拒否 (permanentlyDenied)');
+        return HealthPermissionStatus.permanentlyDenied;
+      }
+
+      debugPrint('[HealthDatasource] → 拒否 (denied)');
+      return HealthPermissionStatus.denied;
+    } catch (e, stackTrace) {
+      debugPrint('[HealthDatasource] ACTIVITY_RECOGNITION error: $e');
+      debugPrint('[HealthDatasource] stackTrace: $stackTrace');
+      return HealthPermissionStatus.error;
+    }
+  }
+
+  // =============================================================
+  // 歩数読み取り権限
+  // =============================================================
+
   /// 歩数読み取り権限をリクエスト
   Future<HealthPermissionStatus> requestStepPermission() async {
-    debugPrint('[HealthDatasource] requestStepPermission() 開始');
+    debugPrint('[HealthDatasource] ===== requestStepPermission() 開始 =====');
     try {
       // Android: Health Connect が利用できるか先にチェック
-      if (!await isHealthConnectAvailable()) {
-        debugPrint('[HealthDatasource] → unavailable');
-        return HealthPermissionStatus.unavailable;
+      if (Platform.isAndroid) {
+        final hcStatus = await checkHealthConnectStatus();
+        debugPrint('[HealthDatasource] checkHealthConnectStatus() → $hcStatus');
+
+        if (hcStatus != null) {
+          // null でなければ問題あり → そのステータスを返す
+          debugPrint('[HealthDatasource] → Health Connect 利用不可: $hcStatus');
+          return hcStatus;
+        }
+
+        // Android: ACTIVITY_RECOGNITION 権限を要求
+        final arStatus = await _requestActivityRecognition();
+        debugPrint('[HealthDatasource] _requestActivityRecognition() → $arStatus');
+
+        if (arStatus != null) {
+          // null でなければ問題あり → そのステータスを返す
+          debugPrint('[HealthDatasource] → ACTIVITY_RECOGNITION 問題: $arStatus');
+          return arStatus;
+        }
+      } else {
+        // iOS: HealthKit は常に利用可能
+        debugPrint('[HealthDatasource] iOS: HealthKit フロー');
       }
 
       await configure();
@@ -1083,8 +2172,9 @@ class HealthDatasource {
           : HealthPermissionStatus.denied;
       debugPrint('[HealthDatasource] requestAuthorization() → $result (granted=$granted)');
       return result;
-    } catch (e) {
+    } catch (e, stackTrace) {
       debugPrint('[HealthDatasource] requestStepPermission() error: $e');
+      debugPrint('[HealthDatasource] stackTrace: $stackTrace');
       return HealthPermissionStatus.error;
     }
   }
@@ -1094,9 +2184,12 @@ class HealthDatasource {
     debugPrint('[HealthDatasource] checkStepPermission() 開始');
     try {
       // Android: Health Connect が利用できるか先にチェック
-      if (!await isHealthConnectAvailable()) {
-        debugPrint('[HealthDatasource] → unavailable');
-        return HealthPermissionStatus.unavailable;
+      if (Platform.isAndroid) {
+        final hcStatus = await checkHealthConnectStatus();
+        if (hcStatus != null) {
+          debugPrint('[HealthDatasource] → Health Connect 問題: $hcStatus');
+          return hcStatus;
+        }
       }
 
       await configure();
@@ -1117,8 +2210,9 @@ class HealthDatasource {
         debugPrint('[HealthDatasource] checkStepPermission() → denied (hasPermissions=$hasPermissions)');
         return HealthPermissionStatus.denied;
       }
-    } catch (e) {
+    } catch (e, stackTrace) {
       debugPrint('[HealthDatasource] checkStepPermission() error: $e');
+      debugPrint('[HealthDatasource] stackTrace: $stackTrace');
       return HealthPermissionStatus.error;
     }
   }
@@ -1139,6 +2233,72 @@ class HealthDatasource {
     } catch (e) {
       debugPrint('[HealthDatasource] getTodayTotalSteps() error: $e');
       return null;
+    }
+  }
+
+  // =============================================================
+  // Health Connect ヘルパー (Android 専用)
+  // =============================================================
+
+  /// Health Connect を Google Play Store からインストール
+  Future<bool> installHealthConnect() async {
+    debugPrint('[HealthDatasource] installHealthConnect() 開始');
+    try {
+      final uri = Uri.parse(
+        'https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata',
+      );
+      final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      debugPrint('[HealthDatasource] installHealthConnect() → launched=$launched');
+      return launched;
+    } catch (e) {
+      debugPrint('[HealthDatasource] installHealthConnect() error: $e');
+      return false;
+    }
+  }
+
+  /// Health Connect の設定画面を開く
+  ///
+  /// 1. MethodChannel で Health Connect 設定画面を直接起動
+  /// 2. 失敗時は Play Store にフォールバック
+  Future<bool> openHealthConnect() async {
+    debugPrint('[HealthDatasource] openHealthConnect() 開始');
+
+    // Android: MethodChannel で設定画面を直接起動
+    if (Platform.isAndroid) {
+      try {
+        final result = await _channel.invokeMethod<bool>('openHealthConnectSettings');
+        debugPrint('[HealthDatasource] openHealthConnectSettings() → $result');
+        if (result == true) return true;
+      } catch (e) {
+        debugPrint('[HealthDatasource] MethodChannel 呼び出し失敗: $e');
+      }
+    }
+
+    // フォールバック: Play Store を開く
+    try {
+      debugPrint('[HealthDatasource] Play Store フォールバック');
+      final launched = await launchUrl(
+        Uri.parse('https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata'),
+        mode: LaunchMode.externalApplication,
+      );
+      debugPrint('[HealthDatasource] openHealthConnect() Play Store → launched=$launched');
+      return launched;
+    } catch (e) {
+      debugPrint('[HealthDatasource] openHealthConnect() error: $e');
+      return false;
+    }
+  }
+
+  /// アプリ設定画面を開く (permanentlyDenied 時に使用)
+  Future<bool> openAppSettingsPage() async {
+    debugPrint('[HealthDatasource] openAppSettingsPage() 開始');
+    try {
+      final result = await openAppSettings();
+      debugPrint('[HealthDatasource] openAppSettingsPage() → $result');
+      return result;
+    } catch (e) {
+      debugPrint('[HealthDatasource] openAppSettingsPage() error: $e');
+      return false;
     }
   }
 }
@@ -1347,6 +2507,15 @@ class DailyRewardState {
 
 
 # ===== FILE: lib/data/models/food.dart =====
+import 'pet.dart';
+
+/// 食材の種別
+enum FoodKind {
+  normal,
+  transformRandom,
+  transformFixed,
+}
+
 /// 食材モデル
 class Food {
   final String id;
@@ -1354,6 +2523,8 @@ class Food {
   final int expValue;
   final int requiredSteps;
   final String description; // 世界観サブ文言
+  final FoodKind kind;
+  final PetForm? targetForm;
 
   const Food({
     required this.id,
@@ -1361,6 +2532,8 @@ class Food {
     required this.expValue,
     required this.requiredSteps,
     this.description = '',
+    this.kind = FoodKind.normal,
+    this.targetForm,
   });
 
   Map<String, dynamic> toJson() => {
@@ -1368,14 +2541,30 @@ class Food {
         'name': name,
         'expValue': expValue,
         'requiredSteps': requiredSteps,
+        'kind': kind.index,
+        'targetForm': targetForm?.index,
       };
 
-  factory Food.fromJson(Map<String, dynamic> json) => Food(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        expValue: json['expValue'] as int,
-        requiredSteps: json['requiredSteps'] as int,
-      );
+  factory Food.fromJson(Map<String, dynamic> json) {
+    final kindIndex = json['kind'] as int?;
+    final kind = (kindIndex != null && kindIndex >= 0 && kindIndex < FoodKind.values.length)
+        ? FoodKind.values[kindIndex]
+        : FoodKind.normal;
+
+    final targetFormIndex = json['targetForm'] as int?;
+    final targetForm = (targetFormIndex != null && targetFormIndex >= 0 && targetFormIndex < PetForm.values.length)
+        ? PetForm.values[targetFormIndex]
+        : null;
+
+    return Food(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      expValue: json['expValue'] as int,
+      requiredSteps: json['requiredSteps'] as int,
+      kind: kind,
+      targetForm: targetForm,
+    );
+  }
 }
 
 /// マスターデータ: 全食材一覧
@@ -1401,6 +2590,14 @@ const List<Food> allFoods = [
     requiredSteps: 5000,
     description: 'ちょっと特別なごちそう',
   ),
+  Food(
+    id: 'mystery_berry',
+    name: '？の木の実',
+    expValue: 0,
+    requiredSteps: 10000,
+    description: '食べると不思議な姿に変わるかも',
+    kind: FoodKind.transformRandom,
+  ),
 ];
 
 /// IDから食材を検索
@@ -1422,11 +2619,19 @@ enum HealthPermissionStatus {
   /// 許可済み
   granted,
 
-  /// 拒否された
+  /// 拒否された (再要求可能)
   denied,
+
+  /// 永続的に拒否された (ダイアログが再表示されない)
+  /// Android: ACTIVITY_RECOGNITION が permanentlyDenied
+  permanentlyDenied,
 
   /// 利用不可 (未対応端末 / Health Connect未導入等)
   unavailable,
+
+  /// Health Connect の更新が必要
+  /// Android: sdkUnavailableProviderUpdateRequired
+  updateRequired,
 
   /// エラー (予期しない問題)
   error,
@@ -1462,6 +2667,14 @@ class InventoryItem {
 
 
 # ===== FILE: lib/data/models/pet.dart =====
+/// ペットの変身形態
+enum PetForm {
+  normal,
+  fairy,
+  werewolf,
+  dwarf,
+}
+
 /// ペットの成長段階
 enum PetStage {
   stage1, // EXP 0-4
@@ -1475,23 +2688,59 @@ class Pet {
   final String name;
   final int exp;
   final PetStage stage;
+  final PetForm form;
+  final String? formUntilDate;
 
   const Pet({
     required this.id,
     required this.name,
     this.exp = 0,
     this.stage = PetStage.stage1,
+    this.form = PetForm.normal,
+    this.formUntilDate,
   });
 
   /// EXPからStageを自動判定して新しいPetを生成
-  Pet copyWith({String? id, String? name, int? exp}) {
+  Pet copyWith({
+    String? id,
+    String? name,
+    int? exp,
+    PetForm? form,
+    String? formUntilDate,
+  }) {
     final newExp = exp ?? this.exp;
     return Pet(
       id: id ?? this.id,
       name: name ?? this.name,
       exp: newExp,
       stage: stageFromExp(newExp),
+      form: form ?? this.form,
+      formUntilDate: formUntilDate ?? this.formUntilDate,
     );
+  }
+
+  /// 変身を解除して通常姿に戻す
+  Pet clearForm() {
+    return Pet(
+      id: id,
+      name: name,
+      exp: exp,
+      stage: stage,
+      form: PetForm.normal,
+      formUntilDate: null,
+    );
+  }
+
+  /// 変身の残り日数（おおまか）。未変身 or 期限なしなら null。
+  int? get remainingFormDays {
+    if (form == PetForm.normal || formUntilDate == null) return null;
+    try {
+      final until = DateTime.parse(formUntilDate!);
+      final diff = until.difference(DateTime.now()).inDays;
+      return diff < 0 ? 0 : diff;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// EXP値からStageを判定
@@ -1525,19 +2774,69 @@ class Pet {
     }
   }
 
+  bool get isTransformed => form != PetForm.normal;
+
+  /// 変身期限切れかどうか
+  bool get isFormExpired {
+    if (form == PetForm.normal) return false;
+    if (formUntilDate == null) return true;
+    try {
+      return DateTime.now().isAfter(DateTime.parse(formUntilDate!));
+    } catch (_) {
+      return true;
+    }
+  }
+
+  String get formLabel {
+    switch (form) {
+      case PetForm.normal:
+        return stageLabel;
+      case PetForm.fairy:
+        return 'かわいい妖精';
+      case PetForm.werewolf:
+        return '優しい狼男';
+      case PetForm.dwarf:
+        return 'おしゃべりな小人';
+    }
+  }
+
+  String get formEmoji {
+    switch (form) {
+      case PetForm.normal:
+        return stageEmoji;
+      case PetForm.fairy:
+        return '🧚';
+      case PetForm.werewolf:
+        return '🐺';
+      case PetForm.dwarf:
+        return '🧝';
+    }
+  }
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'name': name,
         'exp': exp,
         'stage': stage.index,
+        'form': form.index,
+        'formUntilDate': formUntilDate,
       };
 
-  factory Pet.fromJson(Map<String, dynamic> json) => Pet(
-        id: json['id'] as String,
-        name: json['name'] as String,
-        exp: json['exp'] as int,
-        stage: PetStage.values[json['stage'] as int],
-      );
+  factory Pet.fromJson(Map<String, dynamic> json) {
+    final formIndex = json['form'] as int?;
+    final form = (formIndex != null && formIndex >= 0 && formIndex < PetForm.values.length)
+        ? PetForm.values[formIndex]
+        : PetForm.normal;
+
+    return Pet(
+      id: json['id'] as String,
+      name: json['name'] as String,
+      exp: json['exp'] as int,
+      stage: PetStage.values[json['stage'] as int],
+      form: form,
+      formUntilDate: json['formUntilDate'] as String?,
+    );
+  }
 
   /// デフォルトのペット
   static const Pet defaultPet = Pet(
@@ -1661,17 +2960,28 @@ class StreakState {
 
 
 # ===== FILE: lib/data/repositories/game_repository.dart =====
+import 'dart:math';
+
 import '../datasources/local_datasource.dart';
 import '../models/pet.dart';
 import '../models/inventory_item.dart';
 import '../models/daily_reward_state.dart';
 import '../models/food.dart';
 
+/// ランダム変身の候補
+const _transformableForms = [
+  PetForm.fairy,
+  PetForm.werewolf,
+  PetForm.dwarf,
+];
+
 /// ゲームデータ操作リポジトリ
 class GameRepository {
   final LocalDatasource _datasource;
+  final Random _random;
 
-  GameRepository(this._datasource);
+  GameRepository(this._datasource, {Random? random})
+      : _random = random ?? Random();
 
   // --- Pet ---
 
@@ -1685,6 +2995,19 @@ class GameRepository {
     final updated = pet.copyWith(exp: pet.exp + expAmount);
     await savePet(updated);
     return updated;
+  }
+
+  /// 変身期限切れチェック。期限切れなら通常姿に戻す。
+  /// 戻り値: 変身が解除されたかどうか。
+  Future<bool> refreshPetFormIfExpired() async {
+    final pet = loadPet();
+    if (!pet.isTransformed) return false;
+    if (!pet.isFormExpired) return false;
+
+    // 期限切れ → 通常姿に戻す
+    final updated = pet.clearForm();
+    await savePet(updated);
+    return true;
   }
 
   // --- Inventory ---
@@ -1779,7 +3102,7 @@ class GameRepository {
     );
   }
 
-  /// 餌やり: 食材消費 + EXP加算 + Stage更新
+  /// 餌やり: 食材消費 + 食材種別に応じた効果
   Future<({Pet pet, List<InventoryItem> inventory, bool success})> feedPet(
       String foodId) async {
     final food = findFoodById(foodId);
@@ -1796,7 +3119,56 @@ class GameRepository {
       );
     }
 
-    final updatedPet = await addExp(food.expValue);
+    Pet updatedPet;
+
+    switch (food.kind) {
+      case FoodKind.normal:
+        // 通常食材: EXP加算 + Stage自動更新（従来通り）
+        updatedPet = await addExp(food.expValue);
+
+        // 変身中に通常食材を食べたら変身期限をリフレッシュ（現在から3日後）
+        if (updatedPet.isTransformed) {
+          final extendedUntil =
+              DateTime.now().add(const Duration(days: 3)).toIso8601String();
+          updatedPet = updatedPet.copyWith(formUntilDate: extendedUntil);
+          await savePet(updatedPet);
+        }
+        break;
+
+      case FoodKind.transformRandom:
+        // ランダム変身: EXPは加算しない
+        final selectedForm =
+            _transformableForms[_random.nextInt(_transformableForms.length)];
+        final until =
+            DateTime.now().add(const Duration(days: 3)).toIso8601String();
+        final currentPet = loadPet();
+        updatedPet = currentPet.copyWith(
+          form: selectedForm,
+          formUntilDate: until,
+        );
+        await savePet(updatedPet);
+        break;
+
+      case FoodKind.transformFixed:
+        // 確定変身: targetForm が指定されている場合のみ
+        if (food.targetForm == null) {
+          return (
+            pet: loadPet(),
+            inventory: consumeResult.inventory,
+            success: false,
+          );
+        }
+        final until =
+            DateTime.now().add(const Duration(days: 3)).toIso8601String();
+        final currentPet = loadPet();
+        updatedPet = currentPet.copyWith(
+          form: food.targetForm,
+          formUntilDate: until,
+        );
+        await savePet(updatedPet);
+        break;
+    }
+
     return (
       pet: updatedPet,
       inventory: consumeResult.inventory,
@@ -1862,6 +3234,15 @@ abstract class HealthRepository {
 
   /// 現在の権限状態を確認 (権限要求なし)
   Future<HealthPermissionStatus> checkPermissionStatus();
+
+  /// Android: Health Connect をインストール
+  Future<bool> installHealthConnect();
+
+  /// Android: Health Connect を開く
+  Future<bool> openHealthConnect();
+
+  /// Android: アプリ設定を開く (permanentlyDenied 時)
+  Future<bool> openAppSettings();
 }
 
 // =============================================================
@@ -1896,6 +3277,21 @@ class RealHealthRepository implements HealthRepository {
   Future<HealthPermissionStatus> checkPermissionStatus() async {
     return _datasource.checkStepPermission();
   }
+
+  @override
+  Future<bool> installHealthConnect() async {
+    return _datasource.installHealthConnect();
+  }
+
+  @override
+  Future<bool> openHealthConnect() async {
+    return _datasource.openHealthConnect();
+  }
+
+  @override
+  Future<bool> openAppSettings() async {
+    return _datasource.openAppSettingsPage();
+  }
 }
 
 // =============================================================
@@ -1925,6 +3321,15 @@ class DummyHealthRepository implements HealthRepository {
   Future<HealthPermissionStatus> checkPermissionStatus() async {
     return HealthPermissionStatus.granted;
   }
+
+  @override
+  Future<bool> installHealthConnect() async => false;
+
+  @override
+  Future<bool> openHealthConnect() async => false;
+
+  @override
+  Future<bool> openAppSettings() async => false;
 }
 
 
@@ -2577,6 +3982,21 @@ class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
       await request();
     }
   }
+
+  /// Android: Health Connect をインストール
+  Future<bool> installHealthConnect() async {
+    return _healthRepo.installHealthConnect();
+  }
+
+  /// Android: Health Connect を開く
+  Future<bool> openHealthConnect() async {
+    return _healthRepo.openHealthConnect();
+  }
+
+  /// Android: アプリ設定を開く (permanentlyDenied 時)
+  Future<bool> openAppSettings() async {
+    return _healthRepo.openAppSettings();
+  }
 }
 
 final healthPermissionProvider = StateNotifierProvider<
@@ -2838,6 +4258,16 @@ class GameActions {
     await _ref.read(totalStepsProvider.notifier).update(stepState.steps);
   }
 
+  /// 変身期限切れチェック。期限切れなら通常姿に戻す。
+  /// 戻り値: 変身が解除されたかどうか。
+  Future<bool> refreshPetForm() async {
+    final expired = await _gameRepo.refreshPetFormIfExpired();
+    if (expired) {
+      _ref.read(petProvider.notifier).refresh();
+    }
+    return expired;
+  }
+
   /// streak を更新し、ボーナスがあれば付与
   Future<List<StreakBonus>> checkAndUpdateStreak() async {
     final stepState = await _ref.read(stepProvider.future);
@@ -2905,6 +4335,7 @@ class GameActions {
 
 
 # ===== FILE: lib/presentation/screens/home_screen.dart =====
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/pet.dart';
@@ -2946,14 +4377,26 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
-  PetStage? _previousStage;
+
   final AdService _adService = AdService();
+  bool _isRequestingPermission = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() async {
+      // 変身期限切れチェック
+      final formExpired = await ref.read(gameActionsProvider).refreshPetForm();
+      if (formExpired && mounted) {
+        final petName = ref.read(petProvider).name;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$petNameは元の姿に戻りました'),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
       // 権限は check のみ (request は OnboardingScreen で実施済み)
       await ref.read(healthPermissionProvider.notifier).check();
       final status = ref.read(healthPermissionProvider);
@@ -2991,6 +4434,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Future<void> _onResumed() async {
+    // 変身期限切れチェック
+    final formExpired = await ref.read(gameActionsProvider).refreshPetForm();
+    if (formExpired && mounted) {
+      final petName = ref.read(petProvider).name;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$petNameは元の姿に戻りました'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+
     // 権限状態を先に確認（initState と同じ順序）
     await ref.read(healthPermissionProvider.notifier).check();
     if (!mounted) return;
@@ -3076,14 +4531,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final dialogueContext = ref.watch(dialogueContextProvider);
 
 
-
-    // 成長段階が変わったら演出
-    if (_previousStage != null && _previousStage != pet.stage) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _showStageUpDialog(context, pet);
-      });
-    }
-    _previousStage = pet.stage;
 
     return Scaffold(
       appBar: AppBar(
@@ -3235,19 +4682,80 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // 未許可 / 拒否 / エラー → 許可要求セクション
     return _PermissionRequestSection(
       status: permissionStatus,
+      isRequesting: _isRequestingPermission,
       onRequest: () async {
-        final result =
-            await ref.read(healthPermissionProvider.notifier).request();
-        if (result == HealthPermissionStatus.granted) {
-          await ref.read(gameActionsProvider).refreshSteps();
-          await ref.read(gameActionsProvider).checkAndUpdateStreak();
+        if (_isRequestingPermission) return;
+        setState(() { _isRequestingPermission = true; });
+
+        try {
+          final result =
+              await ref.read(healthPermissionProvider.notifier).request();
+
+          if (!mounted) return;
+
+          // 結果ごとの SnackBar 表示
+          switch (result) {
+            case HealthPermissionStatus.granted:
+              await ref.read(gameActionsProvider).refreshSteps();
+              await ref.read(gameActionsProvider).checkAndUpdateStreak();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('✓ 歩数データの利用が許可されました'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              }
+              break;
+            case HealthPermissionStatus.denied:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('権限が許可されませんでした。再度お試しください'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.permanentlyDenied:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'この端末では権限ダイアログが再表示されません。\n'
+                    'アプリ設定または Health Connect 側で許可してください',
+                  ),
+                  duration: Duration(seconds: 5),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.unavailable:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Health Connect の利用準備が必要です'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.updateRequired:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Health Connect の更新が必要です'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.error:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('権限確認中にエラーが発生しました'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.unknown:
+              break;
+          }
+        } finally {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('✓ 歩数データを許可しました！'),
-                duration: Duration(seconds: 2),
-              ),
-            );
+            setState(() { _isRequestingPermission = false; });
           }
         }
       },
@@ -3337,42 +4845,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  void _showStageUpDialog(BuildContext context, Pet pet) {
-    final config = PetStageConfig.forStage(pet.stage);
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        title: const Text('🎉 成長しました！'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PetDisplay(pet: pet, size: 64),
-            const SizedBox(height: 12),
-            Text(
-              '${pet.name}が ${config.label} になりました！',
-              style: const TextStyle(fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              config.description,
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('やったー！'),
-          ),
-        ],
-      ),
-    );
-  }
 
   /// 設定ダイアログ
   void _showSettingsDialog(BuildContext context) {
@@ -3504,7 +4976,8 @@ class _PetSection extends StatelessWidget {
     final config = PetStageConfig.forStage(pet.stage);
     final isMaxStage = pet.stage == PetStage.stage3;
 
-    final hitokoto = PetDialogueResolver.resolve(
+    final hitokoto = PetDialogueResolver.resolveForForm(
+      pet.form,
       pet.stage,
       emotion,
       context: dialogueContext,
@@ -3528,9 +5001,33 @@ class _PetSection extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              config.label,
+              pet.isTransformed
+                  ? '変身中：${pet.formLabel}'
+                  : config.label,
               style: TextStyle(fontSize: 15, color: Colors.grey.shade600),
             ),
+            // 変身残り日数
+            if (pet.isTransformed && pet.remainingFormDays != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.purple.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    pet.remainingFormDays! <= 0
+                        ? '変身はまもなく終わります'
+                        : '変身はあと${pet.remainingFormDays}日',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.purple.shade600,
+                    ),
+                  ),
+                ),
+              ),
 
             // ひとこと
             const SizedBox(height: 10),
@@ -3783,21 +5280,115 @@ class _StepSection extends ConsumerWidget {
 // Permission Request Section — 歩数データの許可を促す
 // =============================================================
 
-class _PermissionRequestSection extends StatelessWidget {
+class _PermissionRequestSection extends ConsumerWidget {
   final HealthPermissionStatus status;
+  final bool isRequesting;
   final VoidCallback onRequest;
   final VoidCallback onSkip;
 
   const _PermissionRequestSection({
     required this.status,
+    required this.isRequesting,
     required this.onRequest,
     required this.onSkip,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // リクエスト中 → ローディング表示
+    if (isRequesting) {
+      return Card(
+        elevation: 2,
+        color: const Color(0xFFFFF8E1),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const SizedBox(
+                width: 32,
+                height: 32,
+                child: CircularProgressIndicator(strokeWidth: 3),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '権限を確認しています…',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.brown.shade600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '表示されるダイアログで許可してください',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     // unavailable (Health Connect 未導入等)
     if (status == HealthPermissionStatus.unavailable) {
+      // Android: Health Connect インストール / 起動導線
+      if (Platform.isAndroid) {
+        return Card(
+          elevation: 2,
+          color: Colors.orange.shade50,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const Icon(Icons.health_and_safety, size: 36, color: Colors.orange),
+                const SizedBox(height: 10),
+                const Text(
+                  'この端末では Health Connect の\n設定が必要です',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Health Connect をインストールして、\n歩数へのアクセスを許可してください。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.5),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    ref.read(healthPermissionProvider.notifier).installHealthConnect();
+                  },
+                  icon: const Icon(Icons.download, size: 18),
+                  label: const Text('Health Connect をインストール'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Health Connect を開く'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'インストール後、このアプリに戻って\n「許可する」を押してください',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      // iOS: 既存の非対応端末メッセージ
       return Card(
         elevation: 2,
         color: Colors.orange.shade50,
@@ -3817,6 +5408,109 @@ class _PermissionRequestSection extends StatelessWidget {
                 '歩数機能が使えない端末の可能性があります。\n歩数なしでもアプリは遊べます。',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // updateRequired (Health Connect 更新が必要)
+    if (status == HealthPermissionStatus.updateRequired) {
+      return Card(
+        elevation: 2,
+        color: Colors.blue.shade50,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              const Icon(Icons.system_update, size: 36, color: Colors.blue),
+              const SizedBox(height: 10),
+              const Text(
+                'Health Connect の更新が必要です',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Google Play Store から Health Connect を\n最新版に更新してください。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).installHealthConnect();
+                },
+                icon: const Icon(Icons.update, size: 18),
+                label: const Text('Play Store で更新'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '更新後、このアプリに戻って\n「許可する」を押してください',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // permanentlyDenied (Android: 権限ダイアログ再表示不可)
+    if (status == HealthPermissionStatus.permanentlyDenied) {
+      return Card(
+        elevation: 2,
+        color: Colors.red.shade50,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Icon(Icons.block, size: 36, color: Colors.red.shade400),
+              const SizedBox(height: 10),
+              const Text(
+                '権限ダイアログが再表示されません',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'この端末では権限ダイアログが\n再表示されない設定になっています。\n'
+                'アプリ設定または Health Connect から\n歩数の許可を行ってください。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).openAppSettings();
+                },
+                icon: const Icon(Icons.settings, size: 18),
+                label: const Text('アプリ設定を開く'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepOrange,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                },
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Health Connect を開く'),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '設定後、このアプリに戻ると\n自動的に反映されます',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
               ),
             ],
           ),
@@ -3850,15 +5544,26 @@ class _PermissionRequestSection extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: onRequest,
                 icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('再読み込み'),
+                label: const Text('もう一度許可する'),
               ),
+              // Android: Health Connect を開くボタンを追加
+              if (Platform.isAndroid) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Health Connect を開く'),
+                ),
+              ],
             ],
           ),
         ),
       );
     }
 
-    // denied / unknown以外 → 許可を促す
+    // denied / unknown 以外 → 許可を促す
     return Card(
       elevation: 2,
       color: const Color(0xFFFFF8E1), // あたたかいイエロー
@@ -3878,7 +5583,7 @@ class _PermissionRequestSection extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'iPhone の歩数データを使って、散歩量に\n応じてペットの状態が変化します。',
+              '端末の歩数データを使って、散歩量に\n応じてペットの状態が変化します。',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
@@ -3899,6 +5604,17 @@ class _PermissionRequestSection extends StatelessWidget {
                 ),
               ),
             ),
+            // Android denied: Health Connect を開く追加ボタン
+            if (Platform.isAndroid && status == HealthPermissionStatus.denied) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                },
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Health Connect を開く'),
+              ),
+            ],
             const SizedBox(height: 8),
             TextButton(
               onPressed: onSkip,
@@ -3911,7 +5627,9 @@ class _PermissionRequestSection extends StatelessWidget {
               ),
             ),
             Text(
-              'ヘルスケアの権限が有効になると\n歩数が反映されます',
+              Platform.isAndroid
+                  ? 'Health Connect で歩数の権限を\n許可すると歩数が反映されます'
+                  : 'ヘルスケアの権限が有効になると\n歩数が反映されます',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
@@ -4216,14 +5934,17 @@ class _RewardTile extends StatelessWidget {
   }
 
   String _subtitleText(Food food, RewardStatusType status) {
+    final effectLabel = food.kind == FoodKind.normal
+        ? 'EXP +${food.expValue}'
+        : '変身アイテム';
     switch (status) {
       case RewardStatusType.claimed:
-        return '${food.requiredSteps}歩  ・  EXP +${food.expValue}';
+        return '${food.requiredSteps}歩  ・  $effectLabel';
       case RewardStatusType.available:
-        return '${food.requiredSteps}歩 達成！  ・  EXP +${food.expValue}';
+        return '${food.requiredSteps}歩 達成！  ・  $effectLabel';
       case RewardStatusType.locked:
         final remaining = food.requiredSteps - currentSteps;
-        return 'あと $remaining歩  ・  EXP +${food.expValue}';
+        return 'あと $remaining歩  ・  $effectLabel';
     }
   }
 
@@ -4417,31 +6138,38 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                           if (!context.mounted) return;
 
                           if (success) {
-                            final reaction = getFeedingReaction(item.foodId);
                             final newPet = ref.read(petProvider);
 
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Row(
-                                  children: [
-                                    Text(foodEmoji(item.foodId),
-                                        style: const TextStyle(fontSize: 20)),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        '$reaction  EXP +${food.expValue}',
-                                        style: const TextStyle(fontSize: 14),
+                            // 変身アイテムの場合は専用ダイアログ
+                            if (food.kind != FoodKind.normal && newPet.isTransformed) {
+                              _showTransformDialog(context, newPet);
+                            } else {
+                              // 通常食材
+                              final reaction = getTransformFeedingReaction(
+                                  newPet.form, item.foodId);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Row(
+                                    children: [
+                                      Text(foodEmoji(item.foodId),
+                                          style: const TextStyle(fontSize: 20)),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          '$reaction  EXP +${food.expValue}',
+                                          style: const TextStyle(fontSize: 14),
+                                        ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
+                                  behavior: SnackBarBehavior.floating,
+                                  duration: const Duration(seconds: 2),
                                 ),
-                                behavior: SnackBarBehavior.floating,
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
+                              );
 
-                            if (previousStage != newPet.stage) {
-                              _showStageUpDialog(context, newPet);
+                              if (previousStage != newPet.stage) {
+                                _showStageUpDialog(context, newPet);
+                              }
                             }
                           } else {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -4497,6 +6225,49 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       ),
     );
   }
+
+  /// 変身成功ダイアログ
+  void _showTransformDialog(BuildContext context, Pet pet) {
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        title: Row(
+          children: [
+            const Text('✨', style: TextStyle(fontSize: 28)),
+            const SizedBox(width: 8),
+            const Text('変身しました！'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PetDisplay(pet: pet, size: 80),
+            const SizedBox(height: 16),
+            Text(
+              '${pet.name}が ${pet.formLabel} の姿になりました！',
+              style: const TextStyle(fontSize: 16),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '3日間、この姿です。',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('すごい！', style: TextStyle(fontSize: 16)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// 食材アイテムタイル
@@ -4527,7 +6298,9 @@ class _FoodItemTile extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: Colors.grey.shade100,
+                color: food.kind == FoodKind.normal
+                    ? Colors.grey.shade100
+                    : Colors.purple.shade50,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(emoji, style: const TextStyle(fontSize: 36)),
@@ -4562,14 +6335,20 @@ class _FoodItemTile extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(
-                          color: Colors.green.shade50,
+                          color: food.kind == FoodKind.normal
+                              ? Colors.green.shade50
+                              : Colors.purple.shade50,
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          'EXP +${food.expValue}',
+                          food.kind == FoodKind.normal
+                              ? 'EXP +${food.expValue}'
+                              : '✨ 変身アイテム',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.green.shade700,
+                            color: food.kind == FoodKind.normal
+                                ? Colors.green.shade700
+                                : Colors.purple.shade700,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -4593,10 +6372,17 @@ class _FoodItemTile extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                backgroundColor: food.kind == FoodKind.normal
+                    ? null
+                    : Colors.purple.shade100,
               ),
-              child: Text('$petNameに\nあげる',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 13)),
+              child: Text(
+                food.kind == FoodKind.normal
+                    ? '$petNameに\nあげる'
+                    : '使ってみる',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13),
+              ),
             ),
           ],
         ),
@@ -5060,6 +6846,7 @@ class _DebugButton extends StatelessWidget {
 
 # ===== FILE: lib/presentation/widgets/food_helpers.dart =====
 import '../../data/models/food.dart';
+import '../../data/models/pet.dart';
 
 /// 食材ごとの絵文字
 String foodEmoji(String foodId) {
@@ -5070,6 +6857,8 @@ String foodEmoji(String foodId) {
       return '🥕';
     case 'osakana':
       return '🐟';
+    case 'mystery_berry':
+      return '❓';
     default:
       return '🍽️';
   }
@@ -5083,11 +6872,48 @@ const Map<String, String> feedingReactions = {
   'kinomi': 'しゃくしゃく食べた！',
   'ninjin': 'うれしそうに食べた！',
   'osakana': '大好物みたい！',
+  'mystery_berry': 'ふしぎな光に包まれた…！',
 };
 
 /// 食材IDからリアクション文言を取得
 String getFeedingReaction(String foodId) {
   return feedingReactions[foodId] ?? 'もぐもぐ食べた！';
+}
+
+// -------------------------------------------------------
+// 変身フォーム別リアクション
+// -------------------------------------------------------
+
+/// form × foodId → 専用リアクション
+const Map<PetForm, Map<String, String>> _formFeedingReactions = {
+  PetForm.fairy: {
+    'kinomi': 'きらきら嬉しそう！',
+    'ninjin': '魔法の粉がふわっと舞った！',
+    'osakana': 'お魚に魔法をかけて食べた♪',
+  },
+  PetForm.werewolf: {
+    'kinomi': 'がぶっと食べた！ワイルド！',
+    'ninjin': 'にんじんも力に変える！',
+    'osakana': '力が湧いてきたみたい！でも優しいまま！',
+  },
+  PetForm.dwarf: {
+    'kinomi': 'きのみの歴史を語り始めた！',
+    'ninjin': 'にんじんについて語り始めた！',
+    'osakana': 'おさかなの調理法を3つ教えてくれた！',
+  },
+};
+
+/// 変身フォーム用リアクション取得
+///
+/// form × foodId の専用リアクションがあればそちらを、
+/// なければ通常の feedingReaction にフォールバック。
+String getTransformFeedingReaction(PetForm form, String foodId) {
+  if (form == PetForm.normal) return getFeedingReaction(foodId);
+  final formMap = _formFeedingReactions[form];
+  if (formMap != null && formMap.containsKey(foodId)) {
+    return formMap[foodId]!;
+  }
+  return getFeedingReaction(foodId);
 }
 
 /// 報酬の残り歩数メッセージ
@@ -5102,6 +6928,7 @@ String foodDescription(String foodId) {
   final food = findFoodById(foodId);
   return food?.description ?? '';
 }
+
 
 
 # ===== FILE: lib/presentation/widgets/pet_display.dart =====
@@ -5130,9 +6957,24 @@ class PetDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. emotion 用画像を試す
+    if (pet.isTransformed) {
+      // 変身フォーム: form × emotion で画像を解決
+      final formEmotionPath =
+          PetAssetResolver.formAssetPath(pet.form, emotion);
+      final formNormalPath =
+          PetAssetResolver.formNormalAssetPath(pet.form);
+
+      return _AssetWithFallback(
+        primaryPath: formEmotionPath,
+        fallbackPath:
+            formEmotionPath != formNormalPath ? formNormalPath : null,
+        fallbackEmoji: pet.formEmoji,
+        size: size,
+      );
+    }
+
+    // 通常ペット: stage × emotion で画像を解決 (既存)
     final emotionPath = PetAssetResolver.assetPath(pet.stage, emotion);
-    // 2. フォールバック: normal 画像
     final normalPath = PetAssetResolver.normalAssetPath(pet.stage);
 
     return _AssetWithFallback(

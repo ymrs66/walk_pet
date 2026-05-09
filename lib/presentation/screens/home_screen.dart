@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/pet.dart';
@@ -39,14 +40,26 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
-  PetStage? _previousStage;
+
   final AdService _adService = AdService();
+  bool _isRequestingPermission = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() async {
+      // 変身期限切れチェック
+      final formExpired = await ref.read(gameActionsProvider).refreshPetForm();
+      if (formExpired && mounted) {
+        final petName = ref.read(petProvider).name;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$petNameは元の姿に戻りました'),
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
       // 権限は check のみ (request は OnboardingScreen で実施済み)
       await ref.read(healthPermissionProvider.notifier).check();
       final status = ref.read(healthPermissionProvider);
@@ -84,6 +97,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Future<void> _onResumed() async {
+    // 変身期限切れチェック
+    final formExpired = await ref.read(gameActionsProvider).refreshPetForm();
+    if (formExpired && mounted) {
+      final petName = ref.read(petProvider).name;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('$petNameは元の姿に戻りました'),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+
     // 権限状態を先に確認（initState と同じ順序）
     await ref.read(healthPermissionProvider.notifier).check();
     if (!mounted) return;
@@ -169,14 +194,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final dialogueContext = ref.watch(dialogueContextProvider);
 
 
-
-    // 成長段階が変わったら演出
-    if (_previousStage != null && _previousStage != pet.stage) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _showStageUpDialog(context, pet);
-      });
-    }
-    _previousStage = pet.stage;
 
     return Scaffold(
       appBar: AppBar(
@@ -328,19 +345,80 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // 未許可 / 拒否 / エラー → 許可要求セクション
     return _PermissionRequestSection(
       status: permissionStatus,
+      isRequesting: _isRequestingPermission,
       onRequest: () async {
-        final result =
-            await ref.read(healthPermissionProvider.notifier).request();
-        if (result == HealthPermissionStatus.granted) {
-          await ref.read(gameActionsProvider).refreshSteps();
-          await ref.read(gameActionsProvider).checkAndUpdateStreak();
+        if (_isRequestingPermission) return;
+        setState(() { _isRequestingPermission = true; });
+
+        try {
+          final result =
+              await ref.read(healthPermissionProvider.notifier).request();
+
+          if (!mounted) return;
+
+          // 結果ごとの SnackBar 表示
+          switch (result) {
+            case HealthPermissionStatus.granted:
+              await ref.read(gameActionsProvider).refreshSteps();
+              await ref.read(gameActionsProvider).checkAndUpdateStreak();
+              if (mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('✓ 歩数データの利用が許可されました'),
+                    duration: Duration(seconds: 2),
+                  ),
+                );
+              }
+              break;
+            case HealthPermissionStatus.denied:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('権限が許可されませんでした。再度お試しください'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.permanentlyDenied:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'この端末では権限ダイアログが再表示されません。\n'
+                    'アプリ設定または Health Connect 側で許可してください',
+                  ),
+                  duration: Duration(seconds: 5),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.unavailable:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Health Connect の利用準備が必要です'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.updateRequired:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Health Connect の更新が必要です'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.error:
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('権限確認中にエラーが発生しました'),
+                  duration: Duration(seconds: 3),
+                ),
+              );
+              break;
+            case HealthPermissionStatus.unknown:
+              break;
+          }
+        } finally {
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('✓ 歩数データを許可しました！'),
-                duration: Duration(seconds: 2),
-              ),
-            );
+            setState(() { _isRequestingPermission = false; });
           }
         }
       },
@@ -430,42 +508,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  void _showStageUpDialog(BuildContext context, Pet pet) {
-    final config = PetStageConfig.forStage(pet.stage);
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
-        title: const Text('🎉 成長しました！'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PetDisplay(pet: pet, size: 64),
-            const SizedBox(height: 12),
-            Text(
-              '${pet.name}が ${config.label} になりました！',
-              style: const TextStyle(fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              config.description,
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('やったー！'),
-          ),
-        ],
-      ),
-    );
-  }
 
   /// 設定ダイアログ
   void _showSettingsDialog(BuildContext context) {
@@ -597,7 +639,8 @@ class _PetSection extends StatelessWidget {
     final config = PetStageConfig.forStage(pet.stage);
     final isMaxStage = pet.stage == PetStage.stage3;
 
-    final hitokoto = PetDialogueResolver.resolve(
+    final hitokoto = PetDialogueResolver.resolveForForm(
+      pet.form,
       pet.stage,
       emotion,
       context: dialogueContext,
@@ -621,9 +664,33 @@ class _PetSection extends StatelessWidget {
             ),
             const SizedBox(height: 2),
             Text(
-              config.label,
+              pet.isTransformed
+                  ? '変身中：${pet.formLabel}'
+                  : config.label,
               style: TextStyle(fontSize: 15, color: Colors.grey.shade600),
             ),
+            // 変身残り日数
+            if (pet.isTransformed && pet.remainingFormDays != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Colors.purple.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    pet.remainingFormDays! <= 0
+                        ? '変身はまもなく終わります'
+                        : '変身はあと${pet.remainingFormDays}日',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.purple.shade600,
+                    ),
+                  ),
+                ),
+              ),
 
             // ひとこと
             const SizedBox(height: 10),
@@ -876,21 +943,115 @@ class _StepSection extends ConsumerWidget {
 // Permission Request Section — 歩数データの許可を促す
 // =============================================================
 
-class _PermissionRequestSection extends StatelessWidget {
+class _PermissionRequestSection extends ConsumerWidget {
   final HealthPermissionStatus status;
+  final bool isRequesting;
   final VoidCallback onRequest;
   final VoidCallback onSkip;
 
   const _PermissionRequestSection({
     required this.status,
+    required this.isRequesting,
     required this.onRequest,
     required this.onSkip,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // リクエスト中 → ローディング表示
+    if (isRequesting) {
+      return Card(
+        elevation: 2,
+        color: const Color(0xFFFFF8E1),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            children: [
+              const SizedBox(
+                width: 32,
+                height: 32,
+                child: CircularProgressIndicator(strokeWidth: 3),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '権限を確認しています…',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.brown.shade600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '表示されるダイアログで許可してください',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     // unavailable (Health Connect 未導入等)
     if (status == HealthPermissionStatus.unavailable) {
+      // Android: Health Connect インストール / 起動導線
+      if (Platform.isAndroid) {
+        return Card(
+          elevation: 2,
+          color: Colors.orange.shade50,
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const Icon(Icons.health_and_safety, size: 36, color: Colors.orange),
+                const SizedBox(height: 10),
+                const Text(
+                  'この端末では Health Connect の\n設定が必要です',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Health Connect をインストールして、\n歩数へのアクセスを許可してください。',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.5),
+                ),
+                const SizedBox(height: 16),
+                ElevatedButton.icon(
+                  onPressed: () {
+                    ref.read(healthPermissionProvider.notifier).installHealthConnect();
+                  },
+                  icon: const Icon(Icons.download, size: 18),
+                  label: const Text('Health Connect をインストール'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Health Connect を開く'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'インストール後、このアプリに戻って\n「許可する」を押してください',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      // iOS: 既存の非対応端末メッセージ
       return Card(
         elevation: 2,
         color: Colors.orange.shade50,
@@ -910,6 +1071,109 @@ class _PermissionRequestSection extends StatelessWidget {
                 '歩数機能が使えない端末の可能性があります。\n歩数なしでもアプリは遊べます。',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // updateRequired (Health Connect 更新が必要)
+    if (status == HealthPermissionStatus.updateRequired) {
+      return Card(
+        elevation: 2,
+        color: Colors.blue.shade50,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              const Icon(Icons.system_update, size: 36, color: Colors.blue),
+              const SizedBox(height: 10),
+              const Text(
+                'Health Connect の更新が必要です',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Google Play Store から Health Connect を\n最新版に更新してください。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).installHealthConnect();
+                },
+                icon: const Icon(Icons.update, size: 18),
+                label: const Text('Play Store で更新'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.blue,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '更新後、このアプリに戻って\n「許可する」を押してください',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // permanentlyDenied (Android: 権限ダイアログ再表示不可)
+    if (status == HealthPermissionStatus.permanentlyDenied) {
+      return Card(
+        elevation: 2,
+        color: Colors.red.shade50,
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            children: [
+              Icon(Icons.block, size: 36, color: Colors.red.shade400),
+              const SizedBox(height: 10),
+              const Text(
+                '権限ダイアログが再表示されません',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'この端末では権限ダイアログが\n再表示されない設定になっています。\n'
+                'アプリ設定または Health Connect から\n歩数の許可を行ってください。',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.5),
+              ),
+              const SizedBox(height: 16),
+              ElevatedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).openAppSettings();
+                },
+                icon: const Icon(Icons.settings, size: 18),
+                label: const Text('アプリ設定を開く'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.deepOrange,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                ),
+              ),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                },
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Health Connect を開く'),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '設定後、このアプリに戻ると\n自動的に反映されます',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade400),
               ),
             ],
           ),
@@ -943,15 +1207,26 @@ class _PermissionRequestSection extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: onRequest,
                 icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('再読み込み'),
+                label: const Text('もう一度許可する'),
               ),
+              // Android: Health Connect を開くボタンを追加
+              if (Platform.isAndroid) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                  },
+                  icon: const Icon(Icons.open_in_new, size: 18),
+                  label: const Text('Health Connect を開く'),
+                ),
+              ],
             ],
           ),
         ),
       );
     }
 
-    // denied / unknown以外 → 許可を促す
+    // denied / unknown 以外 → 許可を促す
     return Card(
       elevation: 2,
       color: const Color(0xFFFFF8E1), // あたたかいイエロー
@@ -992,6 +1267,17 @@ class _PermissionRequestSection extends StatelessWidget {
                 ),
               ),
             ),
+            // Android denied: Health Connect を開く追加ボタン
+            if (Platform.isAndroid && status == HealthPermissionStatus.denied) ...[
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  ref.read(healthPermissionProvider.notifier).openHealthConnect();
+                },
+                icon: const Icon(Icons.open_in_new, size: 18),
+                label: const Text('Health Connect を開く'),
+              ),
+            ],
             const SizedBox(height: 8),
             TextButton(
               onPressed: onSkip,
@@ -1004,7 +1290,9 @@ class _PermissionRequestSection extends StatelessWidget {
               ),
             ),
             Text(
-              'ヘルスケアの権限が有効になると\n歩数が反映されます',
+              Platform.isAndroid
+                  ? 'Health Connect で歩数の権限を\n許可すると歩数が反映されます'
+                  : 'ヘルスケアの権限が有効になると\n歩数が反映されます',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
@@ -1309,14 +1597,17 @@ class _RewardTile extends StatelessWidget {
   }
 
   String _subtitleText(Food food, RewardStatusType status) {
+    final effectLabel = food.kind == FoodKind.normal
+        ? 'EXP +${food.expValue}'
+        : '変身アイテム';
     switch (status) {
       case RewardStatusType.claimed:
-        return '${food.requiredSteps}歩  ・  EXP +${food.expValue}';
+        return '${food.requiredSteps}歩  ・  $effectLabel';
       case RewardStatusType.available:
-        return '${food.requiredSteps}歩 達成！  ・  EXP +${food.expValue}';
+        return '${food.requiredSteps}歩 達成！  ・  $effectLabel';
       case RewardStatusType.locked:
         final remaining = food.requiredSteps - currentSteps;
-        return 'あと $remaining歩  ・  EXP +${food.expValue}';
+        return 'あと $remaining歩  ・  $effectLabel';
     }
   }
 

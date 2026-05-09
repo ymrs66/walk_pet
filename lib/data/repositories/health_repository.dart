@@ -12,6 +12,15 @@ abstract class HealthRepository {
 
   /// 現在の権限状態を確認 (権限要求なし)
   Future<HealthPermissionStatus> checkPermissionStatus();
+
+  /// Android: Health Connect をインストール
+  Future<bool> installHealthConnect();
+
+  /// Android: Health Connect を開く
+  Future<bool> openHealthConnect();
+
+  /// Android: アプリ設定を開く (permanentlyDenied 時)
+  Future<bool> openAppSettings();
 }
 
 // =============================================================
@@ -46,6 +55,21 @@ class RealHealthRepository implements HealthRepository {
   Future<HealthPermissionStatus> checkPermissionStatus() async {
     return _datasource.checkStepPermission();
   }
+
+  @override
+  Future<bool> installHealthConnect() async {
+    return _datasource.installHealthConnect();
+  }
+
+  @override
+  Future<bool> openHealthConnect() async {
+    return _datasource.openHealthConnect();
+  }
+
+  @override
+  Future<bool> openAppSettings() async {
+    return _datasource.openAppSettingsPage();
+  }
 }
 
 // =============================================================
@@ -75,4 +99,13 @@ class DummyHealthRepository implements HealthRepository {
   Future<HealthPermissionStatus> checkPermissionStatus() async {
     return HealthPermissionStatus.granted;
   }
+
+  @override
+  Future<bool> installHealthConnect() async => false;
+
+  @override
+  Future<bool> openHealthConnect() async => false;
+
+  @override
+  Future<bool> openAppSettings() async => false;
 }

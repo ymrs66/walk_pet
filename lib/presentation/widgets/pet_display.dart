@@ -23,9 +23,24 @@ class PetDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 1. emotion 用画像を試す
+    if (pet.isTransformed) {
+      // 変身フォーム: form × emotion で画像を解決
+      final formEmotionPath =
+          PetAssetResolver.formAssetPath(pet.form, emotion);
+      final formNormalPath =
+          PetAssetResolver.formNormalAssetPath(pet.form);
+
+      return _AssetWithFallback(
+        primaryPath: formEmotionPath,
+        fallbackPath:
+            formEmotionPath != formNormalPath ? formNormalPath : null,
+        fallbackEmoji: pet.formEmoji,
+        size: size,
+      );
+    }
+
+    // 通常ペット: stage × emotion で画像を解決 (既存)
     final emotionPath = PetAssetResolver.assetPath(pet.stage, emotion);
-    // 2. フォールバック: normal 画像
     final normalPath = PetAssetResolver.normalAssetPath(pet.stage);
 
     return _AssetWithFallback(

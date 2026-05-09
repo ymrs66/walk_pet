@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/debug_config.dart';
+import '../../data/models/pet.dart';
 import '../../data/models/pet_emotion.dart';
 import '../providers/providers.dart';
 
@@ -121,6 +122,46 @@ class DebugPanel extends ConsumerWidget {
                   onPressed: () {
                     gameActions.debugSetEmotion(PetEmotion.hungry);
                     _snack(context, 'emotion → hungry');
+                  },
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+
+            // 変身切替
+            Row(
+              children: [
+                const Text('✨ 変身: ', style: TextStyle(fontSize: 12)),
+                const SizedBox(width: 4),
+                _DebugButton(
+                  label: '🧚',
+                  onPressed: () async {
+                    await gameActions.debugSetForm(PetForm.fairy);
+                    if (context.mounted) _snack(context, 'form → fairy');
+                  },
+                ),
+                const SizedBox(width: 4),
+                _DebugButton(
+                  label: '🐺',
+                  onPressed: () async {
+                    await gameActions.debugSetForm(PetForm.werewolf);
+                    if (context.mounted) _snack(context, 'form → werewolf');
+                  },
+                ),
+                const SizedBox(width: 4),
+                _DebugButton(
+                  label: '🧝',
+                  onPressed: () async {
+                    await gameActions.debugSetForm(PetForm.dwarf);
+                    if (context.mounted) _snack(context, 'form → dwarf');
+                  },
+                ),
+                const SizedBox(width: 4),
+                _DebugButton(
+                  label: '戻す',
+                  onPressed: () async {
+                    await gameActions.debugClearForm();
+                    if (context.mounted) _snack(context, 'form → normal');
                   },
                 ),
               ],

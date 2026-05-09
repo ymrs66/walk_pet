@@ -143,6 +143,21 @@ class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
       await request();
     }
   }
+
+  /// Android: Health Connect をインストール
+  Future<bool> installHealthConnect() async {
+    return _healthRepo.installHealthConnect();
+  }
+
+  /// Android: Health Connect を開く
+  Future<bool> openHealthConnect() async {
+    return _healthRepo.openHealthConnect();
+  }
+
+  /// Android: アプリ設定を開く (permanentlyDenied 時)
+  Future<bool> openAppSettings() async {
+    return _healthRepo.openAppSettings();
+  }
 }
 
 final healthPermissionProvider = StateNotifierProvider<
@@ -404,6 +419,16 @@ class GameActions {
     await _ref.read(totalStepsProvider.notifier).update(stepState.steps);
   }
 
+  /// 変身期限切れチェック。期限切れなら通常姿に戻す。
+  /// 戻り値: 変身が解除されたかどうか。
+  Future<bool> refreshPetForm() async {
+    final expired = await _gameRepo.refreshPetFormIfExpired();
+    if (expired) {
+      _ref.read(petProvider.notifier).refresh();
+    }
+    return expired;
+  }
+
   /// streak を更新し、ボーナスがあれば付与
   Future<List<StreakBonus>> checkAndUpdateStreak() async {
     final stepState = await _ref.read(stepProvider.future);
@@ -445,6 +470,24 @@ class GameActions {
 
   void debugSetEmotion(PetEmotion emotion) {
     _ref.read(emotionProvider.notifier).debugSetEmotion(emotion);
+  }
+
+  /// デバッグ: 変身状態にする
+  Future<void> debugSetForm(PetForm form) async {
+    final pet = _gameRepo.loadPet();
+    final until =
+        DateTime.now().add(const Duration(days: 3)).toIso8601String();
+    final updated = pet.copyWith(form: form, formUntilDate: until);
+    await _gameRepo.savePet(updated);
+    _ref.read(petProvider.notifier).refresh();
+  }
+
+  /// デバッグ: 変身解除
+  Future<void> debugClearForm() async {
+    final pet = _gameRepo.loadPet();
+    final cleared = pet.clearForm();
+    await _gameRepo.savePet(cleared);
+    _ref.read(petProvider.notifier).refresh();
   }
 
   // =============================================================

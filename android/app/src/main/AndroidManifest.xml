@@ -6,7 +6,7 @@
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION"/>
 
     <application
-        android:label="walk_pet"
+        android:label="あるくペット"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -41,10 +41,10 @@
             </intent-filter>
         </activity-alias>
 
-        <!-- AdMob App ID (テスト用) -->
+        <!-- AdMob App ID (本番用) -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="ca-app-pub-3940256099942544~3347511713"/>
+            android:value="ca-app-pub-7942729921826461~9998445993"/>
 
         <meta-data
             android:name="flutterEmbedding"
