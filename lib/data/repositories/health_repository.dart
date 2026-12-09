@@ -1,3 +1,4 @@
+import '../../core/clock.dart';
 import '../models/step_state.dart';
 import '../models/health_permission_status.dart';
 import '../datasources/health_datasource.dart';
@@ -36,7 +37,7 @@ class RealHealthRepository implements HealthRepository {
   @override
   Future<StepState> getTodaySteps() async {
     final steps = await _datasource.getTodayTotalSteps();
-    final now = DateTime.now();
+    final now = AppClock.now();
     final dateStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return StepState(
@@ -84,7 +85,7 @@ class DummyHealthRepository implements HealthRepository {
 
   @override
   Future<StepState> getTodaySteps() async {
-    final now = DateTime.now();
+    final now = AppClock.now();
     final dateStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return StepState(date: dateStr, steps: dummySteps);

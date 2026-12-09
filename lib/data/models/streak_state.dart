@@ -1,3 +1,5 @@
+import '../../core/clock.dart';
+
 /// 連続達成日数（streak）の状態モデル
 class StreakState {
   final int currentStreak;
@@ -46,14 +48,14 @@ class StreakState {
 
   /// 指定日付が「昨日」かどうか
   static bool isYesterday(String dateStr) {
-    final yesterday = DateTime.now().subtract(const Duration(days: 1));
+    final yesterday = AppClock.now().subtract(const Duration(days: 1));
     return dateStr == _dateString(yesterday);
   }
 
   /// 今日のデータで成功済みかどうか
   bool get isSuccessToday => isToday(lastSuccessDate);
 
-  static String _todayString() => _dateString(DateTime.now());
+  static String _todayString() => _dateString(AppClock.now());
 
   static String _dateString(DateTime dt) =>
       '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';

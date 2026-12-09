@@ -1,3 +1,4 @@
+import '../../core/clock.dart';
 import '../../data/models/pet_emotion.dart';
 
 /// 最終餌やり時刻から感情を判定するサービス
@@ -17,7 +18,7 @@ class EmotionService {
   static PetEmotion resolve(DateTime? lastFedAt) {
     if (lastFedAt == null) return PetEmotion.hungry;
 
-    final elapsed = DateTime.now().difference(lastFedAt);
+    final elapsed = AppClock.now().difference(lastFedAt);
 
     if (elapsed <= happyDuration) return PetEmotion.happy;
     if (elapsed <= hungryThreshold) return PetEmotion.normal;

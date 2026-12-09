@@ -1,3 +1,4 @@
+import '../../core/clock.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -254,7 +255,7 @@ class HealthDatasource {
     try {
       await configure();
 
-      final now = DateTime.now();
+      final now = AppClock.now();
       final midnight = DateTime(now.year, now.month, now.day);
 
       final steps = await _health.getTotalStepsInInterval(midnight, now);

@@ -1,3 +1,4 @@
+import '../../core/clock.dart';
 import 'dart:math';
 
 import '../datasources/local_datasource.dart';
@@ -167,7 +168,7 @@ class GameRepository {
         // 変身中に通常食材を食べたら変身期限をリフレッシュ（現在から3日後）
         if (updatedPet.isTransformed) {
           final extendedUntil =
-              DateTime.now().add(const Duration(days: 3)).toIso8601String();
+              AppClock.now().add(const Duration(days: 3)).toIso8601String();
           updatedPet = updatedPet.copyWith(formUntilDate: extendedUntil);
           await savePet(updatedPet);
         }
@@ -178,7 +179,7 @@ class GameRepository {
         final selectedForm =
             _transformableForms[_random.nextInt(_transformableForms.length)];
         final until =
-            DateTime.now().add(const Duration(days: 3)).toIso8601String();
+            AppClock.now().add(const Duration(days: 3)).toIso8601String();
         final currentPet = loadPet();
         updatedPet = currentPet.copyWith(
           form: selectedForm,
@@ -197,7 +198,7 @@ class GameRepository {
           );
         }
         final until =
-            DateTime.now().add(const Duration(days: 3)).toIso8601String();
+            AppClock.now().add(const Duration(days: 3)).toIso8601String();
         final currentPet = loadPet();
         updatedPet = currentPet.copyWith(
           form: food.targetForm,
@@ -251,7 +252,7 @@ class GameRepository {
   }
 
   static String _todayString() {
-    final now = DateTime.now();
+    final now = AppClock.now();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 }

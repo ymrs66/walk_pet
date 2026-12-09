@@ -1,3 +1,5 @@
+import '../../core/clock.dart';
+
 /// ペットの変身形態
 enum PetForm {
   normal,
@@ -67,7 +69,7 @@ class Pet {
     if (form == PetForm.normal || formUntilDate == null) return null;
     try {
       final until = DateTime.parse(formUntilDate!);
-      final diff = until.difference(DateTime.now()).inDays;
+      final diff = until.difference(AppClock.now()).inDays;
       return diff < 0 ? 0 : diff;
     } catch (_) {
       return null;
@@ -112,7 +114,7 @@ class Pet {
     if (form == PetForm.normal) return false;
     if (formUntilDate == null) return true;
     try {
-      return DateTime.now().isAfter(DateTime.parse(formUntilDate!));
+      return AppClock.now().isAfter(DateTime.parse(formUntilDate!));
     } catch (_) {
       return true;
     }

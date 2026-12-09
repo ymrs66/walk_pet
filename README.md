@@ -7,6 +7,76 @@
 walk_pet は、日々の歩数と連動してペットを育てる健康習慣サポートアプリです。  
 Flutter で開発しており、まずは TestFlight で自己運用しながら改善していく想定です。
 
+## 開発環境（Flutter のバージョン固定）
+
+このプロジェクトは [FVM](https://fvm.app/) で Flutter のバージョンを固定しています（`.fvmrc`）。
+
+| 項目 | 値 |
+|------|------|
+| Flutter | **3.47.8**（stable） |
+| Dart | 3.13.7（Flutter に同梱） |
+| FVM | 4.x |
+| Java（Android ビルド） | 17 |
+| Android | minSdk 26 / compileSdk・targetSdk は Flutter の既定値 |
+| iOS | 13.0 以上（iPhone のみ） |
+
+> `flutter` コマンドは **必ず `fvm flutter ...`** で実行してください。
+> PATH 上の別バージョンの Flutter を直接使うと、`pubspec.lock` などが書き換わることがあります。
+
+### 初回セットアップ
+
+#### Windows（Android 開発）
+
+```powershell
+# FVM が未導入の場合（どちらか）
+choco install fvm
+# または  dart pub global activate fvm
+
+cd walk_pet
+fvm install          # .fvmrc のバージョン（3.47.8）を取得
+fvm flutter pub get
+fvm flutter doctor   # Android toolchain が ✓ になっていること
+```
+
+#### macOS（iOS ビルド）
+
+```bash
+brew tap leoafarias/fvm && brew install fvm   # 未導入の場合
+cd walk_pet
+fvm install
+fvm flutter pub get
+fvm flutter doctor     # Xcode・CocoaPods が ✓ になっていること
+```
+
+- iOS のビルドに必要な Xcode のバージョンは `fvm flutter doctor` の指示に従ってください。
+- `ios/Podfile` は初回の iOS ビルド時に Flutter が生成します。
+
+### よく使うコマンド
+
+```bash
+fvm flutter analyze                 # 静的解析
+fvm flutter test                    # 自動テスト（既知の不具合テストは skip）
+fvm flutter test --run-skipped test/known_issues/   # 既知の不具合の再現確認（失敗するのが正常）
+fvm flutter run                     # 実機・エミュレーターで実行
+fvm flutter build apk --debug       # Android デバッグビルド
+fvm flutter build appbundle --release   # Android リリース（android/key.properties が必要）
+fvm flutter build ipa --release     # iOS リリース（Mac・署名設定が必要）
+```
+
+- Android のリリースビルドには、リポジトリに含まれていない `android/key.properties` とキーストアが必要です（未配置だと署名の段階で失敗します）。
+
+### テストの構成
+
+| フォルダ | 内容 |
+|------|------|
+| `test/*.dart` | 既存のテスト |
+| `test/protection/` | 現行動作を保護するテスト（改修で既存機能が壊れていないかの確認） |
+| `test/known_issues/` | 既知の不具合の再現テスト（正しい動作を期待値にして skip。修正したら skip を外す） |
+| `test/infra/` | テスト基盤そのもののテスト |
+| `test/helpers/` | `FakeClock`（時刻の差し替え）、`FakeHealthRepository`（歩数の成功・失敗・0歩・遅延）、共通の準備処理 |
+
+時刻を使う処理は `lib/core/clock.dart` の `AppClock.now()` を通してください（テストで日付の変更を再現するため）。
+
 ## iOS セットアップ
 
 ### HealthKit Capability

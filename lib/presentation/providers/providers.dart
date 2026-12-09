@@ -1,3 +1,4 @@
+import '../../core/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -205,7 +206,7 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
 
   /// 餌やり時に呼ぶ → happy に遷移
   Future<void> onFed() async {
-    final now = DateTime.now();
+    final now = AppClock.now();
     await _datasource.saveLastFedAt(now);
     _debugOverride = null;
     state = PetEmotion.happy;
@@ -219,7 +220,7 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
 
   /// デバッグ: 感情を直接設定
   void debugSetEmotion(PetEmotion emotion) {
-    _debugOverride = DateTime.now();
+    _debugOverride = AppClock.now();
     state = emotion;
   }
 }
@@ -278,7 +279,7 @@ class StreakNotifier extends StateNotifier<StreakState> {
 
   /// streak を更新 (歩数取得時に呼ばれる)
   Future<List<StreakBonus>> updateToday(int todaySteps) async {
-    final todayDate = StreakState.dateStringFrom(DateTime.now());
+    final todayDate = StreakState.dateStringFrom(AppClock.now());
     final updated = StreakService.updateStreak(state, todaySteps, todayDate);
 
     if (updated.lastSuccessDate != state.lastSuccessDate ||
@@ -476,7 +477,7 @@ class GameActions {
   Future<void> debugSetForm(PetForm form) async {
     final pet = _gameRepo.loadPet();
     final until =
-        DateTime.now().add(const Duration(days: 3)).toIso8601String();
+        AppClock.now().add(const Duration(days: 3)).toIso8601String();
     final updated = pet.copyWith(form: form, formUntilDate: until);
     await _gameRepo.savePet(updated);
     _ref.read(petProvider.notifier).refresh();

@@ -1,3 +1,5 @@
+import '../../core/clock.dart';
+
 /// 日次報酬の受取状態
 class DailyRewardState {
   final String date; // yyyy-MM-dd
@@ -34,7 +36,7 @@ class DailyRewardState {
       );
 
   static String _todayString() {
-    final now = DateTime.now();
+    final now = AppClock.now();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
