@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'data/datasources/local_datasource.dart';
 import 'presentation/providers/providers.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/title_screen.dart';
@@ -15,6 +16,14 @@ void main() async {
   ]);
 
   final prefs = await SharedPreferences.getInstance();
+
+  // アップデート前の保存データの控えを1回だけ作る（Phase 1a 手順4）。
+  // 失敗しても起動は続ける。
+  try {
+    await LocalDatasource(prefs).ensureLegacyBackup();
+  } catch (e) {
+    debugPrint('[main] 保存データの控えの作成に失敗: $e');
+  }
 
   runApp(
     ProviderScope(

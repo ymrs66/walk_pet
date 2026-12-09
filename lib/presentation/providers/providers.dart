@@ -20,6 +20,7 @@ import '../../data/models/streak_state.dart';
 import '../../domain/services/reward_service.dart';
 import '../../domain/services/emotion_service.dart';
 import '../../domain/services/streak_service.dart';
+import '../../domain/services/step_sync_coordinator.dart';
 
 // =============================================================
 // Core Providers (依存注入)
@@ -321,14 +322,21 @@ class TotalStepsNotifier extends StateNotifier<int> {
   TotalStepsNotifier(this._gameRepo) : super(0);
 
   /// snapshot 更新 + 総歩数再計算
-  Future<void> update(int todaySteps) async {
-    await _gameRepo.updateStepSnapshot(todaySteps);
-    state = _gameRepo.loadTotalSteps(todaySteps);
+  ///
+  /// [date] はその歩数の日付（yyyy-MM-dd）。省略すると今日。
+  Future<void> update(int todaySteps, {String? date}) async {
+    await _gameRepo.updateStepSnapshot(todaySteps, date: date);
+    state = _gameRepo.loadTotalSteps(_gameRepo.todaySnapshotSteps());
   }
 
   /// 読み込みのみ (snapshot 更新なし)
   void refresh(int todaySteps) {
     state = _gameRepo.loadTotalSteps(todaySteps);
+  }
+
+  /// 保存済みの値（累計＋今日のスナップショット）から表示を更新する（取得失敗時など）
+  void refreshFromSaved() {
+    state = _gameRepo.loadTotalSteps(_gameRepo.todaySnapshotSteps());
   }
 }
 
@@ -381,6 +389,31 @@ final gameActionsProvider = Provider<GameActions>((ref) {
   return GameActions(ref);
 });
 
+/// 歩数の同期の入口（アプリ全体で1つ。Phase 1a 手順5）
+final stepSyncCoordinatorProvider = Provider<StepSyncCoordinator>((ref) {
+  return StepSyncCoordinator(
+    run: (reason) => ref.read(gameActionsProvider)._runSync(reason),
+  );
+});
+
+/// ホーム画面に返す同期の結果
+class HomeSyncResult {
+  /// 変身の期限が切れて元の姿に戻った
+  final bool formExpired;
+
+  /// 今回付与した連続ボーナス
+  final List<StreakBonus> bonuses;
+
+  /// 同期を省略した（復帰から30秒以内など）
+  final bool skipped;
+
+  const HomeSyncResult({
+    this.formExpired = false,
+    this.bonuses = const [],
+    this.skipped = false,
+  });
+}
+
 class GameActions {
   final Ref _ref;
 
@@ -389,7 +422,13 @@ class GameActions {
   GameRepository get _gameRepo => _ref.read(gameRepositoryProvider);
 
   Future<bool> claimReward(String foodId) async {
-    final stepState = await _ref.read(stepProvider.future);
+    var stepState = await _ref.read(stepProvider.future);
+    if (stepState.date != _today()) {
+      // 前日の歩数のまま日付が変わっていた（K1）→ 同期してから判定する
+      await sync(SyncReason.manual);
+      stepState = await _ref.read(stepProvider.future);
+    }
+    if (stepState.loadFailed) return false;
     final result = await _gameRepo.claimReward(foodId, stepState.steps);
 
     if (result.success) {
@@ -413,11 +452,75 @@ class GameActions {
     return result.success;
   }
 
+  static String _today() => StepSyncCoordinator.dateString(AppClock.now());
+
+  /// 歩数・連続記録・報酬などをまとめて同期する（起動・復帰・手動の共通の入口）。
+  ///
+  /// 実行中に呼ばれた場合は、実行中の同期の結果を待つ（同時に2回実行しない）。
+  Future<HomeSyncResult> sync(SyncReason reason) async {
+    final outcome = await _ref.read(stepSyncCoordinatorProvider).sync(reason);
+    final payload = outcome.payload;
+    if (outcome.skipped || payload is! HomeSyncResult) {
+      return const HomeSyncResult(skipped: true);
+    }
+    return payload;
+  }
+
+  /// 同期の本体。[StepSyncCoordinator] からだけ呼ぶ。
+  Future<SyncOutcome> _runSync(SyncReason reason) async {
+    final formExpired = await refreshPetForm();
+
+    // 起動・復帰では権限を確認し直す。手動（許可の直後・もう一度確認）は今の状態を使う
+    if (reason != SyncReason.manual) {
+      await _ref.read(healthPermissionProvider.notifier).check();
+    }
+    final granted =
+        _ref.read(healthPermissionProvider) == HealthPermissionStatus.granted;
+
+    var succeeded = false;
+    var bonuses = const <StreakBonus>[];
+    if (granted) {
+      final stepState = await refreshSteps();
+      succeeded = !stepState.loadFailed;
+      if (succeeded) bonuses = await checkAndUpdateStreak();
+    }
+
+    // 日付が変わっていれば、報酬の受け取り状態は今日の分に切り替わる（K1）
+    _ref.read(rewardStateProvider.notifier).refresh();
+    _ref.read(emotionProvider.notifier).refresh();
+
+    return SyncOutcome(
+      skipped: false,
+      succeeded: succeeded,
+      date: _today(),
+      payload: HomeSyncResult(formExpired: formExpired, bonuses: bonuses),
+    );
+  }
+
   /// 歩数を再取得し、スナップショットも更新する。
-  Future<void> refreshSteps() async {
+  ///
+  /// 取得中に日付が変わった場合は、取得できた前日の歩数を前日分として記録してから、
+  /// 今日の歩数を取り直す（前日の最後の歩数を取りこぼさないため）。
+  Future<StepState> refreshSteps() async {
+    var stepState = await _fetchAndApplySteps();
+    if (stepState.date != _today()) {
+      stepState = await _fetchAndApplySteps();
+    }
+    return stepState;
+  }
+
+  Future<StepState> _fetchAndApplySteps() async {
     _ref.invalidate(stepProvider);
     final stepState = await _ref.read(stepProvider.future);
-    await _ref.read(totalStepsProvider.notifier).update(stepState.steps);
+    final total = _ref.read(totalStepsProvider.notifier);
+    if (stepState.loadFailed) {
+      // 取得に失敗した（R9）→ スナップショットは更新しない（前回取得できた値を残す）。
+      // 累計の表示は、保存済みの値から出す。
+      total.refreshFromSaved();
+    } else {
+      await total.update(stepState.steps, date: stepState.date);
+    }
+    return stepState;
   }
 
   /// 変身期限切れチェック。期限切れなら通常姿に戻す。
@@ -433,13 +536,18 @@ class GameActions {
   /// streak を更新し、ボーナスがあれば付与
   Future<List<StreakBonus>> checkAndUpdateStreak() async {
     final stepState = await _ref.read(stepProvider.future);
+    // 前日の歩数で今日の連続記録を付けない（取得中に日付が変わった場合）
+    if (stepState.loadFailed || stepState.date != _today()) return const [];
     final bonuses =
         await _ref.read(streakProvider.notifier).updateToday(stepState.steps);
 
     // ボーナス付与
+    // 保存の順番（R3 の暫定対応）：受け取り済みにする → きのみを追加。
+    // 間で強制終了しても二重には付与されない（きのみ1個を取りこぼす可能性は残る）。
+    // 完全な対応は Phase 1b で行う。
     for (final bonus in bonuses) {
-      await _gameRepo.addFood('kinomi'); // きのみ1個
       await _ref.read(streakProvider.notifier).claimBonus(bonus);
+      await _gameRepo.addFood('kinomi'); // きのみ1個
     }
     if (bonuses.isNotEmpty) {
       _ref.read(inventoryProvider.notifier).refresh();

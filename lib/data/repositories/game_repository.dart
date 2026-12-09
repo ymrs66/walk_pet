@@ -130,9 +130,12 @@ class GameRepository {
     }
 
     // 報酬を受け取り
+    // 保存の順番（R1 の暫定対応）：在庫を増やす → 受け取り済みにする。
+    // 間で強制終了しても食材は失われない（次回もう一度受け取れる可能性は残る＝二重付与の側に倒す）。
+    // 完全な対応は Phase 1b（SQLite のトランザクション）で行う。
+    final updatedInventory = await addFood(foodId);
     final updatedRewardState = rewardState.claim(foodId);
     await saveRewardState(updatedRewardState);
-    final updatedInventory = await addFood(foodId);
 
     return (
       rewardState: updatedRewardState,
@@ -142,6 +145,10 @@ class GameRepository {
   }
 
   /// 餌やり: 食材消費 + 食材種別に応じた効果
+  ///
+  /// 保存の順番（R2 の暫定対応）：在庫があることを確かめる → ペットの変化（EXP・変身）を保存
+  /// → 食材を1つ減らす。間で強制終了しても、食材だけが減ってペットが変わらない、ということは起きない
+  /// （食材が減らずにペットだけ変わる可能性は残る）。完全な対応は Phase 1b で行う。
   Future<({Pet pet, List<InventoryItem> inventory, bool success})> feedPet(
       String foodId) async {
     final food = findFoodById(foodId);
@@ -149,13 +156,16 @@ class GameRepository {
       return (pet: loadPet(), inventory: loadInventory(), success: false);
     }
 
-    final consumeResult = await consumeFood(foodId);
-    if (!consumeResult.success) {
-      return (
-        pet: loadPet(),
-        inventory: consumeResult.inventory,
-        success: false,
-      );
+    // 在庫の確認（まだ減らさない）
+    final items = loadInventory();
+    final index = items.indexWhere((item) => item.foodId == foodId);
+    if (index < 0 || items[index].count <= 0) {
+      return (pet: loadPet(), inventory: items, success: false);
+    }
+
+    // 確定変身で変身先がない食材は、何も変えずに失敗する
+    if (food.kind == FoodKind.transformFixed && food.targetForm == null) {
+      return (pet: loadPet(), inventory: items, success: false);
     }
 
     Pet updatedPet;
@@ -163,15 +173,16 @@ class GameRepository {
     switch (food.kind) {
       case FoodKind.normal:
         // 通常食材: EXP加算 + Stage自動更新（従来通り）
-        updatedPet = await addExp(food.expValue);
+        final pet = loadPet();
+        updatedPet = pet.copyWith(exp: pet.exp + food.expValue);
 
         // 変身中に通常食材を食べたら変身期限をリフレッシュ（現在から3日後）
         if (updatedPet.isTransformed) {
           final extendedUntil =
               AppClock.now().add(const Duration(days: 3)).toIso8601String();
           updatedPet = updatedPet.copyWith(formUntilDate: extendedUntil);
-          await savePet(updatedPet);
         }
+        await savePet(updatedPet);
         break;
 
       case FoodKind.transformRandom:
@@ -180,8 +191,7 @@ class GameRepository {
             _transformableForms[_random.nextInt(_transformableForms.length)];
         final until =
             AppClock.now().add(const Duration(days: 3)).toIso8601String();
-        final currentPet = loadPet();
-        updatedPet = currentPet.copyWith(
+        updatedPet = loadPet().copyWith(
           form: selectedForm,
           formUntilDate: until,
         );
@@ -189,24 +199,19 @@ class GameRepository {
         break;
 
       case FoodKind.transformFixed:
-        // 確定変身: targetForm が指定されている場合のみ
-        if (food.targetForm == null) {
-          return (
-            pet: loadPet(),
-            inventory: consumeResult.inventory,
-            success: false,
-          );
-        }
+        // 確定変身: targetForm が指定されている場合のみ（上で確認済み）
         final until =
             AppClock.now().add(const Duration(days: 3)).toIso8601String();
-        final currentPet = loadPet();
-        updatedPet = currentPet.copyWith(
+        updatedPet = loadPet().copyWith(
           form: food.targetForm,
           formUntilDate: until,
         );
         await savePet(updatedPet);
         break;
     }
+
+    // 最後に食材を減らす
+    final consumeResult = await consumeFood(foodId);
 
     return (
       pet: updatedPet,
@@ -228,20 +233,33 @@ class GameRepository {
   ///
   /// [todaySteps] は HealthKit から取得した今日の歩数。
   /// 戻り値は更新後の総歩数。
-  Future<int> updateStepSnapshot(int todaySteps) async {
-    final today = _todayString();
+  ///
+  /// [date] はその歩数の日付（yyyy-MM-dd）。省略すると今日。
+  /// 保存済みのスナップショットより前の日付（端末の時刻が戻った、古い取得結果）は無視する。
+  Future<int> updateStepSnapshot(int todaySteps, {String? date}) async {
+    final day = date ?? _todayString();
     final savedDate = _datasource.loadSnapshotDate();
     var lifetime = _datasource.loadLifetimeSteps();
 
-    if (savedDate != null && savedDate != today) {
+    if (savedDate != null && day.compareTo(savedDate) < 0) {
+      // 古い日の歩数 → 何もしない（前日分を二重に加算しないため）
+      return lifetime;
+    }
+
+    if (savedDate != null && savedDate != day) {
       // 日が変わった → 前日の snapshot を total に加算
+      // 保存の順番（R4 の暫定対応）：今日のスナップショット（日付）を先に保存 → 累計を保存。
+      // 間で強制終了しても前日分が二重に加算されることはない（前日分を取りこぼす可能性は残る）。
+      // 完全な対応は Phase 1b（歩数台帳）で行う。
       final yesterdaySteps = _datasource.loadSnapshotValue();
       lifetime += yesterdaySteps;
+      await _datasource.saveSnapshot(day, todaySteps);
       await _datasource.saveLifetimeSteps(lifetime);
+      return lifetime;
     }
 
     // 今日の snapshot を更新
-    await _datasource.saveSnapshot(today, todaySteps);
+    await _datasource.saveSnapshot(day, todaySteps);
 
     return lifetime;
   }
@@ -249,6 +267,13 @@ class GameRepository {
   /// 総歩数 (過去分の累計 + 今日の歩数)
   int loadTotalSteps(int todaySteps) {
     return _datasource.loadLifetimeSteps() + todaySteps;
+  }
+
+  /// 保存済みの今日の歩数（スナップショットが今日のものでなければ 0）
+  int todaySnapshotSteps() {
+    return _datasource.loadSnapshotDate() == _todayString()
+        ? _datasource.loadSnapshotValue()
+        : 0;
   }
 
   static String _todayString() {

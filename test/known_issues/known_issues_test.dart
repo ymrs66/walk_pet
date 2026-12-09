@@ -1,19 +1,29 @@
-// 既知の不具合（報告書26 §1 の R1〜R9 ほか）を再現するテスト。
+// 既知の不具合（報告書26 §1 の R1〜R9 ほか）の再現テストと、その対応状況。
 //
-// ■ 方針
-// - ここのテストは「本来あるべき正しい動作」を期待値として書いている。
-//   現行コードでは失敗するため、skip を付けて通常の `flutter test` では実行しない。
-// - 不具合を「正しい仕様」として固定しないために、保護テスト（test/protection/）とは分けている。
-// - 再現の確認：`flutter test --run-skipped test/known_issues/` で実行すると失敗する（= 不具合が残っている）。
-// - 修正したら、その不具合の skip を外し、通常のテストとして残す。
+// ■ 3つのグループ
+// 1. 「対応済み」（skip なし）
+//    Phase 1a 手順3で作った再現テスト（R1・R3・R4・R5・R9・K1）の skip を外したもの。
+//    期待値（本来あるべき正しい動作）は変えていない。R2 は手順6で追加。
+//    R5・K1 は、画面が呼ぶ入口が GameActions.sync に変わったため、呼び出し方だけ sync に合わせた。
+// 2. 「暫定対応で許容する挙動」（skip なし）
+//    Phase 1a は SharedPreferences の複数キーへの保存のままなので、保存の順番を変えても
+//    強制終了の位置によっては不整合が残る。そのとき「どちらに倒れるか」（失う側か二重の側か）を固定する。
+//    これは最終的な正しい動作ではない（グループ3が最終目標）。
+// 3. 「Phase 1b で完全対応」（skip）
+//    同じ強制終了の位置で、最終的にあるべき動作。Phase 1b（SQLite のトランザクション）で skip を外す。
+//    `flutter test --run-skipped test/known_issues/` で実行すると失敗する（= まだ残っている）。
+//
+// 強制終了は、指定した保存処理で例外を投げる CrashingDatasource で再現する。
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/datasources/local_datasource.dart';
 import 'package:walk_pet/data/models/daily_reward_state.dart';
 import 'package:walk_pet/data/models/inventory_item.dart';
+import 'package:walk_pet/data/models/pet.dart';
 import 'package:walk_pet/data/models/streak_state.dart';
 import 'package:walk_pet/domain/services/reward_service.dart';
+import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 
 import '../helpers/fake_clock.dart';
@@ -21,9 +31,10 @@ import '../helpers/fake_health_repository.dart';
 
 /// 指定した保存処理で1回だけ例外を投げる（= その瞬間にアプリが強制終了したのと同じ状態を作る）
 class CrashingDatasource extends LocalDatasource {
-  CrashingDatasource(super.prefs, {this.crashOn});
+  CrashingDatasource(super.prefs);
 
-  /// 'saveInventory' / 'saveRewardState' / 'saveStreak' / 'saveSnapshot'
+  /// 'savePet' / 'saveInventory' / 'saveRewardState' / 'saveStreak' /
+  /// 'saveSnapshot' / 'saveLifetimeSteps'
   String? crashOn;
 
   /// crashOn の処理を何回見送ってから例外を投げるか（0 = 次の1回で投げる）
@@ -35,10 +46,19 @@ class CrashingDatasource extends LocalDatasource {
       skipCalls--;
       return;
     }
-    {
-      crashOn = null;
-      throw StateError('simulated crash in $name');
-    }
+    crashOn = null;
+    throw StateError('simulated crash in $name');
+  }
+
+  void crashAt(String name, {int skip = 0}) {
+    crashOn = name;
+    skipCalls = skip;
+  }
+
+  @override
+  Future<void> savePet(Pet pet) async {
+    _maybeCrash('savePet');
+    return super.savePet(pet);
   }
 
   @override
@@ -64,9 +84,15 @@ class CrashingDatasource extends LocalDatasource {
     _maybeCrash('saveSnapshot');
     return super.saveSnapshot(date, steps);
   }
+
+  @override
+  Future<void> saveLifetimeSteps(int total) async {
+    _maybeCrash('saveLifetimeSteps');
+    return super.saveLifetimeSteps(total);
+  }
 }
 
-const _skip = '既知の不具合（現行 v1.0.3）。修正後に skip を外す';
+const _phase1b = 'Phase 1b（SQLite のトランザクション）で完全対応。対応後に skip を外す';
 
 void main() {
   late FakeClock clock;
@@ -87,14 +113,16 @@ void main() {
     c.listen(stepProvider, (_, _) {});
   }
 
-  Future<void> syncLikeHome() async {
-    await c.read(gameActionsProvider).refreshSteps();
-    await c.read(gameActionsProvider).checkAndUpdateStreak();
-  }
+  GameActions actions() => c.read(gameActionsProvider);
 
-  Future<void> syncIgnoringCrash() async {
+  /// 画面と同じ入口で同期する（起動時と同じく権限も確認する）
+  Future<HomeSyncResult> sync([SyncReason r = SyncReason.launch]) =>
+      actions().sync(r);
+
+  /// 強制終了を無視して進める
+  Future<void> crashing(Future<Object?> Function() f) async {
     try {
-      await syncLikeHome();
+      await f();
     } on StateError {
       // 強制終了したものとみなす
     }
@@ -105,6 +133,18 @@ void main() {
       .where((i) => i.foodId == foodId)
       .fold(0, (s, i) => s + i.count);
 
+  int lifetime() => prefs.getInt('lifetime_steps_total') ?? 0;
+
+  /// 2日分の連続記録を作り、3日目の朝にする
+  Future<void> twoDaysWalked() async {
+    for (var day = 1; day <= 2; day++) {
+      health.setSuccess(1500);
+      await sync(SyncReason.launch);
+      clock.nextDay();
+    }
+    health.setSuccess(1500);
+  }
+
   setUp(() async {
     clock = FakeClock(DateTime(2026, 12, 9, 9))..install();
     health = FakeHealthRepository(steps: 0);
@@ -114,92 +154,196 @@ void main() {
   });
   tearDown(() => clock.uninstall());
 
-  test('R1 報酬：受け取り済みの記録の直後に強制終了すると、食材が失われる', () async {
-    health.setSuccess(1200);
-    await syncLikeHome();
-    datasource.crashOn = 'saveInventory';
-    try {
-      await c.read(gameActionsProvider).claimReward('kinomi');
-    } on StateError {
-      // 強制終了
-    }
-    launch();
-    await syncLikeHome();
-    await c.read(gameActionsProvider).claimReward('kinomi');
-    // 正しい動作：受け取った きのみ は1個ある（記録だけ残って食材なし、にはならない）
-    expect(count('kinomi'), 1);
-  }, skip: _skip);
+  // ===========================================================================
+  group('1. 対応済み（Phase 1a 手順5・6）', () {
+    test('R1 報酬：受け取りの途中で強制終了しても、食材が失われない', () async {
+      health.setSuccess(1200);
+      await sync();
+      datasource.crashAt('saveInventory');
+      await crashing(() => actions().claimReward('kinomi'));
+      launch();
+      await sync();
+      await actions().claimReward('kinomi');
+      // 正しい動作：受け取った きのみ は1個ある（記録だけ残って食材なし、にはならない）
+      expect(count('kinomi'), 1);
+    });
 
-  test('R3 連続ボーナス：きのみ追加の直後に強制終了すると、次回もう一度付与される', () async {
-    for (var day = 1; day <= 2; day++) {
-      health.setSuccess(1500);
-      await syncLikeHome();
+    test('R2 ごはん：途中で強制終了しても、食材だけ減ってペットが育たない、は起きない', () async {
+      await prefs.setString('inventory_data', '[{"foodId":"kinomi","count":1}]');
+      launch();
+      datasource.crashAt('savePet');
+      await crashing(() => actions().feedPet('kinomi'));
+      launch();
+      expect(c.read(petProvider).exp, 0);
+      expect(count('kinomi'), 1, reason: 'ペットが変わっていないので、食材も残る');
+    });
+
+    test('R3 連続ボーナス：受け取りの途中で強制終了しても、次回もう一度付与されない', () async {
+      await twoDaysWalked();
+      // 3日目：連続記録の保存（1回目）は成功 → 受け取り済みの保存（2回目）で強制終了
+      datasource.crashAt('saveStreak', skip: 1);
+      await crashing(() => sync());
+      launch();
+      await sync();
+      // 正しい動作：3日ボーナスは1回だけ（きのみ 1個）
+      expect(count('kinomi'), 1);
+    });
+
+    test('R4 累計歩数：日付またぎの処理中に強制終了しても、前日分が二重に加算されない', () async {
+      health.setSuccess(3000);
+      await sync();
       clock.nextDay();
-    }
-    // 3日目：連続記録の保存（1回目の saveStreak）は成功 → きのみ追加
-    //        → 受け取り済みの保存（2回目の saveStreak）で強制終了
-    health.setSuccess(1500);
-    datasource
-      ..crashOn = 'saveStreak'
-      ..skipCalls = 1;
-    await syncIgnoringCrash();
-    launch();
-    await syncLikeHome();
-    // 正しい動作：3日ボーナスは1回だけ（きのみ 1個）
-    expect(count('kinomi'), 1);
-  }, skip: _skip);
+      health.setSuccess(100);
+      datasource.crashAt('saveSnapshot');
+      await crashing(() => sync());
+      launch();
+      await sync();
+      // 正しい動作：前日分 3000 は1回だけ
+      expect(lifetime(), 3000);
+    });
 
-  test('R4 累計歩数：日付またぎの処理中に強制終了すると、前日分が二重に加算される', () async {
-    health.setSuccess(3000);
-    await syncLikeHome();
-    clock.nextDay();
-    health.setSuccess(100);
-    datasource.crashOn = 'saveSnapshot';
-    await syncIgnoringCrash();
-    launch();
-    await syncLikeHome();
-    // 正しい動作：前日分 3000 は1回だけ
-    expect(prefs.getInt('lifetime_steps_total'), 3000);
-  }, skip: _skip);
+    test('R5 並行実行：起動直後の同期と復帰時の同期が重なっても、前日分は1回だけ', () async {
+      health.setSuccess(3000);
+      await sync();
+      clock.nextDay();
+      health
+        ..setSuccess(100)
+        ..delay = const Duration(milliseconds: 10);
+      await Future.wait([sync(SyncReason.launch), sync(SyncReason.resume)]);
+      // 正しい動作：前日分 3000 は1回だけ
+      expect(lifetime(), 3000);
+    });
 
-  test('R5 並行実行：起動直後の同期と復帰時の同期が重なると、前日分が二重に加算される',
-      () async {
-    health.setSuccess(3000);
-    await syncLikeHome();
-    clock.nextDay();
-    health
-      ..setSuccess(100)
-      ..delay = const Duration(milliseconds: 10);
-    await Future.wait([syncLikeHome(), syncLikeHome()]);
-    // 正しい動作：前日分 3000 は1回だけ
-    expect(prefs.getInt('lifetime_steps_total'), 3000);
-  }, skip: _skip);
+    test('R5（参考）：入口を通さずに歩数の更新が重なっても、前日分は1回だけ', () async {
+      health.setSuccess(3000);
+      await actions().refreshSteps();
+      clock.nextDay();
+      health
+        ..setSuccess(100)
+        ..delay = const Duration(milliseconds: 10);
+      await Future.wait([actions().refreshSteps(), actions().refreshSteps()]);
+      expect(lifetime(), 3000);
+    });
 
-  test('R9 取得失敗：その日の最後の同期が失敗だと、前日分が 0 として累計に加わる', () async {
-    health.setSuccess(3000);
-    await syncLikeHome();
-    health.setFailure(); // 同じ日の夜、取得に失敗（0歩として保存される）
-    await syncLikeHome();
-    clock.nextDay();
-    health.setSuccess(100);
-    await syncLikeHome();
-    // 正しい動作：取得できていた 3000 が累計に入る
-    expect(prefs.getInt('lifetime_steps_total'), 3000);
-  }, skip: _skip);
+    test('R9 取得失敗：その日の最後の同期が失敗でも、前日分は取得できていた値で累計に入る', () async {
+      health.setSuccess(3000);
+      await sync();
+      health.setFailure(); // 同じ日の夜、取得に失敗
+      await sync();
+      expect(c.read(totalStepsProvider), 3000, reason: '失敗しても表示は前回の値');
+      clock.nextDay();
+      health.setSuccess(100);
+      await sync();
+      // 正しい動作：取得できていた 3000 が累計に入る
+      expect(lifetime(), 3000);
+    });
 
-  test('K1 日付またぎ：アプリを開いたまま日付が変わると、前日の「受取済み」が残り今日の報酬を受け取れない',
-      () async {
-    health.setSuccess(1500);
-    await syncLikeHome();
-    await c.read(gameActionsProvider).claimReward('kinomi');
-    clock.nextDay();
-    health.setSuccess(1500);
-    await syncLikeHome(); // 復帰時と同じ処理
-    final status = c
-        .read(rewardStatusListProvider)
-        .firstWhere((r) => r.food.id == 'kinomi')
-        .status;
-    // 正しい動作：新しい日なので受け取れる
-    expect(status, RewardStatusType.available);
-  }, skip: _skip);
+    test('K1 日付またぎ：開いたまま日付が変わっても、復帰すると今日の報酬を受け取れる', () async {
+      health.setSuccess(1500);
+      await sync();
+      await actions().claimReward('kinomi');
+      clock.nextDay();
+      health.setSuccess(1500);
+      await sync(SyncReason.resume);
+      final status = c
+          .read(rewardStatusListProvider)
+          .firstWhere((r) => r.food.id == 'kinomi')
+          .status;
+      // 正しい動作：新しい日なので受け取れる
+      expect(status, RewardStatusType.available);
+    });
+  });
+
+  // ===========================================================================
+  group('2. 暫定対応で許容する挙動（最終的な正しい動作ではない）', () {
+    test('R1：在庫を増やした直後に強制終了 → 同じ日にもう一度受け取れる（二重の側）', () async {
+      health.setSuccess(1200);
+      await sync();
+      datasource.crashAt('saveRewardState');
+      await crashing(() => actions().claimReward('kinomi'));
+      launch();
+      await sync();
+      expect(await actions().claimReward('kinomi'), isTrue);
+      expect(count('kinomi'), 2);
+    });
+
+    test('R2：ペットを保存した直後に強制終了 → 食材が減らずに残る', () async {
+      await prefs.setString('inventory_data', '[{"foodId":"kinomi","count":1}]');
+      launch();
+      datasource.crashAt('saveInventory');
+      await crashing(() => actions().feedPet('kinomi'));
+      launch();
+      expect(c.read(petProvider).exp, 1);
+      expect(count('kinomi'), 1);
+    });
+
+    test('R3：受け取り済みにした直後に強制終了 → きのみ1個を取りこぼす', () async {
+      await twoDaysWalked();
+      datasource.crashAt('saveInventory');
+      await crashing(() => sync());
+      launch();
+      await sync();
+      expect(c.read(streakProvider).bonusClaimed3, isTrue);
+      expect(count('kinomi'), 0);
+    });
+
+    test('R4：今日のスナップショットを保存した直後に強制終了 → 前日分を取りこぼす', () async {
+      health.setSuccess(3000);
+      await sync();
+      clock.nextDay();
+      health.setSuccess(100);
+      datasource.crashAt('saveLifetimeSteps');
+      await crashing(() => sync());
+      launch();
+      await sync();
+      expect(lifetime(), 0);
+    });
+  });
+
+  // ===========================================================================
+  group('3. Phase 1b で完全対応（最終的にあるべき動作）', () {
+    test('R1：どこで強制終了しても、受け取りは「記録と食材の両方」か「どちらもなし」', () async {
+      health.setSuccess(1200);
+      await sync();
+      datasource.crashAt('saveRewardState');
+      await crashing(() => actions().claimReward('kinomi'));
+      launch();
+      await sync();
+      await actions().claimReward('kinomi');
+      expect(count('kinomi'), 1);
+    }, skip: _phase1b);
+
+    test('R2：どこで強制終了しても、ごはんは「EXP と食材の両方」か「どちらもなし」', () async {
+      await prefs.setString('inventory_data', '[{"foodId":"kinomi","count":1}]');
+      launch();
+      datasource.crashAt('saveInventory');
+      await crashing(() => actions().feedPet('kinomi'));
+      launch();
+      final exp = c.read(petProvider).exp;
+      final left = count('kinomi');
+      expect((exp == 1 && left == 0) || (exp == 0 && left == 1), isTrue,
+          reason: 'exp=$exp, 残り=$left');
+    }, skip: _phase1b);
+
+    test('R3：どこで強制終了しても、連続ボーナスは1回だけ・必ず付与される', () async {
+      await twoDaysWalked();
+      datasource.crashAt('saveInventory');
+      await crashing(() => sync());
+      launch();
+      await sync();
+      expect(count('kinomi'), 1);
+    }, skip: _phase1b);
+
+    test('R4：どこで強制終了しても、前日分は1回だけ・必ず累計に入る', () async {
+      health.setSuccess(3000);
+      await sync();
+      clock.nextDay();
+      health.setSuccess(100);
+      datasource.crashAt('saveLifetimeSteps');
+      await crashing(() => sync());
+      launch();
+      await sync();
+      expect(lifetime(), 3000);
+    }, skip: _phase1b);
+  });
 }

@@ -16,6 +16,7 @@ import '../../core/config/debug_config.dart';
 import '../../data/models/pet_emotion.dart';
 import '../../domain/services/ad_service.dart';
 import '../../domain/services/ads_bootstrap_service.dart';
+import '../../domain/services/step_sync_coordinator.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../providers/providers.dart';
 import '../widgets/pet_display.dart';
@@ -49,27 +50,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() async {
-      // 変身期限切れチェック
-      final formExpired = await ref.read(gameActionsProvider).refreshPetForm();
-      if (formExpired && mounted) {
-        final petName = ref.read(petProvider).name;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$petNameは元の姿に戻りました'),
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-      // 権限は check のみ (request は OnboardingScreen で実施済み)
-      await ref.read(healthPermissionProvider.notifier).check();
-      final status = ref.read(healthPermissionProvider);
-      if (status == HealthPermissionStatus.granted) {
-        await ref.read(gameActionsProvider).refreshSteps();
-        // streak は歩数確定後に評価
-        final bonuses =
-            await ref.read(gameActionsProvider).checkAndUpdateStreak();
-        if (bonuses.isNotEmpty && mounted) {
-          _showStreakBonusDialog(context, bonuses);
+      // 変身期限・権限・歩数・連続記録・報酬をまとめて同期（Phase 1a 手順5）
+      final result = await _sync(SyncReason.launch);
+      if (result != null && mounted) {
+        _showFormExpiredIfNeeded(result);
+        if (result.bonuses.isNotEmpty) {
+          _showStreakBonusDialog(context, result.bonuses);
         }
       }
       ref.read(emotionProvider.notifier).refresh();
@@ -97,30 +83,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Future<void> _onResumed() async {
-    // 変身期限切れチェック
-    final formExpired = await ref.read(gameActionsProvider).refreshPetForm();
-    if (formExpired && mounted) {
-      final petName = ref.read(petProvider).name;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$petNameは元の姿に戻りました'),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+    // 30秒以内の再実行は省略される（日付が変わった・前回失敗した場合は省略しない）
+    final result = await _sync(SyncReason.resume);
+    if (result != null && mounted) _showFormExpiredIfNeeded(result);
+  }
+
+  /// 同期の共通の入口。例外が出ても画面は止めない（次の同期で再実行される）。
+  Future<HomeSyncResult?> _sync(SyncReason reason) async {
+    try {
+      return await ref.read(gameActionsProvider).sync(reason);
+    } catch (e) {
+      debugPrint('[HomeScreen] 同期に失敗 ($reason): $e');
+      return null;
     }
+  }
 
-    // 権限状態を先に確認（initState と同じ順序）
-    await ref.read(healthPermissionProvider.notifier).check();
-    if (!mounted) return;
-
-    ref.read(emotionProvider.notifier).refresh();
-
-    // granted のときだけ歩数 → streak 更新
-    final status = ref.read(healthPermissionProvider);
-    if (status == HealthPermissionStatus.granted) {
-      await ref.read(gameActionsProvider).refreshSteps();
-      await ref.read(gameActionsProvider).checkAndUpdateStreak();
-    }
+  void _showFormExpiredIfNeeded(HomeSyncResult result) {
+    if (!result.formExpired) return;
+    final petName = ref.read(petProvider).name;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('$petNameは元の姿に戻りました'),
+        duration: const Duration(seconds: 3),
+      ),
+    );
   }
 
   @override
@@ -359,8 +345,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           // 結果ごとの SnackBar 表示
           switch (result) {
             case HealthPermissionStatus.granted:
-              await ref.read(gameActionsProvider).refreshSteps();
-              await ref.read(gameActionsProvider).checkAndUpdateStreak();
+              await _sync(SyncReason.manual);
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -860,7 +845,15 @@ class _StepSection extends ConsumerWidget {
                                 const SizedBox(height: 8),
                                 OutlinedButton.icon(
                                   onPressed: () {
-                                    ref.invalidate(stepProvider);
+                                    // 手動更新も同期の共通の入口を通す（Phase 1a 手順5）
+                                    ref
+                                        .read(gameActionsProvider)
+                                        .sync(SyncReason.manual)
+                                        .catchError((Object e) {
+                                      debugPrint('[HomeScreen] 同期に失敗: $e');
+                                      return const HomeSyncResult(
+                                          skipped: true);
+                                    });
                                   },
                                   icon: const Icon(Icons.refresh, size: 16),
                                   label: const Text('もう一度確認',
