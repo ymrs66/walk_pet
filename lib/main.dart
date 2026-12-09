@@ -64,7 +64,10 @@ class WalkPetApp extends ConsumerWidget {
         ),
       ),
       home: onboardingCompleted
-          ? const TitleScreen()
+          // 起動した時点で案内が済んでいれば（2回目以降）、タイトルから自動でホームへ（手順12）
+          ? TitleScreen(
+              autoAdvance: ref.read(onboardingCompletedAtLaunchProvider),
+            )
           : const OnboardingScreen(),
     );
   }

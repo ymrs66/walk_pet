@@ -6,6 +6,7 @@ import '../models/pet.dart';
 import '../models/inventory_item.dart';
 import '../models/daily_reward_state.dart';
 import '../models/food.dart';
+import '../../domain/services/pet_name.dart';
 
 /// ランダム変身の候補
 const _transformableForms = [
@@ -27,6 +28,18 @@ class GameRepository {
   Pet loadPet() => _datasource.loadPet();
 
   Future<void> savePet(Pet pet) => _datasource.savePet(pet);
+
+  /// 名前を変える（Phase 1a 手順9）。保存した名前を返す。
+  ///
+  /// 保存の直前に最新のペットを読み、名前だけを差し替える。読み込みから保存の開始までに
+  /// 待ち（await）がないため、ごはん・変身など他のペットの更新と重なっても、
+  /// どちらかの変更が失われることはない。
+  Future<String> renamePet(String input) async {
+    final name = PetName.normalize(input);
+    final updated = loadPet().renamed(name);
+    await savePet(updated);
+    return name;
+  }
 
   /// EXPを加算してStageを自動更新
   Future<Pet> addExp(int expAmount) async {

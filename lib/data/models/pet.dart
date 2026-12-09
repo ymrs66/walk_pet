@@ -52,6 +52,18 @@ class Pet {
     );
   }
 
+  /// 名前だけを変えた Pet（EXP・段階・姿・変身期限はそのまま。段階を EXP から再計算しない）
+  Pet renamed(String newName) {
+    return Pet(
+      id: id,
+      name: newName,
+      exp: exp,
+      stage: stage,
+      form: form,
+      formUntilDate: formUntilDate,
+    );
+  }
+
   /// 変身を解除して通常姿に戻す
   Pet clearForm() {
     return Pet(

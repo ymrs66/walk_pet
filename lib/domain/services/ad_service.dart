@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../core/config/ad_config.dart';
+import 'rewarded_reward_flow.dart';
+
+export 'rewarded_reward_flow.dart' show RewardedAdOutcome;
 
 /// 広告サービス
 ///
@@ -84,8 +89,10 @@ class AdService {
 
           // 自動再試行 (1回のみ、3秒後)
           if (retryCount < _maxRetry) {
-            debugPrint('[AdService] Rewarded ad retry in 3s '
-                '(attempt ${retryCount + 1}/$_maxRetry)');
+            debugPrint(
+              '[AdService] Rewarded ad retry in 3s '
+              '(attempt ${retryCount + 1}/$_maxRetry)',
+            );
             Future.delayed(const Duration(seconds: 3), () {
               loadRewarded(retryCount: retryCount + 1);
             });
@@ -95,33 +102,36 @@ class AdService {
     );
   }
 
-  /// リワード広告を表示
-  /// 報酬を受け取った場合 onReward を呼ぶ
-  void showRewarded({required VoidCallback onReward}) {
-    if (_rewardedAd == null) {
+  /// リワード広告を表示し、結果を返す（Phase 1a 手順12）
+  ///
+  /// 報酬を渡してよいのは [RewardedAdOutcome.earned]（最後まで見た）のときだけ。
+  /// 通知の順番は SDK で決まっていないため、判定は [RewardedAdSession] に任せる。
+  /// 「途中で閉じた」と判断した後に報酬の通知が届いたときは [onLateReward] を1回だけ呼ぶ。
+  Future<RewardedAdOutcome> showRewarded({VoidCallback? onLateReward}) {
+    final ad = _rewardedAd;
+    if (ad == null) {
       debugPrint('Rewarded ad not loaded yet');
-      return;
+      return Future.value(RewardedAdOutcome.notReady);
     }
+    _rewardedAd = null; // 同じ広告を二度表示しない
 
-    _rewardedAd!.fullScreenContentCallback = FullScreenContentCallback(
+    final session = RewardedAdSession(onLateReward: onLateReward);
+    ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (ad) {
         ad.dispose();
-        _rewardedAd = null;
         loadRewarded(); // 次の広告を事前読み込み
+        session.onDismissed();
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
         debugPrint('Rewarded ad failed to show: $error');
         ad.dispose();
-        _rewardedAd = null;
         loadRewarded();
+        session.onFailedToShow();
       },
     );
 
-    _rewardedAd!.show(
-      onUserEarnedReward: (ad, reward) {
-        onReward();
-      },
-    );
+    ad.show(onUserEarnedReward: (ad, reward) => session.onEarned());
+    return session.result;
   }
 
   /// リワード広告が表示可能か

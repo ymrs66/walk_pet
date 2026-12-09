@@ -5,6 +5,8 @@ import '../../core/pet_stage_config.dart';
 import '../../core/config/ad_config.dart';
 import '../../domain/services/ad_service.dart';
 import '../../domain/services/ads_bootstrap_service.dart';
+import '../../domain/services/rewarded_ad_limiter.dart';
+import '../../domain/services/rewarded_reward_flow.dart';
 import '../providers/providers.dart';
 import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
@@ -34,6 +36,47 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     _adService.loadRewarded();
   }
 
+  // 画面を閉じた後に報酬の通知が届いても渡せるよう、使うものを先に取っておく
+  late final RewardedRewardFlow _rewardFlow = () {
+    final repo = ref.read(gameRepositoryProvider);
+    final inventory = ref.read(inventoryProvider.notifier);
+    return RewardedRewardFlow(
+      limiter: ref.read(rewardedAdLimiterProvider),
+      showAd: () => _adService.showRewarded(onLateReward: _onLateReward),
+      grantFood: (foodId) async {
+        await repo.addFood(foodId);
+        inventory.refresh();
+      },
+    );
+  }();
+
+  /// 「途中で閉じた」と判断した後に、最後まで見た通知が届いたとき
+  Future<void> _onLateReward() async {
+    final result = await _rewardFlow.grantLateReward();
+    if (!mounted) return;
+    setState(() {});
+    final message = rewardFlowMessage(result);
+    if (message == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
+  }
+
+  /// 動画を見て食材をもらう（最後まで見たときだけ受け取れる・1日3回まで）
+  Future<void> _watchRewardedAd() async {
+    final result = await _rewardFlow.run();
+    if (!mounted) return;
+    setState(() {}); // 残り回数の表示を更新
+    if (result.status == RewardFlowStatus.notReady) {
+      _adService.loadRewarded(); // 未準備 → 再読み込みを試行
+    }
+    final message = rewardFlowMessage(result);
+    if (message == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
+  }
+
   @override
   void dispose() {
     _adService.dispose();
@@ -52,62 +95,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
       ),
       body: Column(
         children: [
-          // リワード広告ボタン
+          // リワード広告ボタン（1日3回まで。手順12）
           if (AdConfig.adsEnabled)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: SizedBox(
-                width: double.infinity,
-                height: 48,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    if (_adService.isRewardedReady) {
-                      _adService.showRewarded(
-                        onReward: () async {
-                          // ランダム食材+1
-                          final foods = ['kinomi', 'ninjin', 'osakana'];
-                          final randomFood = foods[
-                              DateTime.now().millisecondsSinceEpoch %
-                                  foods.length];
-                          await ref
-                              .read(gameRepositoryProvider)
-                              .addFood(randomFood);
-                          ref.read(inventoryProvider.notifier).refresh();
-
-                          if (context.mounted) {
-                            final food = findFoodById(randomFood);
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  '${foodEmoji(randomFood)} ${food?.name ?? randomFood} をゲット！',
-                                ),
-                                duration: const Duration(seconds: 2),
-                              ),
-                            );
-                          }
-                        },
-                      );
-                    } else {
-                      // 未準備 → 再読み込みを試行
-                      _adService.loadRewarded();
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('動画を準備しています…少し待ってからもう一度お試しください'),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                    }
-                  },
-                  icon: const Icon(Icons.play_circle_outline),
-                  label: const Text('🎬 動画で特別フードをもらう'),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.orange.shade400,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
+              child: RewardedAdButton(
+                remaining: ref.watch(rewardedAdLimiterProvider).remainingToday,
+                onPressed: _watchRewardedAd,
               ),
             ),
 
@@ -399,6 +393,65 @@ class _FoodItemTile extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 動画の結果ごとのメッセージ（二重タップのときは出さない）
+String? rewardFlowMessage(RewardFlowResult result) {
+  switch (result.status) {
+    case RewardFlowStatus.granted:
+      final id = result.foodId!;
+      return '${foodEmoji(id)} ${findFoodById(id)?.name ?? id} をもらったよ！';
+    case RewardFlowStatus.limitReached:
+      return 'きょうの動画はここまで（1日${RewardedAdLimiter.dailyLimit}回）。またあしたね！';
+    case RewardFlowStatus.notReady:
+      return '動画を準備しています…少し待ってからもう一度お試しください';
+    case RewardFlowStatus.cancelled:
+      return '最後まで見ると食材がもらえます（回数は減っていません）';
+    case RewardFlowStatus.failed:
+      return '動画を表示できませんでした（回数は減っていません）';
+    case RewardFlowStatus.busy:
+      return null;
+  }
+}
+
+/// 「動画を見て食材をもらう」ボタン。今日の残り回数を表示する。
+class RewardedAdButton extends StatelessWidget {
+  final int remaining;
+  final VoidCallback onPressed;
+
+  const RewardedAdButton({
+    super.key,
+    required this.remaining,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final done = remaining <= 0;
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        // 上限でも押せるようにして、理由のメッセージを出す
+        onPressed: onPressed,
+        icon: const Icon(Icons.play_circle_outline),
+        label: Text(
+          done
+              ? 'きょうの動画はおしまい（またあしたね）'
+              : '🎬 動画を見て食材をもらう（あと$remaining回）',
+          textAlign: TextAlign.center,
+        ),
+        style: ElevatedButton.styleFrom(
+          minimumSize: const Size.fromHeight(48),
+          backgroundColor:
+              done ? Colors.grey.shade400 : Colors.orange.shade400,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
       ),
     );

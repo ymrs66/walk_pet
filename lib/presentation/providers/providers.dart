@@ -17,6 +17,7 @@ import '../../data/models/daily_reward_state.dart';
 import '../../data/models/health_permission_status.dart';
 import '../../data/models/food.dart';
 import '../../data/models/streak_state.dart';
+import '../../domain/services/rewarded_ad_limiter.dart';
 import '../../domain/services/reward_service.dart';
 import '../../domain/services/emotion_service.dart';
 import '../../domain/services/streak_service.dart';
@@ -28,6 +29,11 @@ import '../../domain/services/step_sync_coordinator.dart';
 
 final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
   throw UnimplementedError('SharedPreferences must be overridden at startup');
+});
+
+/// 動画広告の1日の回数制限（手順12）
+final rewardedAdLimiterProvider = Provider<RewardedAdLimiter>((ref) {
+  return RewardedAdLimiter(ref.watch(sharedPreferencesProvider));
 });
 
 final localDatasourceProvider = Provider<LocalDatasource>((ref) {
@@ -74,6 +80,11 @@ class OnboardingNotifier extends StateNotifier<bool> {
   }
 }
 
+/// 起動した時点で案内（オンボーディング）が済んでいたか。起動中は変わらない（手順12）
+final onboardingCompletedAtLaunchProvider = Provider<bool>((ref) {
+  return ref.read(localDatasourceProvider).isOnboardingCompleted();
+});
+
 final onboardingCompletedProvider =
     StateNotifierProvider<OnboardingNotifier, bool>((ref) {
   return OnboardingNotifier(ref.watch(gameRepositoryProvider));
@@ -105,14 +116,28 @@ final introShownProvider =
 
 class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
   final HealthRepository _healthRepo;
-  bool _requesting = false; // 多重実行防止
 
-  HealthPermissionNotifier(this._healthRepo)
-      : super(HealthPermissionStatus.unknown);
+  /// 以前に許可を求めたことがあるか（オンボーディングで必ず求めているため、その完了で判断）
+  final bool Function() _wasRequestedBefore;
+  bool _requesting = false; // 多重実行防止
+  bool _requestedThisSession = false;
+
+  HealthPermissionNotifier(this._healthRepo,
+      {bool Function()? wasRequestedBefore})
+      : _wasRequestedBefore = wasRequestedBefore ?? (() => false),
+        super(HealthPermissionStatus.unknown);
+
+  /// iOS で OS が判定を返さない場合、要求したことがあれば「要求済み」として歩数の取得を試みる
+  HealthPermissionStatus _resolve(HealthPermissionStatus raw) {
+    if (raw != HealthPermissionStatus.notDetermined) return raw;
+    return (_requestedThisSession || _wasRequestedBefore())
+        ? HealthPermissionStatus.requested
+        : HealthPermissionStatus.denied;
+  }
 
   /// 権限状態を確認するだけ（ダイアログは出さない）
   Future<void> check() async {
-    final result = await _healthRepo.checkPermissionStatus();
+    final result = _resolve(await _healthRepo.checkPermissionStatus());
     debugPrint('[HealthPermission] check() → $result');
     state = result;
   }
@@ -125,7 +150,8 @@ class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
     }
     _requesting = true;
     try {
-      final result = await _healthRepo.requestPermission();
+      _requestedThisSession = true;
+      final result = _resolve(await _healthRepo.requestPermission());
       debugPrint('[HealthPermission] request() → $result');
       state = result;
       return result;
@@ -136,11 +162,11 @@ class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
 
   /// 初回起動用: check → 未許可なら自動で request（1回だけ）
   Future<void> ensureAuthorized() async {
-    final checkResult = await _healthRepo.checkPermissionStatus();
+    final checkResult = _resolve(await _healthRepo.checkPermissionStatus());
     debugPrint('[HealthPermission] ensureAuthorized() check → $checkResult');
     state = checkResult;
 
-    if (checkResult != HealthPermissionStatus.granted) {
+    if (!checkResult.canReadSteps) {
       debugPrint('[HealthPermission] ensureAuthorized() → request 実行');
       await request();
     }
@@ -164,7 +190,11 @@ class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
 
 final healthPermissionProvider = StateNotifierProvider<
     HealthPermissionNotifier, HealthPermissionStatus>((ref) {
-  return HealthPermissionNotifier(ref.watch(healthRepositoryProvider));
+  return HealthPermissionNotifier(
+    ref.watch(healthRepositoryProvider),
+    wasRequestedBefore: () =>
+        ref.read(localDatasourceProvider).isOnboardingCompleted(),
+  );
 });
 
 // =============================================================
@@ -439,6 +469,13 @@ class GameActions {
     return result.success;
   }
 
+  /// ペットの名前を変える（何度でも・無料）。保存した名前を返す。
+  Future<String> renamePet(String input) async {
+    final name = await _gameRepo.renamePet(input);
+    _ref.read(petProvider.notifier).refresh();
+    return name;
+  }
+
   /// 餌やり — 成功時に emotion も happy にする
   Future<bool> feedPet(String foodId) async {
     final result = await _gameRepo.feedPet(foodId);
@@ -474,8 +511,8 @@ class GameActions {
     if (reason != SyncReason.manual) {
       await _ref.read(healthPermissionProvider.notifier).check();
     }
-    final granted =
-        _ref.read(healthPermissionProvider) == HealthPermissionStatus.granted;
+    // Android は許可済み、iOS は要求済みなら取得を試みる（手順8）
+    final granted = _ref.read(healthPermissionProvider).canReadSteps;
 
     var succeeded = false;
     var bonuses = const <StreakBonus>[];

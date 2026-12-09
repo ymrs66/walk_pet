@@ -198,9 +198,7 @@ class HealthDatasource {
         permissions: permissions,
       );
 
-      final result = granted
-          ? HealthPermissionStatus.granted
-          : HealthPermissionStatus.denied;
+      final result = interpretRequestResult(granted, isIOS: Platform.isIOS);
       debugPrint('[HealthDatasource] requestAuthorization() → $result (granted=$granted)');
       return result;
     } catch (e, stackTrace) {
@@ -208,6 +206,32 @@ class HealthDatasource {
       debugPrint('[HealthDatasource] stackTrace: $stackTrace');
       return HealthPermissionStatus.error;
     }
+  }
+
+  /// `requestAuthorization` の結果を権限状態に変換する（Phase 1a 手順8）
+  ///
+  /// iOS の `true` は「許可を求める画面を出せた」という意味で、読み取りが許可されたかは
+  /// わからないため [HealthPermissionStatus.requested] にする。Android は従来どおり。
+  @visibleForTesting
+  static HealthPermissionStatus interpretRequestResult(bool granted,
+      {required bool isIOS}) {
+    if (!granted) return HealthPermissionStatus.denied;
+    return isIOS
+        ? HealthPermissionStatus.requested
+        : HealthPermissionStatus.granted;
+  }
+
+  /// `hasPermissions` の結果を権限状態に変換する（Phase 1a 手順8）
+  ///
+  /// iOS の読み取り権限では `hasPermissions` が null を返す（OS が教えない）。
+  /// これを「未許可」と決めつけず [HealthPermissionStatus.notDetermined] にする。
+  /// Android は従来どおり（true → 許可、それ以外 → 未許可）。
+  @visibleForTesting
+  static HealthPermissionStatus interpretHasPermissions(bool? has,
+      {required bool isIOS}) {
+    if (has == true) return HealthPermissionStatus.granted;
+    if (has == null && isIOS) return HealthPermissionStatus.notDetermined;
+    return HealthPermissionStatus.denied;
   }
 
   /// 権限状態を確認 (権限要求なし)
@@ -233,14 +257,10 @@ class HealthDatasource {
         permissions: permissions,
       );
 
-      if (hasPermissions == true) {
-        debugPrint('[HealthDatasource] checkStepPermission() → granted');
-        return HealthPermissionStatus.granted;
-      } else {
-        // false or null → 未許可 (denied として扱う)
-        debugPrint('[HealthDatasource] checkStepPermission() → denied (hasPermissions=$hasPermissions)');
-        return HealthPermissionStatus.denied;
-      }
+      final result =
+          interpretHasPermissions(hasPermissions, isIOS: Platform.isIOS);
+      debugPrint('[HealthDatasource] checkStepPermission() → $result (hasPermissions=$hasPermissions)');
+      return result;
     } catch (e, stackTrace) {
       debugPrint('[HealthDatasource] checkStepPermission() error: $e');
       debugPrint('[HealthDatasource] stackTrace: $stackTrace');

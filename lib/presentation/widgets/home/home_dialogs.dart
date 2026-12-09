@@ -1,0 +1,334 @@
+// ホーム画面のダイアログ（Phase 1a 手順7で home_screen.dart から分割）
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../../domain/services/pet_name.dart';
+import '../../../domain/services/streak_service.dart';
+import '../../providers/providers.dart';
+import '../food_helpers.dart';
+
+/// 初回導入ダイアログ (1回のみ)
+void showIntroIfNeeded(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool Function() isMounted,
+}) {
+  final introShown = ref.read(introShownProvider);
+  if (introShown) return;
+
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!isMounted()) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Text('🥚', style: TextStyle(fontSize: 28)),
+            SizedBox(width: 8),
+            Text('はじめまして！'),
+          ],
+        ),
+        content: const Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'この子は「おさんぽエネルギー」で\n育つふしぎな生き物です。',
+              style: TextStyle(fontSize: 15, height: 1.6),
+            ),
+            SizedBox(height: 12),
+            Text(
+              '🚶 歩くと食材がみつかります\n🍽️ 食材をあげると成長します\n🐣 たくさん歩いて育てよう！',
+              style: TextStyle(fontSize: 14, height: 1.6),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              ref.read(introShownProvider.notifier).markShown();
+              Navigator.of(context).pop();
+            },
+            child: const Text('わかった！', style: TextStyle(fontSize: 16)),
+          ),
+        ],
+      ),
+    );
+  });
+}
+
+/// streak ボーナス獲得ダイアログ
+void showStreakBonusDialog(
+  BuildContext context,
+  WidgetRef ref,
+  List<StreakBonus> bonuses,
+) {
+  final streak = ref.read(streakProvider);
+  final emoji = bonuses.any((b) => b == StreakBonus.day7) ? '🎊' : '🎉';
+  final title = bonuses
+      .map((b) {
+        switch (b) {
+          case StreakBonus.day3:
+            return '3日連続達成！';
+          case StreakBonus.day7:
+            return '7日連続達成！';
+        }
+      })
+      .join(' & ');
+
+  showDialog(
+    context: context,
+    builder: (_) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          Text(emoji, style: const TextStyle(fontSize: 28)),
+          const SizedBox(width: 8),
+          Expanded(child: Text(title)),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            '🔥 ${streak.currentStreak}日連続おさんぽ！',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(foodEmoji('kinomi'), style: const TextStyle(fontSize: 24)),
+                const SizedBox(width: 8),
+                Text(
+                  'きのみ ×${bonuses.length} ゲット！',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.brown.shade700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'まいにち歩いてくれてありがとう！',
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('やったー！', style: TextStyle(fontSize: 16)),
+        ),
+      ],
+    ),
+  );
+}
+
+/// 設定ダイアログ
+void showSettingsDialog(BuildContext context, WidgetRef ref) {
+  showDialog(
+    context: context,
+    builder: (_) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Row(
+        children: [
+          Icon(Icons.settings, size: 24),
+          SizedBox(width: 8),
+          Text('設定'),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: Icon(Icons.delete_forever, color: Colors.red.shade400),
+            title: const Text('データを初期化'),
+            subtitle: Text(
+              'ペット・もちもの・報酬・歩数記録をリセット',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              _showResetConfirmation(context, ref);
+            },
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: Icon(
+              Icons.privacy_tip_outlined,
+              color: Colors.blue.shade400,
+            ),
+            title: const Text('プライバシーポリシー'),
+            onTap: () {
+              launchUrl(
+                Uri.parse('https://walkpet.jp/privacy.html'),
+                mode: LaunchMode.externalApplication,
+              );
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('閉じる'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// データ初期化確認ダイアログ
+void _showResetConfirmation(BuildContext context, WidgetRef ref) {
+  showDialog(
+    context: context,
+    builder: (_) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: Row(
+        children: [
+          Icon(
+            Icons.warning_amber_rounded,
+            color: Colors.red.shade400,
+            size: 28,
+          ),
+          const SizedBox(width: 8),
+          const Text('本当に初期化しますか？'),
+        ],
+      ),
+      content: const Text(
+        'ペット・もちもの・報酬・連続記録・'
+        '歩数の累計がすべてリセットされます。\n\n'
+        'この操作は取り消せません。',
+        style: TextStyle(fontSize: 14, height: 1.6),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('キャンセル'),
+        ),
+        TextButton(
+          onPressed: () async {
+            // await の前に取得しておく（画面が閉じても安全に使えるように）
+            final messenger = ScaffoldMessenger.of(context);
+            Navigator.of(context).pop();
+            await ref.read(gameActionsProvider).resetAllData();
+            messenger.showSnackBar(
+              const SnackBar(
+                content: Text('✓ データを初期化しました'),
+                duration: Duration(seconds: 2),
+              ),
+            );
+          },
+          style: TextButton.styleFrom(foregroundColor: Colors.red),
+          child: const Text(
+            '初期化する',
+            style: TextStyle(fontWeight: FontWeight.bold),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// ペットの名前を変えるダイアログ（手順9）
+///
+/// - 最大10文字（日本語・英語・絵文字）
+/// - 空欄・空白だけなら「ぴよすけ」に戻す
+/// - キャンセルしたら何も変えない
+Future<void> showRenamePetDialog(BuildContext context, WidgetRef ref) async {
+  final current = ref.read(petProvider).name;
+  final input = await showDialog<String>(
+    context: context,
+    builder: (_) => _RenamePetDialog(initialName: current),
+  );
+  if (input == null) return; // キャンセル
+  final saved = await ref.read(gameActionsProvider).renamePet(input);
+  if (!context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(
+      content: Text('なまえを「$saved」にしました'),
+      duration: const Duration(seconds: 2),
+    ),
+  );
+}
+
+class _RenamePetDialog extends StatefulWidget {
+  final String initialName;
+  const _RenamePetDialog({required this.initialName});
+
+  @override
+  State<_RenamePetDialog> createState() => _RenamePetDialogState();
+}
+
+class _RenamePetDialogState extends State<_RenamePetDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_controller.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('なまえをかえる'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const Key('rename_field'),
+            controller: _controller,
+            autofocus: true,
+            maxLength: PetName.maxLength,
+            // 日本語入力の変換中は切らず、確定してから10文字にする（Android と iOS で同じ動き）
+            maxLengthEnforcement:
+                MaxLengthEnforcement.truncateAfterCompositionEnds,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _submit(),
+            decoration: const InputDecoration(hintText: PetName.defaultName),
+          ),
+          Text(
+            '${PetName.maxLength}文字まで。空にすると「${PetName.defaultName}」にもどります。\n'
+            'なまえを変えても、育ち方は変わりません。',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.grey.shade600,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('キャンセル'),
+        ),
+        FilledButton(
+          key: const Key('rename_ok'),
+          onPressed: _submit,
+          child: const Text('けってい'),
+        ),
+      ],
+    );
+  }
+}

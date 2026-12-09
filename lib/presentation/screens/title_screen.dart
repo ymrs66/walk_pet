@@ -1,14 +1,64 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import '../../core/pet_stage_config.dart';
 import '../../data/models/pet.dart';
 import 'home_screen.dart';
 
 /// タイトル画面
-class TitleScreen extends StatelessWidget {
-  const TitleScreen({super.key});
+///
+/// - はじめての起動（案内を見た直後）：これまでどおり START を押してホームへ
+/// - 2回目以降の起動：少しだけタイトルを見せて、自動でホームへ（タップですぐ進む）。手順12
+class TitleScreen extends StatefulWidget {
+  /// 自動でホームへ進むか（2回目以降の起動）
+  final bool autoAdvance;
+
+  const TitleScreen({super.key, this.autoAdvance = false});
+
+  /// 自動でホームへ進むまでの時間
+  static const autoAdvanceDelay = Duration(milliseconds: 900);
+
+  @override
+  State<TitleScreen> createState() => _TitleScreenState();
+}
+
+class _TitleScreenState extends State<TitleScreen> {
+  Timer? _timer;
+  bool _left = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.autoAdvance) {
+      _timer = Timer(TitleScreen.autoAdvanceDelay, _goHome);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _goHome() {
+    if (_left || !mounted) return;
+    _left = true;
+    _timer?.cancel();
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const HomeScreen()),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.autoAdvance ? _goHome : null,
+      child: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     final config = PetStageConfig.forStage(PetStage.stage1);
 
     return Scaffold(
@@ -75,12 +125,7 @@ class TitleScreen extends StatelessWidget {
                             width: 200,
                             height: 52,
                             child: ElevatedButton(
-                              onPressed: () {
-                                Navigator.of(context).pushReplacement(
-                                  MaterialPageRoute(
-                                      builder: (_) => const HomeScreen()),
-                                );
-                              },
+                              onPressed: _goHome,
                               style: ElevatedButton.styleFrom(
                                 backgroundColor: Colors.green.shade600,
                                 foregroundColor: Colors.white,
