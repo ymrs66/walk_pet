@@ -28,6 +28,13 @@ List<String> _allReferencedPaths() => {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('画像は表示の大きさに合わせて縮小して読み込む（512px が上限）', () {
+    expect(decodeSizeFor(80, 1), 80);
+    expect(decodeSizeFor(80, 3), 240);
+    expect(decodeSizeFor(180, 2), 360);
+    expect(decodeSizeFor(200, 3), 512); // 600 ではなく元画像の 512 まで
+  });
+
   test('参照するパスはすべて .webp', () {
     for (final p in _allReferencedPaths()) {
       expect(p, endsWith('.webp'), reason: p);

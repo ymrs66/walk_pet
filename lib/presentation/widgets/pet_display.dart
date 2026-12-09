@@ -52,6 +52,11 @@ class PetDisplay extends StatelessWidget {
   }
 }
 
+/// 画像を読み込むときの幅（ピクセル）。表示の大きさ × 画面の密度。元画像の 512px が上限。
+@visibleForTesting
+int decodeSizeFor(double size, double devicePixelRatio) =>
+    (size * devicePixelRatio).ceil().clamp(1, 512);
+
 /// アセット画像をフォールバック付きで表示
 class _AssetWithFallback extends StatefulWidget {
   final String primaryPath;
@@ -121,11 +126,18 @@ class _AssetWithFallbackState extends State<_AssetWithFallback> {
           style: TextStyle(fontSize: widget.size));
     }
 
+    // 表示する大きさに合わせて縮小して読み込む（メモリの節約。元の 512px より大きくはしない）
+    final cacheSize = decodeSizeFor(
+      widget.size,
+      MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
+    );
+
     if (!_primaryFailed) {
       return Image.asset(
         widget.primaryPath,
         width: widget.size,
         height: widget.size,
+        cacheWidth: cacheSize,
         fit: BoxFit.contain,
       );
     }
@@ -135,6 +147,7 @@ class _AssetWithFallbackState extends State<_AssetWithFallback> {
         widget.fallbackPath!,
         width: widget.size,
         height: widget.size,
+        cacheWidth: cacheSize,
         fit: BoxFit.contain,
       );
     }
