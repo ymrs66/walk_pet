@@ -54,6 +54,44 @@ void main() {
       expect(_state(tester).isBreathing, isTrue);
     });
 
+    testWidgets('30秒呼吸したら休み、タップするとまた呼吸する（電池の節約）', (tester) async {
+      await tester.pumpWidget(_host());
+      await tester.pump(const Duration(seconds: 29));
+      expect(_state(tester).isBreathing, isTrue);
+      await tester.pump(const Duration(seconds: 2));
+      expect(_state(tester).isBreathing, isFalse);
+      expect(_state(tester).isResting, isTrue);
+      await tester.tap(find.byKey(const Key('animated_pet')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_state(tester).isBreathing, isTrue);
+      await tester.pump(const Duration(seconds: 31));
+      expect(_state(tester).isBreathing, isFalse);
+    });
+
+    testWidgets('休んでいても、アプリに戻ると呼吸を再開する', (tester) async {
+      await tester.pumpWidget(_host());
+      await tester.pump(const Duration(seconds: 31));
+      expect(_state(tester).isBreathing, isFalse);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_state(tester).isBreathing, isTrue);
+    });
+
+    testWidgets('休んでいても、目標に到達したら喜んで、また呼吸する', (tester) async {
+      await tester.pumpWidget(_host(count: 0));
+      await tester.pump(const Duration(seconds: 31));
+      expect(_state(tester).isBreathing, isFalse);
+      await tester.pumpWidget(_host(count: 1));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_state(tester).isCelebrating, isTrue);
+      expect(_state(tester).isBreathing, isTrue);
+    });
+
     testWidgets('バックグラウンドで止まり、戻ると再開する', (tester) async {
       await tester.pumpWidget(_host());
       await tester.pump();
