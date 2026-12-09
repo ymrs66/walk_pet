@@ -4,8 +4,8 @@ import '../../data/models/pet_emotion.dart';
 /// stage × emotion から画像アセットパスを解決する
 ///
 /// 命名規則:
-///   通常: assets/images/pet/{stage}_{emotion}.png
-///   変身: assets/images/pet/forms/{form}_{emotion}.png
+///   通常: assets/images/pet/{stage}_{emotion}.webp
+///   変身: assets/images/pet/forms/{form}_{emotion}.webp
 /// フォールバック: emotion画像なし → normal → 絵文字
 class PetAssetResolver {
   /// アセットベースパス
@@ -19,12 +19,12 @@ class PetAssetResolver {
   /// stage × emotion → アセットパス
   /// 画像ファイルが存在しない可能性があるため、呼び出し側でエラーハンドリングすること
   static String assetPath(PetStage stage, PetEmotion emotion) {
-    return '$_basePath/${_stageName(stage)}_${emotion.name}.png';
+    return '$_basePath/${_stageName(stage)}_${emotion.name}.webp';
   }
 
   /// フォールバック用: normal のアセットパス
   static String normalAssetPath(PetStage stage) {
-    return '$_basePath/${_stageName(stage)}_normal.png';
+    return '$_basePath/${_stageName(stage)}_normal.webp';
   }
 
   /// Stage名 (ファイル名用)
@@ -43,12 +43,12 @@ class PetAssetResolver {
 
   /// form × emotion → アセットパス
   static String formAssetPath(PetForm form, PetEmotion emotion) {
-    return '$_formsPath/${_formName(form)}_${emotion.name}.png';
+    return '$_formsPath/${_formName(form)}_${emotion.name}.webp';
   }
 
   /// フォールバック用: form の normal アセットパス
   static String formNormalAssetPath(PetForm form) {
-    return '$_formsPath/${_formName(form)}_normal.png';
+    return '$_formsPath/${_formName(form)}_normal.webp';
   }
 
   /// Form名 (ファイル名用)

@@ -8,22 +8,22 @@ void main() {
     test('stage × emotion でパスが生成される', () {
       expect(
         PetAssetResolver.assetPath(PetStage.stage1, PetEmotion.normal),
-        'assets/images/pet/stage1_normal.png',
+        'assets/images/pet/stage1_normal.webp',
       );
       expect(
         PetAssetResolver.assetPath(PetStage.stage2, PetEmotion.happy),
-        'assets/images/pet/stage2_happy.png',
+        'assets/images/pet/stage2_happy.webp',
       );
       expect(
         PetAssetResolver.assetPath(PetStage.stage3, PetEmotion.hungry),
-        'assets/images/pet/stage3_hungry.png',
+        'assets/images/pet/stage3_hungry.webp',
       );
     });
 
-    test('normalAssetPath は _normal.png を返す', () {
+    test('normalAssetPath は _normal.webp を返す', () {
       expect(
         PetAssetResolver.normalAssetPath(PetStage.stage1),
-        'assets/images/pet/stage1_normal.png',
+        'assets/images/pet/stage1_normal.webp',
       );
     });
   });
@@ -32,30 +32,30 @@ void main() {
     test('form × emotion でパスが生成される', () {
       expect(
         PetAssetResolver.formAssetPath(PetForm.fairy, PetEmotion.normal),
-        'assets/images/pet/forms/fairy_normal.png',
+        'assets/images/pet/forms/fairy_normal.webp',
       );
       expect(
         PetAssetResolver.formAssetPath(PetForm.werewolf, PetEmotion.happy),
-        'assets/images/pet/forms/werewolf_happy.png',
+        'assets/images/pet/forms/werewolf_happy.webp',
       );
       expect(
         PetAssetResolver.formAssetPath(PetForm.dwarf, PetEmotion.hungry),
-        'assets/images/pet/forms/dwarf_hungry.png',
+        'assets/images/pet/forms/dwarf_hungry.webp',
       );
     });
 
-    test('formNormalAssetPath は _normal.png を返す', () {
+    test('formNormalAssetPath は _normal.webp を返す', () {
       expect(
         PetAssetResolver.formNormalAssetPath(PetForm.fairy),
-        'assets/images/pet/forms/fairy_normal.png',
+        'assets/images/pet/forms/fairy_normal.webp',
       );
       expect(
         PetAssetResolver.formNormalAssetPath(PetForm.werewolf),
-        'assets/images/pet/forms/werewolf_normal.png',
+        'assets/images/pet/forms/werewolf_normal.webp',
       );
       expect(
         PetAssetResolver.formNormalAssetPath(PetForm.dwarf),
-        'assets/images/pet/forms/dwarf_normal.png',
+        'assets/images/pet/forms/dwarf_normal.webp',
       );
     });
   });
@@ -117,8 +117,8 @@ void main() {
           PetAssetResolver.formNormalAssetPath(PetForm.fairy);
 
       expect(emotionPath, isNot(normalPath));
-      expect(emotionPath, 'assets/images/pet/forms/fairy_happy.png');
-      expect(normalPath, 'assets/images/pet/forms/fairy_normal.png');
+      expect(emotionPath, 'assets/images/pet/forms/fairy_happy.webp');
+      expect(normalPath, 'assets/images/pet/forms/fairy_normal.webp');
     });
 
     test('emotion=normal の場合は fallbackPath が null になる設計', () {
