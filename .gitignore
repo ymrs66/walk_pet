@@ -118,3 +118,5 @@ app.*.symbols
 
 # FVM Version Cache
 .fvm/
+# CocoaPods: lock file is tracked for reproducible iOS builds (Pods/ stays ignored)
+!ios/Podfile.lock
