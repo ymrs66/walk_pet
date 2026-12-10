@@ -1,0 +1,364 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:walk_pet/data/db/db_schema.dart';
+import 'package:walk_pet/data/db/game_database.dart';
+import 'package:walk_pet/data/db/game_db_reader.dart';
+import 'package:walk_pet/data/db/storage_locations.dart';
+import 'package:walk_pet/data/models/pet.dart';
+
+import '../helpers/fake_clock.dart';
+import 'db_test_support.dart';
+
+/// Phase 1b 1b-2：DB・テーブル・トランザクション（報告書61・62）
+void main() {
+  late FakeClock clock;
+  late StorageLocations loc;
+
+  setUp(() async {
+    clock = FakeClock(DateTime(2026, 12, 10, 10));
+    clock.install();
+    addTearDown(clock.uninstall);
+    loc = await tempLocations();
+  });
+
+  Future<GameDatabase> open([StorageLocations? l]) async {
+    final db = await GameDatabase.open(testDbFactory, l ?? loc);
+    addTearDown(() async {
+      try {
+        await db.close();
+      } catch (_) {}
+    });
+    return db;
+  }
+
+  Future<int> count(DatabaseExecutor db, String table) async =>
+      (await db.rawQuery('SELECT COUNT(*) AS n FROM $table')).first['n'] as int;
+
+  group('作成と設定', () {
+    test('2 つのファイルにテーブルを作る（ゲーム用・健康データ用）', () async {
+      final db = await open();
+      expect(File(loc.gameDbPath).existsSync(), isTrue);
+      expect(File(loc.healthDbPath).existsSync(), isTrue);
+      final r = db.reader;
+      Future<Set<String>> tables(String schema) async => {
+            for (final row in await r.rawQuery(
+                "SELECT name FROM $schema.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
+              row['name'] as String
+          };
+      expect(await tables('main'),
+          {'meta', 'pets', 'inventory', 'grants', 'streak', 'ad_events'});
+      expect(await tables('health'),
+          {'health_meta', 'step_days', 'step_windows', 'energy_grants'});
+      expect((await r.rawQuery('PRAGMA main.user_version')).first.values.first, 1);
+      expect((await r.rawQuery('PRAGMA health.user_version')).first.values.first, 1);
+      expect(db.healthStatus, HealthDbStatus.created);
+      final meta = await GameDbReader.readMeta(r);
+      final hmeta = await GameDbReader.readHealthMeta(r);
+      expect(meta['migration_state'], 'none');
+      expect(hmeta['pair_id'], meta['pair_id']);
+      expect(hmeta['ledger_start_date'], '2026-12-10');
+    });
+
+    test('両方とも rollback journal（DELETE）・synchronous FULL。健康データは secure_delete', () async {
+      final db = await open();
+      for (final s in ['main', 'health']) {
+        expect((await db.reader.rawQuery('PRAGMA $s.journal_mode')).first.values.first,
+            'delete');
+        expect((await db.reader.rawQuery('PRAGMA $s.synchronous')).first.values.first, 2);
+      }
+      expect((await db.reader.rawQuery('PRAGMA health.secure_delete')).first.values.first, 1);
+    });
+
+    test('WAL になっていたら設定の確認で止める（複数ファイルの原子性が保証されないため）', () async {
+      final db = await open();
+      await db.rawDatabase.rawQuery('PRAGMA health.journal_mode = WAL');
+      expect(() => GameDatabase.verifyConfiguration(db.reader),
+          throwsA(isA<DbConfigurationError>()));
+    });
+
+    test('2 回目に開いたときは作り直さない（同じ組の ID・データが残る）', () async {
+      final db = await open();
+      final pair = db.pairId;
+      await db.write('t', (w) => w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 2}));
+      await db.close();
+      final db2 = await open();
+      expect(db2.pairId, pair);
+      expect(db2.healthStatus, HealthDbStatus.reused);
+      expect(await GameDbReader.readInventory(db2.reader), {'kinomi': 2});
+    });
+  });
+
+  group('制約・一意キー', () {
+    test('個数・EXP・歩数はマイナスにできない／段階・変身は決まった値だけ', () async {
+      final db = await open();
+      Future<void> bad(String table, Map<String, Object?> v) => expectLater(
+          db.write('t', (w) => w.txn.insert(table, v)), throwsA(anything));
+      await bad('inventory', {'item_id': 'kinomi', 'count': -1});
+      final pet = GameDbReader.petRow(Pet.defaultPet, now: 'x');
+      await bad('pets', {...pet, 'exp': -1});
+      await bad('pets', {...pet, 'stage': 'stage9'});
+      await bad('pets', {...pet, 'form': 'dragon'});
+      await bad('health.step_days', {'local_date': 'd', 'steps': -5, 'status': 'open'});
+      await bad('health.step_days', {'local_date': 'd', 'status': 'unknown'});
+      expect(await count(db.reader, 'inventory'), 0);
+    });
+
+    test('同じ付与 ID は 1 回だけ（INSERT OR IGNORE を changes() で判定）', () async {
+      final db = await open();
+      final g = {'grant_id': 'reward:2026-12-10:kinomi', 'kind': 'reward', 'created_at': 'x'};
+      final r = await db.write('t', (w) async =>
+          [await w.insertOrIgnore('grants', g), await w.insertOrIgnore('grants', g)]);
+      expect(r.value, [true, false]);
+      expect(await count(db.reader, 'grants'), 1);
+    });
+
+    test('広告の視聴ごとの ID：同じ視聴の同じ出来事（報酬）は 1 回だけ記録される', () async {
+      final db = await open();
+      final ev = {
+        'session_id': GameDatabase.newId(),
+        'format': 'rewarded',
+        'placement': 'inventory',
+        'event': 'rewarded',
+        'local_date': '2026-12-10',
+        'created_at': 'x',
+      };
+      final r = await db.write('t', (w) async =>
+          [await w.insertOrIgnore('ad_events', ev), await w.insertOrIgnore('ad_events', ev)]);
+      expect(r.value, [true, false]);
+      expect(await GameDbReader.readAdRewardCount(db.reader, '2026-12-10'), 1);
+    });
+  });
+
+  group('トランザクション（2 つのファイルにまたがる）', () {
+    Future<void> writeBoth(GameDatabase db) => db.write('both', (w) async {
+          await w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 1});
+          w.checkpoint('afterGame');
+          await w.txn.insert('health.step_days',
+              {'local_date': '2026-12-10', 'steps': 100, 'status': 'open'});
+        });
+
+    test('途中で例外 → 両方のファイルとも何も変わらない', () async {
+      final db = await open();
+      final rev = await db.revision();
+      for (final point in ['both:afterGame', 'both:beforeCommit']) {
+        GameDatabase.debugCrashAt = point;
+        await expectLater(writeBoth(db), throwsA(isA<SimulatedCrash>()));
+        expect(await count(db.reader, 'inventory'), 0, reason: point);
+        expect(await count(db.reader, 'health.step_days'), 0, reason: point);
+        expect(await db.revision(), rev, reason: point);
+      }
+      GameDatabase.debugCrashAt = null;
+      await writeBoth(db);
+      expect(await count(db.reader, 'inventory'), 1);
+      expect(await count(db.reader, 'health.step_days'), 1);
+    });
+
+    test('コミット前に強制終了（変更がファイルに書き出され、journal が残った状態）→ 次に開くと両方とも元に戻る',
+        () async {
+      final db = await open();
+      await db.write('seed', (w) => w.txn.insert('inventory', {'item_id': 'seed', 'count': 1}));
+      // メモリに置ける量を最小にして、コミット前でも変更が DB ファイルに書き出されるようにする
+      await db.rawDatabase.rawQuery('PRAGMA main.cache_size = 1');
+      await db.rawDatabase.rawQuery('PRAGMA health.cache_size = 1');
+      final crashDir = await Directory.systemTemp.createTemp('walkpet_crash_');
+      addTearDown(() => crashDir.delete(recursive: true));
+      final crashLoc = StorageLocations.inDirectory(crashDir.path);
+      await Directory(p.dirname(crashLoc.healthDbPath)).create(recursive: true);
+      final gameBefore = await File(loc.gameDbPath).readAsBytes();
+      var journalsSeen = 0;
+      var gameFileChanged = false;
+
+      await expectLater(
+        db.rawDatabase.transaction((txn) async {
+          for (var i = 0; i < 300; i++) {
+            await txn.insert('inventory', {'item_id': 'item_${i.toString().padLeft(4, '0')}x' * 4, 'count': i});
+            await txn.insert('health.step_days',
+                {'local_date': 'd$i' * 8, 'steps': i, 'status': 'open'});
+          }
+          // ここで電源が切れた・強制終了したとみなし、その瞬間のファイルを写す
+          for (final (from, to) in [
+            (loc.gameDbPath, crashLoc.gameDbPath),
+            (loc.healthDbPath, crashLoc.healthDbPath),
+          ]) {
+            await File(from).copy(to);
+            final j = File('$from-journal');
+            if (j.existsSync()) {
+              journalsSeen++;
+              await j.copy('$to-journal');
+            }
+          }
+          gameFileChanged = !_sameBytes(await File(crashLoc.gameDbPath).readAsBytes(), gameBefore);
+          throw StateError('rollback');
+        }),
+        throwsA(isA<StateError>()),
+      );
+
+      expect(journalsSeen, 2, reason: '両方のファイルに journal がある（書き込み途中）');
+      expect(gameFileChanged, isTrue, reason: 'コミット前の変更が DB ファイルに書き出されている');
+
+      // 写したファイルを開く → SQLite が journal から元に戻す
+      final recovered = await open(crashLoc);
+      expect(await GameDbReader.readInventory(recovered.reader), {'seed': 1});
+      expect(await count(recovered.reader, 'health.step_days'), 0);
+      expect(File('${crashLoc.gameDbPath}-journal').existsSync(), isFalse);
+      expect(File('${crashLoc.healthDbPath}-journal').existsSync(), isFalse);
+    });
+
+    test('同時に 5 つの書き込み → 1 つずつ実行され、最新の値に対して更新される・版は毎回増える', () async {
+      final db = await open();
+      await db.write('seed', (w) => w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 0}));
+      final results = await Future.wait(List.generate(
+          5,
+          (_) => db.write('inc', (w) async {
+                final c = (await w.txn.query('inventory')).first['count'] as int;
+                await Future<void>.delayed(Duration.zero);
+                await w.txn.update('inventory', {'count': c + 1});
+                return c + 1;
+              })));
+      expect(await GameDbReader.readInventory(db.reader), {'kinomi': 5});
+      expect(results.map((r) => r.value).toSet(), {1, 2, 3, 4, 5});
+      final revs = results.map((r) => r.revision).toList();
+      expect(revs.toSet().length, 5);
+      // 版の大きい結果だけを画面に反映する（古い結果で上書きしない）
+      final gate = SnapshotRevisionGate();
+      final accepted = [
+        for (final r in results.reversed)
+          if (gate.accept(r.revision)) r.value
+      ];
+      expect(accepted, [results.last.value]);
+      expect(gate.accept(revs.first), isFalse);
+    });
+  });
+
+  group('健康データ用 DB の組の確認・復元', () {
+    test('バックアップから復元（ゲーム用だけ戻り、健康データ用がない）→ ゲームデータはそのまま、台帳は反映済みの日の翌日から',
+        () async {
+      final db = await open();
+      await db.write('t', (w) async {
+        await w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 3});
+        await w.txn.update('meta',
+            {'migration_state': 'done', 'ledger_synced_through': '2026-12-09'});
+      });
+      await db.close();
+      for (final s in ['', ...StorageLocations.sidecarSuffixes]) {
+        final f = File('${loc.healthDbPath}$s');
+        if (f.existsSync()) f.deleteSync();
+      }
+      final db2 = await open();
+      expect(db2.healthStatus, HealthDbStatus.createdForExistingGame);
+      expect(await GameDbReader.readInventory(db2.reader), {'kinomi': 3});
+      final h = await GameDbReader.readHealthMeta(db2.reader);
+      expect(h['ledger_start_date'], '2026-12-10');
+      expect(h['reset_reason'], 'restored_without_health');
+      expect(await GameDbReader.readCumulativeSteps(db2.reader), 0);
+    });
+
+    test('別のゲームデータと組の健康データ用 DB → 消さずに脇に置き、作り直す', () async {
+      final other = StorageLocations.inDirectory(
+          (await Directory.systemTemp.createTemp('walkpet_other_')).path);
+      final db = await open();
+      await db.write('t', (w) => w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 1}));
+      await db.close();
+      final o = await open(other);
+      await o.close();
+      await File(other.healthDbPath).copy(loc.healthDbPath);
+      final db2 = await open();
+      expect(db2.healthStatus, HealthDbStatus.setAsideAndRecreated);
+      expect((await GameDbReader.readHealthMeta(db2.reader))['pair_id'], db2.pairId);
+      expect(await GameDbReader.readInventory(db2.reader), {'kinomi': 1});
+      final aside = Directory(p.dirname(loc.healthDbPath))
+          .listSync()
+          .where((e) => p.basename(e.path).contains('.setaside-'));
+      expect(aside, isNotEmpty);
+      await Directory(p.dirname(p.dirname(other.healthDbPath))).delete(recursive: true);
+    });
+
+    test('健康データ用 DB が壊れている → ゲームデータには触れず、健康データ用だけ作り直す', () async {
+      final db = await open();
+      await db.write('t', (w) => w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 1}));
+      await db.close();
+      await File(loc.healthDbPath).writeAsString('this is not a database' * 100);
+      final db2 = await open();
+      expect(db2.healthStatus, HealthDbStatus.setAsideAndRecreated);
+      expect(await GameDbReader.readInventory(db2.reader), {'kinomi': 1});
+    });
+
+    test('ゲーム用 DB が壊れている → 開くのをやめる（作り直さない・ファイルを消さない）', () async {
+      final db = await open();
+      await db.close();
+      final garbage = 'broken' * 1000;
+      await File(loc.gameDbPath).writeAsString(garbage);
+      await expectLater(GameDatabase.open(testDbFactory, loc), throwsA(anything));
+      expect(await File(loc.gameDbPath).readAsString(), garbage);
+    });
+
+    test('新しい版のアプリが作った DB → 開くのをやめる（消さない）', () async {
+      final db = await open();
+      await db.rawDatabase.rawQuery('PRAGMA main.user_version = 2');
+      await db.close();
+      await expectLater(GameDatabase.open(testDbFactory, loc),
+          throwsA(isA<DbConfigurationError>()));
+      expect(File(loc.gameDbPath).existsSync(), isTrue);
+    });
+  });
+
+  group('リセットと削除', () {
+    Future<GameDatabase> seeded() async {
+      final db = await open();
+      await db.write('seed', (w) async {
+        await w.txn.insert('pets',
+            GameDbReader.petRow(Pet.defaultPet.copyWith(exp: 7), now: 'x'));
+        await w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 2});
+        await w.txn.insert('ad_events', {
+          'session_id': 's1', 'format': 'rewarded', 'placement': 'inventory',
+          'event': 'rewarded', 'local_date': '2026-12-10', 'created_at': 'x'});
+        await w.txn.insert('health.step_days',
+            {'local_date': '2026-12-10', 'steps': 4000, 'counted_steps': 4000, 'status': 'open'});
+        await w.txn.update('health.health_meta', {'legacy_lifetime_steps': 9000});
+        await w.txn.update('meta', {'migration_state': 'done'});
+      });
+      return db;
+    }
+
+    test('データのリセット：育成データは初期状態、移行完了の印と広告の履歴は残る', () async {
+      final db = await seeded();
+      await db.resetGameData(
+          defaultPetRow: GameDbReader.petRow(Pet.defaultPet, now: 'x'));
+      expect((await GameDbReader.readPet(db.reader))!.exp, 0);
+      expect(await GameDbReader.readInventory(db.reader), isEmpty);
+      expect(await GameDbReader.readCumulativeSteps(db.reader), 0);
+      expect(await db.isMigrated(), isTrue);
+      expect(await GameDbReader.readAdRewardCount(db.reader, '2026-12-10'), 1);
+    });
+
+    test('健康データの完全な削除：ファイルごと作り直し、ゲームデータは残る', () async {
+      final db = await seeded();
+      await File('${loc.healthDbPath}.setaside-1').writeAsString('old');
+      await db.eraseHealthData();
+      expect(await GameDbReader.readCumulativeSteps(db.reader), 0);
+      expect((await GameDbReader.readHealthMeta(db.reader))['reset_reason'], 'erased');
+      expect(File('${loc.healthDbPath}.setaside-1').existsSync(), isFalse);
+      expect((await GameDbReader.readPet(db.reader))!.exp, 7);
+      expect(await GameDbReader.readInventory(db.reader), {'kinomi': 2});
+      await GameDatabase.verifyConfiguration(db.reader);
+    });
+  });
+
+  test('日付の計算は夏時間でも日付だけで行う（時刻を足さない）', () {
+    expect(GameDatabase.nextDate('2026-12-31'), '2027-01-01');
+    expect(GameDatabase.nextDate('2026-03-08'), '2026-03-09');
+    expect(GameDatabase.nextDate('2028-02-28'), '2028-02-29');
+    expect(DbSchema.gameDataTables, isNot(contains('ad_events')));
+  });
+}
+
+bool _sameBytes(List<int> a, List<int> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}

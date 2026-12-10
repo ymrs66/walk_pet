@@ -1,0 +1,127 @@
+/// SQLite のテーブル定義（Phase 1b、報告書57 §4・報告書62）。
+///
+/// 2 つのファイルに分ける（報告書61）：
+/// - `main`（ゲーム用 DB）：OS のバックアップの対象
+/// - `health`（健康データ用 DB、ATTACH 名）：OS のバックアップの対象外
+///
+/// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
+/// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
+class DbSchema {
+  static const gameVersion = 1;
+  static const healthVersion = 1;
+
+  /// ATTACH したときの健康データ用 DB の名前
+  static const healthAlias = 'health';
+
+  /// ゲーム用 DB（版 1）
+  static const gameV1 = <String>[
+    '''
+CREATE TABLE meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  pair_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  migration_state TEXT NOT NULL DEFAULT 'none'
+    CHECK (migration_state IN ('none', 'done')),
+  migrated_from TEXT,
+  migrated_at TEXT,
+  rules_version INTEGER NOT NULL DEFAULT 1,
+  revision INTEGER NOT NULL DEFAULT 0,
+  max_seen_date TEXT,
+  last_sync_at TEXT,
+  ledger_synced_through TEXT
+)''',
+    '''
+CREATE TABLE pets (
+  id TEXT PRIMARY KEY,
+  species_id TEXT NOT NULL,
+  nickname TEXT NOT NULL,
+  stage TEXT NOT NULL CHECK (stage IN ('stage1', 'stage2', 'stage3')),
+  exp INTEGER NOT NULL DEFAULT 0 CHECK (exp >= 0),
+  form TEXT NOT NULL DEFAULT 'normal'
+    CHECK (form IN ('normal', 'fairy', 'werewolf', 'dwarf')),
+  form_until TEXT,
+  last_fed_at TEXT,
+  is_partner INTEGER NOT NULL DEFAULT 1 CHECK (is_partner IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+)''',
+    '''
+CREATE TABLE inventory (
+  item_id TEXT PRIMARY KEY,
+  count INTEGER NOT NULL CHECK (count >= 0)
+)''',
+    '''
+CREATE TABLE grants (
+  grant_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('reward', 'streak', 'ad', 'legacy')),
+  item_id TEXT,
+  amount INTEGER NOT NULL DEFAULT 1 CHECK (amount >= 0),
+  local_date TEXT,
+  created_at TEXT NOT NULL
+)''',
+    '''
+CREATE TABLE streak (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  run_id INTEGER NOT NULL DEFAULT 1 CHECK (run_id >= 1),
+  current_streak INTEGER NOT NULL DEFAULT 0 CHECK (current_streak >= 0),
+  last_success_date TEXT NOT NULL DEFAULT ''
+)''',
+    '''
+CREATE TABLE ad_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  session_id TEXT,
+  format TEXT NOT NULL,
+  placement TEXT NOT NULL,
+  event TEXT NOT NULL,
+  local_date TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (session_id, event)
+)''',
+    'CREATE INDEX ad_events_by_day ON ad_events (local_date, format, event)',
+  ];
+
+  /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
+  static const healthV1 = <String>[
+    '''
+CREATE TABLE health.health_meta (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  pair_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  ledger_start_date TEXT NOT NULL,
+  legacy_lifetime_steps INTEGER NOT NULL DEFAULT 0 CHECK (legacy_lifetime_steps >= 0),
+  reset_reason TEXT
+)''',
+    '''
+CREATE TABLE health.step_days (
+  local_date TEXT PRIMARY KEY,
+  steps INTEGER CHECK (steps IS NULL OR steps >= 0),
+  max_steps INTEGER NOT NULL DEFAULT 0 CHECK (max_steps >= 0),
+  counted_steps INTEGER NOT NULL DEFAULT 0 CHECK (counted_steps >= 0),
+  energy_applied INTEGER NOT NULL DEFAULT 0 CHECK (energy_applied >= 0),
+  status TEXT NOT NULL CHECK (status IN ('open', 'failed', 'no_data', 'frozen')),
+  origin TEXT NOT NULL DEFAULT 'fetched' CHECK (origin IN ('fetched', 'legacy')),
+  fetch_count INTEGER NOT NULL DEFAULT 0,
+  last_fetched_at TEXT,
+  utc_offset_min INTEGER,
+  frozen_at TEXT
+)''',
+    '''
+CREATE TABLE health.step_windows (
+  local_date TEXT PRIMARY KEY,
+  start_utc TEXT NOT NULL,
+  end_utc TEXT NOT NULL
+)''',
+    '''
+CREATE TABLE health.energy_grants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  pet_id TEXT NOT NULL,
+  local_date TEXT,
+  source TEXT NOT NULL CHECK (source IN ('measured', 'legacy', 'compensation', 'bonus')),
+  amount INTEGER NOT NULL CHECK (amount >= 0),
+  created_at TEXT NOT NULL
+)''',
+  ];
+
+  /// ゲーム用 DB のテーブル（データのリセット・移行のやり直しで空にする順）
+  static const gameDataTables = ['pets', 'inventory', 'grants', 'streak'];
+}

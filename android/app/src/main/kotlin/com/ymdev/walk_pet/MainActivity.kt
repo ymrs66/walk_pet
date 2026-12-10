@@ -6,6 +6,7 @@ import android.util.Log
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
@@ -19,6 +20,8 @@ class MainActivity : FlutterFragmentActivity() {
             "android.health.connect.action.MANAGE_HEALTH_PERMISSIONS"
         // Health Connect パッケージ名
         private const val HC_PACKAGE = "com.google.android.apps.healthdata"
+        // 保存先（Phase 1b：健康データ用 DB をバックアップの対象外に置く）
+        private const val STORAGE_CHANNEL = "com.ymdev.walk_pet/storage"
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -37,6 +40,32 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, STORAGE_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "healthDataDirectory" -> {
+                        try {
+                            result.success(healthDataDirectory())
+                        } catch (e: Exception) {
+                            result.error("STORAGE_ERROR", e.toString(), null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    /**
+     * 健康データ（日別の歩数など）を置くフォルダ。
+     *
+     * `getNoBackupFilesDir()` の下は、自動バックアップ（Google ドライブ）と
+     * 端末間の移行（機種変更）の対象外になる。
+     */
+    private fun healthDataDirectory(): Map<String, Any> {
+        val dir = File(noBackupFilesDir, "health")
+        if (!dir.exists()) dir.mkdirs()
+        return mapOf("path" to dir.absolutePath, "backupExcluded" to true)
     }
 
     /**

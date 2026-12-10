@@ -1,0 +1,70 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+/// DB ファイルの置き場所（Phase 1b、報告書61）。
+///
+/// - ゲーム用 DB（[gameDbPath]）：ペット・もちもの・付与記録など。**OS のバックアップの対象**
+///   （機種変更でペットを引き継げるように）。
+/// - 健康データ用 DB（[healthDbPath]）：日別の歩数・取得区間・累計・エネルギーの記録。
+///   **OS のバックアップの対象外**のフォルダに置く。
+class StorageLocations {
+  const StorageLocations({
+    required this.gameDbPath,
+    required this.healthDbPath,
+    required this.healthBackupExcluded,
+  });
+
+  final String gameDbPath;
+  final String healthDbPath;
+
+  /// 健康データ用のフォルダが OS のバックアップの対象外になっているか。
+  /// 対象外にできなかった（ネイティブの処理がない・失敗した）ときは false。
+  final bool healthBackupExcluded;
+
+  static const gameDbFileName = 'walkpet.db';
+  static const healthDbFileName = 'walkpet_health.db';
+
+  /// SQLite が DB ファイルの横に作る補助ファイル（強制終了の後に残ることがある）
+  static const sidecarSuffixes = ['-journal', '-wal', '-shm'];
+
+  /// テスト用：1 つのフォルダの下に 2 つのファイルを置く
+  factory StorageLocations.inDirectory(String dir,
+          {bool healthBackupExcluded = true}) =>
+      StorageLocations(
+        gameDbPath: p.join(dir, gameDbFileName),
+        healthDbPath: p.join(dir, 'no_backup', healthDbFileName),
+        healthBackupExcluded: healthBackupExcluded,
+      );
+}
+
+/// 実機での置き場所を決める。
+///
+/// 健康データ用のフォルダはネイティブ側（`MainActivity.kt` / `AppDelegate.swift`）が用意する：
+/// - Android：`Context.getNoBackupFilesDir()/health`（自動バックアップ・端末間の移行の対象外）
+/// - iOS：`Application Support/HealthData`（`isExcludedFromBackup` を設定）
+class PlatformStorageLocations {
+  static const channel = MethodChannel('com.ymdev.walk_pet/storage');
+
+  static Future<StorageLocations> resolve() async {
+    final dbDir = await getDatabasesPath();
+    String? healthDir;
+    var excluded = false;
+    try {
+      final r = await channel
+          .invokeMapMethod<String, Object?>('healthDataDirectory');
+      healthDir = r?['path'] as String?;
+      excluded = r?['backupExcluded'] == true;
+    } catch (e) {
+      debugPrint('[Storage] 健康データ用のフォルダを用意できません: $e');
+    }
+    return StorageLocations(
+      gameDbPath: p.join(dbDir, StorageLocations.gameDbFileName),
+      // ネイティブの処理がない場合も動くようにするが、バックアップの対象外ではないことを記録する
+      healthDbPath: p.join(healthDir ?? p.join(dbDir, 'no_backup'),
+          StorageLocations.healthDbFileName),
+      healthBackupExcluded: healthDir != null && excluded,
+    );
+  }
+}
