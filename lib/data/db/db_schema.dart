@@ -7,8 +7,8 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 2;
-  static const healthVersion = 1;
+  static const gameVersion = 3;
+  static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
   static const healthAlias = 'health';
@@ -93,6 +93,26 @@ CREATE TABLE ad_events (
     'ALTER TABLE meta ADD COLUMN souvenir_seen_rowid INTEGER',
   ];
 
+  /// ゲーム用 DB（版 3、Phase 2a・2b）：成長段階・分岐・育成エネルギー・なかよし度・図鑑。
+  /// 列を足すだけ。旧 `stage`（stage1〜3）・`exp` は残す（旧ホームの比較表示と、戻せるように）。
+  /// `growth_stage` が NULL の行は「まだ新しい育成に移していない」印（[GrowthMigration]）。
+  static const gameV3 = <String>[
+    'ALTER TABLE pets ADD COLUMN growth_stage TEXT',
+    'ALTER TABLE pets ADD COLUMN branch TEXT',
+    // ペットに反映済みの育成エネルギー（健康データ用 DB を失っても成長は残る）
+    'ALTER TABLE pets ADD COLUMN energy INTEGER NOT NULL DEFAULT 0 CHECK (energy >= 0)',
+    'ALTER TABLE pets ADD COLUMN affinity INTEGER NOT NULL DEFAULT 0 CHECK (affinity >= 0)',
+    // 進化の演出を見せた段階（growth_stage と違えば演出がまだ）
+    'ALTER TABLE pets ADD COLUMN stage_seen TEXT',
+    'ALTER TABLE pets ADD COLUMN touch_date TEXT',
+    'ALTER TABLE pets ADD COLUMN touch_count INTEGER NOT NULL DEFAULT 0',
+    '''
+CREATE TABLE discoveries (
+  key TEXT PRIMARY KEY,
+  first_at TEXT NOT NULL
+)''',
+  ];
+
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[
     '''
@@ -135,6 +155,18 @@ CREATE TABLE health.energy_grants (
 )''',
   ];
 
+  /// 健康データ用 DB（版 2、Phase 2a）：エネルギーの記録をペットに反映したかの印。
+  /// 反映済みの記録は、同期のたびに二重に足さない。
+  static const healthV2 = <String>[
+    'ALTER TABLE health.energy_grants ADD COLUMN applied INTEGER NOT NULL DEFAULT 0',
+  ];
+
   /// ゲーム用 DB のテーブル（データのリセット・移行のやり直しで空にする順）
-  static const gameDataTables = ['pets', 'inventory', 'grants', 'streak'];
+  static const gameDataTables = [
+    'pets',
+    'inventory',
+    'grants',
+    'streak',
+    'discoveries',
+  ];
 }

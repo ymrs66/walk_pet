@@ -1,0 +1,406 @@
+import 'dart:math';
+
+import 'package:sqflite/sqflite.dart';
+
+import '../../domain/pets/growth.dart';
+import '../db/db_schema.dart';
+
+/// 新しい育成（Phase 2a・2b）の DB 操作。すべてトランザクションの中で呼ぶ。
+///
+/// ■ エネルギーの扱い（報告書72 §4・報告書73）
+/// - 記録（健康データ用 DB `energy_grants`）：歩いた分 `measured`・旧累計 `legacy`・
+///   段階を保つための補填 `compensation`・開発用 `bonus` を分けて残す。
+/// - 反映（ゲーム用 DB `pets.energy`）：記録の `applied = 0` の分だけ足し、同じトランザクションで
+///   `applied = 1` にする → 同期を何度くり返しても二重に足さない。
+/// - 健康データ用 DB を失っても（機種変更・削除）、`pets.energy` と段階は残る。
+class GrowthOps {
+  static const _h = DbSchema.healthAlias;
+
+  // ---------------------------------------------------------------------------
+  // 移行（旧 EXP の段階 → 新しい段階）
+
+  /// まだ新しい育成に移していないペット（`growth_stage IS NULL`）を移す。
+  /// 1 体ずつ「移したら印が付く」ので、何度呼んでも二重には足さない。
+  static Future<int> migratePets(
+    Transaction t,
+    String nowIso, {
+    GrowthConfig config = GrowthConfig.current,
+  }) async {
+    final rows = await t.query('pets', where: 'growth_stage IS NULL');
+    for (final r in rows) {
+      final id = r['id'] as String;
+      final mapped = GrowthRules.fromLegacyStage(r['stage'] as String);
+      // 1. まだ反映していない記録（旧累計・これまでに歩いた分）を足す
+      var energy = (r['energy'] as int) + await _takeUnapplied(t, id);
+      // 2. 旧データで到達していた段階を下げない：足りない分を補填として記録して足す
+      final floor = config.threshold(mapped.stage);
+      if (energy < floor) {
+        await t.insert('$_h.energy_grants', {
+          'pet_id': id,
+          'local_date': null,
+          'source': 'compensation',
+          'amount': floor - energy,
+          'created_at': nowIso,
+          'applied': 1,
+        });
+        energy = floor;
+      }
+      final stage = GrowthRules.advance(
+        current: mapped.stage,
+        energy: energy,
+        branch: mapped.branch,
+        config: config,
+      );
+      await t.update(
+        'pets',
+        {
+          'growth_stage': stage.name,
+          'branch': mapped.branch,
+          'energy': energy,
+          // なかよし度は旧 EXP を引き継ぐ（ごはんで増えていた値）
+          'affinity': max(r['affinity'] as int, r['exp'] as int),
+          // 旧データで見ていた段階までは演出済み。エネルギーでさらに進んだ分は演出する
+          'stage_seen': mapped.stage.name,
+          'stage': GrowthRules.toLegacyStage(stage),
+          'updated_at': nowIso,
+        },
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      final species = r['species_id'] as String;
+      await discover(t, DiscoveryKey.species(species), nowIso);
+      await _discoverPath(t, species, stage, mapped.branch, nowIso);
+      final form = r['form'] as String;
+      if (form != 'normal') await discover(t, DiscoveryKey.form(form), nowIso);
+    }
+    if (rows.isNotEmpty) {
+      await t.rawUpdate('UPDATE meta SET rules_version = MAX(rules_version, 2)');
+    }
+    return rows.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 反映
+
+  /// 反映していない記録を、記録に書かれたペットに足し、段階を進める（下がらない）。
+  /// 記録のペットがいなければ（リセット前の記録など）パートナーに足す。
+  /// 戻り値：段階が進んだペットの ID
+  static Future<List<String>> applyEnergy(
+    Transaction t,
+    String nowIso, {
+    GrowthConfig config = GrowthConfig.current,
+  }) async {
+    final pending = await t.rawQuery(
+      'SELECT pet_id, SUM(amount) AS n FROM $_h.energy_grants '
+      'WHERE applied = 0 GROUP BY pet_id',
+    );
+    if (pending.isEmpty) return const [];
+    final partner = await partnerId(t);
+    final add = <String, int>{};
+    for (final p in pending) {
+      final exists = await t.query(
+        'pets',
+        columns: ['id'],
+        where: 'id = ? AND growth_stage IS NOT NULL',
+        whereArgs: [p['pet_id']],
+      );
+      final target = exists.isNotEmpty ? p['pet_id'] as String : partner;
+      if (target == null) continue;
+      add.update(
+        target,
+        (n) => n + (p['n'] as int),
+        ifAbsent: () => p['n'] as int,
+      );
+    }
+    await t.rawUpdate('UPDATE $_h.energy_grants SET applied = 1 WHERE applied = 0');
+    final advanced = <String>[];
+    for (final e in add.entries) {
+      if (await addEnergy(t, e.key, e.value, nowIso, config: config)) {
+        advanced.add(e.key);
+      }
+    }
+    return advanced;
+  }
+
+  /// ペットのエネルギーを足し、段階を進める。進んだら true
+  static Future<bool> addEnergy(
+    Transaction t,
+    String petId,
+    int amount,
+    String nowIso, {
+    GrowthConfig config = GrowthConfig.current,
+  }) async {
+    final rows = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
+    if (rows.isEmpty) return false;
+    final r = rows.first;
+    final energy = (r['energy'] as int) + max(0, amount).toInt();
+    final current = GrowthStage.values.byName(r['growth_stage'] as String);
+    final branch = r['branch'] as String?;
+    final stage = GrowthRules.advance(
+      current: current,
+      energy: energy,
+      branch: branch,
+      config: config,
+    );
+    await t.update(
+      'pets',
+      {
+        'energy': energy,
+        'growth_stage': stage.name,
+        'stage': GrowthRules.toLegacyStage(stage),
+        'updated_at': nowIso,
+      },
+      where: 'id = ?',
+      whereArgs: [petId],
+    );
+    if (stage != current) {
+      await _discoverPath(t, r['species_id'] as String, stage, branch, nowIso);
+    }
+    return stage != current;
+  }
+
+  static Future<int> _takeUnapplied(Transaction t, String petId) async {
+    final r = await t.rawQuery(
+      'SELECT COALESCE(SUM(amount), 0) AS n FROM $_h.energy_grants '
+      'WHERE applied = 0 AND pet_id = ?',
+      [petId],
+    );
+    await t.rawUpdate(
+      'UPDATE $_h.energy_grants SET applied = 1 WHERE applied = 0 AND pet_id = ?',
+      [petId],
+    );
+    return r.first['n'] as int;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 分岐・演出・なかよし度
+
+  /// おとなの分岐を選ぶ。選べる状態（こどもで、エネルギーが足りていて、未選択）のときだけ。
+  /// 一度選んだら変えない。
+  static Future<bool> chooseBranch(
+    Transaction t,
+    String petId,
+    String branch,
+    String nowIso, {
+    GrowthConfig config = GrowthConfig.current,
+  }) async {
+    final rows = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
+    if (rows.isEmpty) return false;
+    final r = rows.first;
+    if (r['branch'] != null) return false;
+    final stage = GrowthStage.values.byName(r['growth_stage'] as String);
+    final energy = r['energy'] as int;
+    if (!GrowthRules.branchPending(stage, energy, null, config: config)) {
+      return false;
+    }
+    final next = GrowthRules.advance(
+      current: stage,
+      energy: energy,
+      branch: branch,
+      config: config,
+    );
+    await t.update(
+      'pets',
+      {
+        'branch': branch,
+        'growth_stage': next.name,
+        'stage': GrowthRules.toLegacyStage(next),
+        'updated_at': nowIso,
+      },
+      where: 'id = ?',
+      whereArgs: [petId],
+    );
+    await _discoverPath(t, r['species_id'] as String, next, branch, nowIso);
+    return true;
+  }
+
+  static Future<void> markEvolutionSeen(Transaction t, String petId) =>
+      t.rawUpdate(
+        'UPDATE pets SET stage_seen = growth_stage WHERE id = ?',
+        [petId],
+      );
+
+  /// なかよし度を足す（0 未満にはしない）
+  static Future<void> addAffinity(Transaction t, String petId, int n) =>
+      t.rawUpdate(
+        'UPDATE pets SET affinity = MAX(0, affinity + ?) WHERE id = ?',
+        [n, petId],
+      );
+
+  /// ふれあい（タップ）。1 日 [GrowthConfig.touchDailyLimit] 回まで、なかよし度 +1。
+  /// 増えたら true
+  static Future<bool> touch(
+    Transaction t,
+    String petId,
+    String today, {
+    GrowthConfig config = GrowthConfig.current,
+  }) async {
+    final rows = await t.query(
+      'pets',
+      columns: ['touch_date', 'touch_count'],
+      where: 'id = ?',
+      whereArgs: [petId],
+    );
+    if (rows.isEmpty) return false;
+    final r = rows.first;
+    final count = r['touch_date'] == today ? r['touch_count'] as int : 0;
+    if (count >= config.touchDailyLimit) return false;
+    await t.update(
+      'pets',
+      {'touch_date': today, 'touch_count': count + 1},
+      where: 'id = ?',
+      whereArgs: [petId],
+    );
+    await addAffinity(t, petId, 1);
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 図鑑
+
+  static Future<void> discover(Transaction t, String key, String nowIso) =>
+      t.insert('discoveries', {
+        'key': key,
+        'first_at': nowIso,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+
+  /// たまごから今の段階までを「見た」ことにする（分岐は選んだものだけ）
+  static Future<void> _discoverPath(
+    Transaction t,
+    String species,
+    GrowthStage stage,
+    String? branch,
+    String nowIso,
+  ) async {
+    for (final s in GrowthStage.values) {
+      if (s.index > stage.index) break;
+      final b = s.index >= GrowthStage.adult.index ? branch : null;
+      await discover(t, DiscoveryKey.stage(species, s, b), nowIso);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 複数のペット（Phase 2b）
+
+  static Future<String?> partnerId(DatabaseExecutor t) async {
+    final r = await t.query(
+      'pets',
+      columns: ['id'],
+      where: 'is_partner = 1',
+      orderBy: 'created_at',
+      limit: 1,
+    );
+    return r.isEmpty ? null : r.first['id'] as String;
+  }
+
+  /// 新しいたまごを迎えて、パートナーにする。今のパートナーがおとな以上のときだけ。
+  /// 前のパートナーは一緒に暮らす（消さない）。
+  static Future<String?> adoptEgg(
+    Transaction t, {
+    required String speciesId,
+    required String name,
+    required String newId,
+    required String nowIso,
+  }) async {
+    final current = await t.query('pets', where: 'is_partner = 1');
+    for (final p in current) {
+      final s = p['growth_stage'] as String?;
+      if (s == null ||
+          GrowthStage.values.byName(s).index < GrowthStage.adult.index) {
+        return null;
+      }
+    }
+    await t.update('pets', {'is_partner': 0});
+    await t.insert('pets', {
+      'id': newId,
+      'species_id': speciesId,
+      'nickname': name,
+      'stage': 'stage1',
+      'exp': 0,
+      'form': 'normal',
+      'is_partner': 1,
+      'created_at': nowIso,
+      'updated_at': nowIso,
+      'growth_stage': GrowthStage.egg.name,
+      'stage_seen': GrowthStage.egg.name,
+      'energy': 0,
+      'affinity': 0,
+    });
+    await discover(t, DiscoveryKey.species(speciesId), nowIso);
+    await discover(
+      t,
+      DiscoveryKey.stage(speciesId, GrowthStage.egg, null),
+      nowIso,
+    );
+    return newId;
+  }
+
+  /// パートナーを替える（歩数は替えた後の同期から新しいパートナーに入る）
+  static Future<bool> setPartner(Transaction t, String petId) async {
+    final exists = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
+    if (exists.isEmpty) return false;
+    await t.update('pets', {'is_partner': 0});
+    await t.update(
+      'pets',
+      {'is_partner': 1},
+      where: 'id = ?',
+      whereArgs: [petId],
+    );
+    return true;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 読み込み
+
+  static PetGrowth fromRow(Map<String, Object?> r, {required String today}) {
+    final stage = GrowthStage.values.byName(
+      (r['growth_stage'] as String?) ??
+          GrowthRules.fromLegacyStage(r['stage'] as String).stage.name,
+    );
+    return PetGrowth(
+      id: r['id'] as String,
+      speciesId: r['species_id'] as String,
+      name: r['nickname'] as String,
+      stage: stage,
+      branch: r['branch'] as String?,
+      energy: r['energy'] as int,
+      affinity: r['affinity'] as int,
+      stageSeen: GrowthStage.values.byName(
+        (r['stage_seen'] as String?) ?? stage.name,
+      ),
+      isPartner: r['is_partner'] == 1,
+      form: r['form'] as String,
+      createdAt: r['created_at'] as String,
+      touchesToday: r['touch_date'] == today ? r['touch_count'] as int : 0,
+    );
+  }
+
+  static Future<List<PetGrowth>> readPets(
+    DatabaseExecutor t, {
+    required String today,
+  }) async {
+    final rows = await t.query(
+      'pets',
+      orderBy: 'is_partner DESC, created_at',
+    );
+    return [for (final r in rows) fromRow(r, today: today)];
+  }
+
+  static Future<Set<String>> readDiscoveries(DatabaseExecutor t) async {
+    final rows = await t.query('discoveries', columns: ['key']);
+    return {for (final r in rows) r['key'] as String};
+  }
+
+  /// きろく用：日ごとの歩数（取得できなかった日は steps = null）
+  static Future<List<Map<String, Object?>>> readStepDays(
+    DatabaseExecutor t, {
+    required String from,
+    required String to,
+  }) => t.query(
+    '$_h.step_days',
+    columns: ['local_date', 'steps', 'max_steps', 'status'],
+    where: 'local_date >= ? AND local_date <= ?',
+    whereArgs: [from, to],
+    orderBy: 'local_date',
+  );
+}

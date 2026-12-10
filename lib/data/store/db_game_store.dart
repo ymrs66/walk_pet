@@ -3,6 +3,8 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/clock.dart';
+import '../../domain/pets/growth.dart';
+import '../../domain/pets/species.dart';
 import '../../domain/services/feed_rules.dart';
 import '../../domain/services/pet_name.dart';
 import '../../domain/services/streak_service.dart';
@@ -19,6 +21,7 @@ import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
 import 'game_store.dart';
+import 'growth_ops.dart';
 import 'step_ledger.dart';
 
 /// SQLite で動く [GameStore]（Phase 1b 1b-4・1b-5）。
@@ -36,6 +39,16 @@ class DbGameStore extends GameStore {
   /// [db] は移行済みであること
   static Future<DbGameStore> open(GameDatabase db, {Random? random}) async {
     final store = DbGameStore._(db, random ?? Random());
+    // 新しい育成への移行（まだのペットだけ。何度開いても二重に足さない）
+    final pending = await db.read(
+      (t) => t.query('pets', columns: ['id'], where: 'growth_stage IS NULL'),
+    );
+    if (pending.value.isNotEmpty) {
+      await db.write(
+        'migrateGrowth',
+        (w) => GrowthOps.migratePets(w.txn, AppClock.now().toIso8601String()),
+      );
+    }
     final r = await db.read(store._readSnapshot);
     store._gate.accept(r.revision);
     store._snapshot = r.value.withRevision(r.revision);
@@ -102,6 +115,8 @@ class DbGameStore extends GameStore {
       stepsCountedSince: restarted
           ? hmeta['ledger_start_date'] as String?
           : null,
+      pets: await GrowthOps.readPets(t, today: today),
+      discoveries: await GrowthOps.readDiscoveries(t),
     );
   }
 
@@ -125,7 +140,7 @@ class DbGameStore extends GameStore {
       {
         'nickname': pet.name,
         'exp': pet.exp,
-        'stage': pet.stage.name,
+        // 段階（stage・growth_stage）は GrowthOps だけが変える（旧 EXP の段階で上書きしない）
         'form': pet.form.name,
         'form_until': pet.formUntilDate,
         'updated_at': nowIso,
@@ -179,9 +194,23 @@ class DbGameStore extends GameStore {
         whereArgs: [foodId],
       );
       if (have.isEmpty) return false;
-      final updated = FeedRules.apply(await _pet(t), food, now, _random);
+      final before = await _pet(t);
+      final updated = FeedRules.apply(before, food, now, _random);
       if (updated == null) return false;
       await _savePet(t, updated, now.toIso8601String(), lastFedAt: now);
+      // なかよし度（歩数の成長とは別。ごはんでは育成エネルギーは増えない）
+      await GrowthOps.addAffinity(
+        t,
+        updated.id,
+        food.kind == FoodKind.normal ? food.expValue : 1,
+      );
+      if (updated.isTransformed && updated.form != before.form) {
+        await GrowthOps.discover(
+          t,
+          DiscoveryKey.form(updated.form.name),
+          now.toIso8601String(),
+        );
+      }
       w.checkpoint('pet');
       final left = (have.first['count'] as int) - 1;
       if (left > 0) {
@@ -302,6 +331,10 @@ class DbGameStore extends GameStore {
         }
       }
       w.checkpoint('rewards');
+
+      // 1b. 育成エネルギー：まだ反映していない記録だけペットに足す（段階は下がらない）
+      await GrowthOps.applyEnergy(t, nowIso);
+      w.checkpoint('energy');
 
       // 2. 連続記録（台帳から数え直す）
       final row = (await t.query('streak')).first;
@@ -580,6 +613,7 @@ class DbGameStore extends GameStore {
       defaultPetRow: GameDbReader.petRow(
         Pet.defaultPet,
         now: AppClock.now().toIso8601String(),
+        fresh: true,
       ),
     );
     // 歩数の記録もリセットする：健康データ用 DB の古い控えも残さない
@@ -592,6 +626,132 @@ class DbGameStore extends GameStore {
     await db.eraseHealthData();
     await reload();
   }
+
+  // ---------------------------------------------------------------------------
+  // 新しい育成（Phase 2a・2b）
+
+  @override
+  bool get supportsGrowth => true;
+
+  String get _nowIso => AppClock.now().toIso8601String();
+
+  @override
+  Future<bool> chooseBranch(String petId, String branch) => _write(
+    'chooseBranch',
+    (w) => GrowthOps.chooseBranch(w.txn, petId, branch, _nowIso),
+  );
+
+  @override
+  Future<void> markEvolutionSeen(String petId) => _write(
+    'evolutionSeen',
+    (w) => GrowthOps.markEvolutionSeen(w.txn, petId),
+  );
+
+  @override
+  Future<bool> touchPet() async {
+    final today = GameDatabase.dateString(AppClock.now());
+    // 上限に届いていたら書き込まない（タップのたびに版を進めない）
+    if (_snapshot.growth.touchesToday >= GrowthConfig.current.touchDailyLimit) {
+      return false;
+    }
+    return _write('touch', (w) async {
+      final id = await GrowthOps.partnerId(w.txn);
+      return id != null && await GrowthOps.touch(w.txn, id, today);
+    });
+  }
+
+  @override
+  Future<String?> adoptEgg(String speciesId, String name) => _write(
+    'adoptEgg',
+    (w) => GrowthOps.adoptEgg(
+      w.txn,
+      speciesId: speciesId,
+      name: PetName.normalize(name),
+      newId: 'pet_${GameDatabase.newId()}',
+      nowIso: _nowIso,
+    ),
+  );
+
+  @override
+  Future<bool> setPartner(String petId) =>
+      _write('setPartner', (w) => GrowthOps.setPartner(w.txn, petId));
+
+  @override
+  Future<List<StepDayRecord>> stepDays(String from, String to) async {
+    final r = await db.read(
+      (t) => GrowthOps.readStepDays(t, from: from, to: to),
+    );
+    return [
+      for (final d in r.value)
+        StepDayRecord(
+          date: d['local_date'] as String,
+          steps: d['steps'] as int?,
+          maxSteps: d['max_steps'] as int,
+          status: d['status'] as String,
+        ),
+    ];
+  }
+
+  // ---------------------------------------------------------------------------
+  // デバッグ用（開発用データでだけ呼ぶ。ヘルスケア・Health Connect には書き込まない）
+
+  /// 仮想の歩数：育成エネルギーの記録（source = bonus）を足して反映する
+  @override
+  Future<void> debugAddEnergy(int amount) => _write('debugEnergy', (w) async {
+    final id = await GrowthOps.partnerId(w.txn);
+    if (id == null) return;
+    await w.txn.insert('$_h.energy_grants', {
+      'pet_id': id,
+      'local_date': null,
+      'source': 'bonus',
+      'amount': amount,
+      'created_at': _nowIso,
+    });
+    await GrowthOps.applyEnergy(w.txn, _nowIso);
+  });
+
+  /// 段階を直接決める（確認用。エネルギーはその段階のしきい値にそろえる）
+  @override
+  Future<void> debugSetGrowth(GrowthStage stage, String? branch) =>
+      _write('debugGrowth', (w) async {
+        final id = await GrowthOps.partnerId(w.txn);
+        if (id == null) return;
+        final adult = stage.index >= GrowthStage.adult.index;
+        await w.txn.update(
+          'pets',
+          {
+            'growth_stage': stage.name,
+            'branch': adult ? (branch ?? 'genki') : null,
+            'energy': GrowthConfig.current.threshold(stage),
+            'stage_seen': stage.name,
+            'stage': GrowthRules.toLegacyStage(stage),
+          },
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+      });
+
+  @override
+  Future<void> debugSetAffinity(int affinity) =>
+      _write('debugAffinity', (w) async {
+        await w.txn.rawUpdate(
+          'UPDATE pets SET affinity = ? WHERE is_partner = 1',
+          [max(0, affinity)],
+        );
+      });
+
+  @override
+  Future<void> debugSetSpecies(String speciesId) =>
+      _write('debugSpecies', (w) async {
+        await w.txn.rawUpdate(
+          'UPDATE pets SET species_id = ?, branch = CASE WHEN branch IS NULL '
+          'THEN NULL ELSE ? END WHERE is_partner = 1',
+          [speciesId, _firstBranch(speciesId)],
+        );
+      });
+
+  static String _firstBranch(String speciesId) =>
+      SpeciesCatalog.byId(speciesId).branches.first.id;
 
   // ---------------------------------------------------------------------------
   // デバッグ用

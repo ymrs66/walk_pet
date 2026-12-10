@@ -48,13 +48,23 @@ void main() {
                 "SELECT name FROM $schema.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
               row['name'] as String
           };
-      expect(await tables('main'),
-          {'meta', 'pets', 'inventory', 'grants', 'streak', 'ad_events'});
+      // Phase 2a（DB 版 3）で図鑑の発見の記録 discoveries が増えた
+      expect(await tables('main'), {
+        'meta',
+        'pets',
+        'inventory',
+        'grants',
+        'streak',
+        'ad_events',
+        'discoveries',
+      });
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});
       expect((await r.rawQuery('PRAGMA main.user_version')).first.values.first,
           DbSchema.gameVersion);
-      expect((await r.rawQuery('PRAGMA health.user_version')).first.values.first, 1);
+      // Phase 2a で健康データ用 DB も版 2（energy_grants.applied を追加）
+      expect((await r.rawQuery('PRAGMA health.user_version')).first.values.first,
+          DbSchema.healthVersion);
       expect(db.healthStatus, HealthDbStatus.created);
       final meta = await GameDbReader.readMeta(r);
       final hmeta = await GameDbReader.readHealthMeta(r);

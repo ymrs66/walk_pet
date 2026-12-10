@@ -107,6 +107,7 @@ SELECT (SELECT legacy_lifetime_steps FROM $_h.health_meta WHERE id = 1)
     Pet pet, {
     required String now,
     DateTime? lastFedAt,
+    bool fresh = false,
   }) =>
       {
         'id': pet.id,
@@ -120,5 +121,11 @@ SELECT (SELECT legacy_lifetime_steps FROM $_h.health_meta WHERE id = 1)
         'is_partner': 1,
         'created_at': now,
         'updated_at': now,
+        // 新しく始めるペット（リセット）はたまごから。旧データから移すペットは
+        // growth_stage を空のままにし、GrowthOps.migratePets が旧 EXP の段階から決める
+        if (fresh) ...{
+          'growth_stage': 'egg',
+          'stage_seen': 'egg',
+        },
       };
 }

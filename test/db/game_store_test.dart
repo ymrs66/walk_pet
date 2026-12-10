@@ -242,10 +242,12 @@ void main() {
       await c.read(gameActionsProvider).eraseHealthData();
       expect(c.read(totalStepsProvider), 0);
       expect(c.read(petProvider).exp, 7);
-      expect(c.read(gameStateProvider).stepsCountedSince, today);
-      // 今日から数え直す：次の同期で、ヘルスケアにある今日の歩数がもう一度入る（削除前の分とは重ならない）
+      // Phase 2a で変更：歩数が育成エネルギーとしてペットに反映されるようになったため、
+      // 今日の分をもう一度数えるとペットが二重に育つ。今日の分を反映済みなら明日から数える
+      // （Phase 1b では今日から数え直し、今日の 4,000 歩がもう一度合計に入っていた。報告書73）
+      expect(c.read(gameStateProvider).stepsCountedSince, '2026-12-11');
       await c.read(gameActionsProvider).sync(SyncReason.manual);
-      expect(c.read(totalStepsProvider), 4000);
+      expect(c.read(totalStepsProvider), 0);
     });
 
     test('機種変更・復元（ゲーム用 DB だけ戻る）：ペットは引き継ぎ、合計は数え直す。説明の日付を出す（H1）', () async {

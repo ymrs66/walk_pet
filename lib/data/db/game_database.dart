@@ -114,7 +114,11 @@ class GameDatabase {
           healthSetAside = await _configure(db, locations);
         },
         onCreate: (db, version) async {
-          for (final sql in [...DbSchema.gameV1, ...DbSchema.gameV2]) {
+          for (final sql in [
+            ...DbSchema.gameV1,
+            ...DbSchema.gameV2,
+            ...DbSchema.gameV3,
+          ]) {
             await db.execute(sql);
           }
           await db.insert('meta', {
@@ -128,6 +132,11 @@ class GameDatabase {
           // 1 つずつ順番に上げる（報告書26 §8）
           if (oldVersion < 2) {
             for (final sql in DbSchema.gameV2) {
+              await db.execute(sql);
+            }
+          }
+          if (oldVersion < 3) {
+            for (final sql in DbSchema.gameV3) {
               await db.execute(sql);
             }
           }
@@ -207,12 +216,22 @@ class GameDatabase {
   ) async {
     const h = DbSchema.healthAlias;
     try {
-      final version = (await db.rawQuery('PRAGMA $h.user_version'))
+      var version = (await db.rawQuery('PRAGMA $h.user_version'))
           .first
           .values
           .first as int;
       if (version > DbSchema.healthVersion) {
         throw DbConfigurationError('健康データ用 DB の版 $version が新しすぎる');
+      }
+      if (version == 1) {
+        // 版 1 → 2：列を足すだけ（記録はそのまま。組の確認は下で行う）
+        await db.transaction((txn) async {
+          for (final sql in DbSchema.healthV2) {
+            await txn.execute(sql);
+          }
+          await txn.execute('PRAGMA $h.user_version = 2');
+        });
+        version = 2;
       }
       if (version == DbSchema.healthVersion) {
         final rows = await db.rawQuery('SELECT pair_id FROM $h.health_meta');
@@ -248,7 +267,7 @@ class GameDatabase {
         ? nextDate(syncedThrough)
         : today;
     await db.transaction((txn) async {
-      for (final sql in DbSchema.healthV1) {
+      for (final sql in [...DbSchema.healthV1, ...DbSchema.healthV2]) {
         await txn.execute(sql);
       }
       await txn.insert('${DbSchema.healthAlias}.health_meta', {
@@ -391,6 +410,13 @@ class GameDatabase {
   /// 旧データ（SharedPreferences）の健康データのキーは [LegacyHealthKeys.erase] で消す。
   Future<void> eraseHealthData() async {
     final today = dateString(AppClock.now());
+    // 今日の歩数をもうペットに反映していたら、台帳は明日から始める（Phase 2a）。
+    // 今日から数え直すと、今日の歩数が育成エネルギーに二重に入るため
+    // （削除の後に歩いた今日の残りは数えない。報告書73）
+    final synced = (await _db.query('meta', columns: ['ledger_synced_through']))
+        .first['ledger_synced_through'] as String?;
+    final start =
+        (synced != null && synced.compareTo(today) >= 0) ? nextDate(today) : today;
     await _db.execute('DETACH DATABASE ${DbSchema.healthAlias}');
     for (final suffix in ['', ...StorageLocations.sidecarSuffixes]) {
       final f = File('${locations.healthDbPath}$suffix');
@@ -401,7 +427,7 @@ class GameDatabase {
     await _createHealthSchema(_db, pairId);
     await write('eraseHealthData', (w) async {
       await w.txn.update('${DbSchema.healthAlias}.health_meta',
-          {'ledger_start_date': today, 'reset_reason': 'erased'});
+          {'ledger_start_date': start, 'reset_reason': 'erased'});
       await w.txn.update('meta', {'ledger_synced_through': null});
     });
   }

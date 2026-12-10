@@ -6,6 +6,7 @@ import '../models/pet.dart';
 import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
+import '../../domain/pets/growth.dart';
 import '../../domain/services/ad_policy.dart';
 import '../../domain/services/streak_service.dart';
 
@@ -25,6 +26,8 @@ class GameSnapshot {
     required this.adRewardsToday,
     required this.revision,
     this.stepsCountedSince,
+    this.pets = const [],
+    this.discoveries = const {},
   });
 
   final Pet pet;
@@ -45,6 +48,33 @@ class GameSnapshot {
   /// 合計歩数を数え直した日（機種変更・復元、健康データの削除の後）。ふだんは null
   final String? stepsCountedSince;
 
+  /// 一緒に暮らすペット（パートナーが先頭。Phase 2b）。旧データで動くときは空
+  final List<PetGrowth> pets;
+
+  /// 図鑑の発見の記録（[DiscoveryKey]）
+  final Set<String> discoveries;
+
+  /// パートナーの育成の状態。旧データで動くときは旧 EXP の段階から作る（表示だけ）
+  PetGrowth get growth {
+    for (final p in pets) {
+      if (p.isPartner) return p;
+    }
+    final m = GrowthRules.fromLegacyStage(pet.stage.name);
+    return PetGrowth(
+      id: pet.id,
+      speciesId: 'sanpodori',
+      name: pet.name,
+      stage: m.stage,
+      branch: m.branch,
+      energy: GrowthConfig.current.threshold(m.stage),
+      affinity: pet.exp,
+      stageSeen: m.stage,
+      isPartner: true,
+      form: pet.form.name,
+      createdAt: '',
+    );
+  }
+
   GameSnapshot withRevision(int revision) => GameSnapshot(
     pet: pet,
     lastFedAt: lastFedAt,
@@ -55,6 +85,8 @@ class GameSnapshot {
     adRewardsToday: adRewardsToday,
     revision: revision,
     stepsCountedSince: stepsCountedSince,
+    pets: pets,
+    discoveries: discoveries,
   );
 }
 
@@ -174,10 +206,63 @@ abstract class GameStore {
   /// 健康データ（日別の歩数・累計）だけを削除する
   Future<void> eraseHealthData();
 
+  // --- 新しい育成（Phase 2a・2b）。SQLite のときだけ。旧データで動くときは何もしない ---
+
+  /// 新しい育成が使えるか（旧データで動いているときは false）
+  bool get supportsGrowth => false;
+
+  /// おとなの分岐を選ぶ（選べる状態のときだけ。一度選んだら変えない）
+  Future<bool> chooseBranch(String petId, String branch) async => false;
+
+  /// 進化の演出を見せた
+  Future<void> markEvolutionSeen(String petId) async {}
+
+  /// ふれあい（1 日の上限まで、なかよし度 +1）。増えたら true
+  Future<bool> touchPet() async => false;
+
+  /// 新しいたまごを迎える（今のパートナーがおとな以上のときだけ）。新しいペットの ID
+  Future<String?> adoptEgg(String speciesId, String name) async => null;
+
+  /// パートナーを替える
+  Future<bool> setPartner(String petId) async => false;
+
+  /// きろく：日ごとの歩数（取得できなかった日は steps = null）
+  Future<List<StepDayRecord>> stepDays(String from, String to) async =>
+      const [];
+
+  // --- デバッグ用（開発用データでだけ使う） ---
+  Future<void> debugAddEnergy(int amount) async {}
+  Future<void> debugSetGrowth(GrowthStage stage, String? branch) async {}
+  Future<void> debugSetAffinity(int affinity) async {}
+  Future<void> debugSetSpecies(String speciesId) async {}
+
   // --- デバッグ用 ---
   Future<void> debugAddExp(int amount);
   Future<void> debugAddFood(String foodId);
   Future<void> debugSetForm(PetForm form);
   Future<void> debugClearForm();
   Future<void> debugResetTodayRewards();
+}
+
+/// きろくの 1 日分
+@immutable
+class StepDayRecord {
+  const StepDayRecord({
+    required this.date,
+    required this.steps,
+    required this.maxSteps,
+    required this.status,
+  });
+
+  final String date;
+
+  /// null = 取得できなかった（0 歩ではない）
+  final int? steps;
+  final int maxSteps;
+
+  /// open / failed / no_data / frozen
+  final String status;
+
+  /// 歩数がわかっている（取得できなかった日・記録のない日は false）
+  bool get known => steps != null && status != 'no_data';
 }
