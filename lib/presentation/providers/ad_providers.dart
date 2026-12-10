@@ -1,0 +1,58 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/config/ad_config.dart';
+import '../../domain/services/ad_policy.dart';
+import '../../domain/services/ad_reward_controller.dart';
+import '../../domain/services/ad_service.dart';
+import '../../domain/services/interstitial_ad_manager.dart';
+import '../../domain/services/interstitial_controller.dart';
+import 'providers.dart';
+
+/// 広告まわり（Phase 1b-Ads）。表示の条件・頻度は [AdPolicyConfig] の 1 か所で変える。
+/// 健康データ（歩数など）はどれにも渡さない。
+
+/// 全画面広告を同時に 1 つだけにする
+final fullScreenAdGateProvider = Provider<FullScreenAdGate>(
+  (ref) => FullScreenAdGate(),
+);
+
+/// アプリの使い方（インストール日・開いた回数・今回の利用・対象の操作）
+final adUsageTrackerProvider = Provider<AdUsageTracker>(
+  (ref) => AdUsageTracker(ref.watch(sharedPreferencesProvider)),
+);
+
+/// リワード広告の読み込み・表示（ホームともちもので 1 つを共有）
+final rewardedShowerProvider = Provider<RewardedShower>((ref) {
+  final service = AdService();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+/// 「動画を見て食材をもらう」（1 日の上限はホームともちもので共有）
+final adRewardControllerProvider = Provider<AdRewardController>(
+  (ref) => AdRewardController(
+    store: ref.watch(gameStoreProvider),
+    gate: ref.watch(fullScreenAdGateProvider),
+    shower: ref.watch(rewardedShowerProvider),
+    remaining: () => ref.read(adRewardsRemainingProvider),
+  ),
+);
+
+/// インタースティシャルの読み込み・表示。広告を使わない・本番 ID が未設定なら null
+final interstitialShowerProvider = Provider<InterstitialShower?>((ref) {
+  if (!AdConfig.adsEnabled) return null;
+  final id = AdConfig.interstitialAdUnitId;
+  if (id == null) return null;
+  final manager = InterstitialAdManager(id);
+  ref.onDispose(manager.dispose);
+  return manager;
+});
+
+final interstitialControllerProvider = Provider<InterstitialController>(
+  (ref) => InterstitialController(
+    store: ref.watch(gameStoreProvider),
+    tracker: ref.watch(adUsageTrackerProvider),
+    gate: ref.watch(fullScreenAdGateProvider),
+    shower: ref.watch(interstitialShowerProvider),
+  ),
+);

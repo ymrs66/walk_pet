@@ -3,10 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/pet.dart';
 import '../../core/pet_stage_config.dart';
 import '../../core/config/ad_config.dart';
-import '../../domain/services/ad_service.dart';
-import '../../domain/services/ads_bootstrap_service.dart';
 import '../../domain/services/rewarded_ad_limiter.dart';
 import '../../domain/services/rewarded_reward_flow.dart';
+import '../providers/ad_providers.dart';
 import '../providers/providers.dart';
 import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
@@ -21,54 +20,22 @@ class InventoryScreen extends ConsumerStatefulWidget {
 }
 
 class _InventoryScreenState extends ConsumerState<InventoryScreen> {
-  final AdService _adService = AdService();
+  /// この画面で対象の操作（ごはん・変身）をしたか
+  bool _didAction = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _initAdsAndLoadRewarded();
-  }
+  /// 進化・変身の演出（ダイアログ）を出した。演出の後はインタースティシャルを出さない
+  bool _celebrated = false;
 
-  /// 広告SDK初期化 → リワード読み込み
-  Future<void> _initAdsAndLoadRewarded() async {
-    await AdsBootstrapService.ensureInitialized(context);
-    if (!mounted) return;
-    _adService.loadRewarded();
-  }
-
-  // 画面を閉じた後に報酬の通知が届いても渡せるよう、使うものを先に取っておく
-  late final RewardedRewardFlow _rewardFlow = () {
-    final store = ref.read(gameStoreProvider);
-    return RewardedRewardFlow(
-      canWatch: () => ref.read(adRewardsRemainingProvider) > 0,
-      // 視聴ごとの ID を、後から届く報酬の通知にも渡す（同じ視聴の報酬は 1 回だけ）
-      showAd: (sessionId) => _adService.showRewarded(
-          onLateReward: () => _onLateReward(sessionId)),
-      grant: (sessionId, foodId) =>
-          store.grantAdReward(sessionId: sessionId, foodId: foodId),
-    );
-  }();
-
-  /// 「途中で閉じた」と判断した後に、最後まで見た通知が届いたとき
-  Future<void> _onLateReward(String sessionId) async {
-    final result = await _rewardFlow.grantLateReward(sessionId);
-    if (!mounted) return;
-    setState(() {});
-    final message = rewardFlowMessage(result);
-    if (message == null) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
-  }
-
-  /// 動画を見て食材をもらう（最後まで見たときだけ受け取れる・1日3回まで）
+  /// 動画を見て食材をもらう（最後まで見たときだけ受け取れる・1日3回まで。ホームと共有）
   Future<void> _watchRewardedAd() async {
-    final result = await _rewardFlow.run();
+    final controller = ref.read(adRewardControllerProvider);
+    controller.onLateResult = _showRewardMessage;
+    final result = await controller.watch('inventory');
+    _showRewardMessage(result);
+  }
+
+  void _showRewardMessage(RewardFlowResult result) {
     if (!mounted) return;
-    setState(() {}); // 残り回数の表示を更新
-    if (result.status == RewardFlowStatus.notReady) {
-      _adService.loadRewarded(); // 未準備 → 再読み込みを試行
-    }
     final message = rewardFlowMessage(result);
     if (message == null) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -76,10 +43,15 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     );
   }
 
-  @override
-  void dispose() {
-    _adService.dispose();
-    super.dispose();
+  /// ホームに戻るとき：条件を満たし、読み込み済みならインタースティシャル（待たずに戻る）
+  void _onLeave() {
+    if (!_didAction) return;
+    final controller = ref.read(interstitialControllerProvider);
+    // 画面の切り替えを待たせない（結果は待たない）
+    controller.maybeShow(
+      placement: 'inventory_to_home',
+      screenBusy: _celebrated,
+    );
   }
 
   @override
@@ -88,110 +60,142 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final pet = ref.watch(petProvider);
     final gameActions = ref.read(gameActionsProvider);
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('もちもの'),
-      ),
-      body: Column(
-        children: [
-          // リワード広告ボタン（1日3回まで。手順12）
-          if (AdConfig.adsEnabled)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: RewardedAdButton(
-                remaining: ref.watch(adRewardsRemainingProvider),
-                onPressed: _watchRewardedAd,
-              ),
-            ),
-
-          // 在庫リスト
-          Expanded(
-            child: inventory.isEmpty
-                ? Center(
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('📦', style: TextStyle(fontSize: 60)),
-                        const SizedBox(height: 16),
-                        const Text(
-                          'まだ食材がありません',
-                          style: TextStyle(fontSize: 18),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          'おさんぽして食材をみつけよう！',
-                          style: TextStyle(
-                              fontSize: 14, color: Colors.grey.shade500),
-                        ),
-                      ],
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) _onLeave();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('もちもの')),
+        body: Column(
+          children: [
+            // リワード広告ボタン（1日3回まで。手順12）
+            if (AdConfig.adsEnabled)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Column(
+                  children: [
+                    RewardedAdButton(
+                      remaining: ref.watch(adRewardsRemainingProvider),
+                      onPressed: _watchRewardedAd,
                     ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: inventory.length,
-                    itemBuilder: (context, index) {
-                      final item = inventory[index];
-                      final food = findFoodById(item.foodId);
-                      if (food == null) return const SizedBox.shrink();
+                    const SizedBox(height: 4),
+                    Text(
+                      rewardedRewardDescription(),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.grey.shade600,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
+                ),
+              ),
 
-                      return _FoodItemTile(
-                        food: food,
-                        count: item.count,
-                        petName: pet.name,
-                        onFeed: () async {
-                          final previousStage = ref.read(petProvider).stage;
-                          final success =
-                              await gameActions.feedPet(item.foodId);
-                          if (!context.mounted) return;
+            // 在庫リスト
+            Expanded(
+              child: inventory.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text('📦', style: TextStyle(fontSize: 60)),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'まだ食材がありません',
+                            style: TextStyle(fontSize: 18),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'おさんぽして食材をみつけよう！',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: inventory.length,
+                      itemBuilder: (context, index) {
+                        final item = inventory[index];
+                        final food = findFoodById(item.foodId);
+                        if (food == null) return const SizedBox.shrink();
 
-                          if (success) {
-                            final newPet = ref.read(petProvider);
+                        return _FoodItemTile(
+                          food: food,
+                          count: item.count,
+                          petName: pet.name,
+                          onFeed: () async {
+                            final previousStage = ref.read(petProvider).stage;
+                            final success = await gameActions.feedPet(
+                              item.foodId,
+                            );
+                            if (!context.mounted) return;
 
-                            // 変身アイテムの場合は専用ダイアログ
-                            if (food.kind != FoodKind.normal && newPet.isTransformed) {
-                              _showTransformDialog(context, newPet);
-                            } else {
-                              // 通常食材
-                              final reaction = getTransformFeedingReaction(
-                                  newPet.form, item.foodId);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Row(
-                                    children: [
-                                      Text(foodEmoji(item.foodId),
-                                          style: const TextStyle(fontSize: 20)),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          '$reaction  EXP +${food.expValue}',
-                                          style: const TextStyle(fontSize: 14),
+                            if (success) {
+                              _didAction = true;
+                              ref
+                                  .read(interstitialControllerProvider)
+                                  .recordAction();
+                              final newPet = ref.read(petProvider);
+
+                              // 変身アイテムの場合は専用ダイアログ
+                              if (food.kind != FoodKind.normal &&
+                                  newPet.isTransformed) {
+                                _celebrated = true;
+                                _showTransformDialog(context, newPet);
+                              } else {
+                                // 通常食材
+                                final reaction = getTransformFeedingReaction(
+                                  newPet.form,
+                                  item.foodId,
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Row(
+                                      children: [
+                                        Text(
+                                          foodEmoji(item.foodId),
+                                          style: const TextStyle(fontSize: 20),
                                         ),
-                                      ),
-                                    ],
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            '$reaction  EXP +${food.expValue}',
+                                            style: const TextStyle(
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    behavior: SnackBarBehavior.floating,
+                                    duration: const Duration(seconds: 2),
                                   ),
-                                  behavior: SnackBarBehavior.floating,
-                                  duration: const Duration(seconds: 2),
+                                );
+
+                                if (previousStage != newPet.stage) {
+                                  _celebrated = true;
+                                  _showStageUpDialog(context, newPet);
+                                }
+                              }
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('食べさせられません'),
+                                  duration: Duration(seconds: 1),
                                 ),
                               );
-
-                              if (previousStage != newPet.stage) {
-                                _showStageUpDialog(context, newPet);
-                              }
                             }
-                          } else {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('食べさせられません'),
-                                duration: Duration(seconds: 1),
-                              ),
-                            );
-                          }
-                        },
-                      );
-                    },
-                  ),
-          ),
-        ],
+                          },
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -201,9 +205,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('🎉 成長しました！'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -238,9 +240,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
             const Text('✨', style: TextStyle(fontSize: 28)),
@@ -340,7 +340,9 @@ class _FoodItemTile extends StatelessWidget {
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 2),
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
                         decoration: BoxDecoration(
                           color: food.kind == FoodKind.normal
                               ? Colors.green.shade50
@@ -377,16 +379,16 @@ class _FoodItemTile extends StatelessWidget {
             ElevatedButton(
               onPressed: count > 0 ? onFeed : null,
               style: ElevatedButton.styleFrom(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
                 backgroundColor: food.kind == FoodKind.normal
                     ? null
                     : Colors.purple.shade100,
               ),
               child: Text(
-                food.kind == FoodKind.normal
-                    ? '$petNameに\nあげる'
-                    : '使ってみる',
+                food.kind == FoodKind.normal ? '$petNameに\nあげる' : '使ってみる',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13),
               ),
@@ -418,6 +420,48 @@ String? rewardFlowMessage(RewardFlowResult result) {
   }
 }
 
+/// 動画でもらえるものの説明（視聴の前に出す。ランダムなので確率も出す）
+String rewardedRewardDescription() {
+  final names = RewardedRewardFlow.rewardFoods
+      .map((id) => findFoodById(id)?.name ?? id)
+      .join('・');
+  final n = RewardedRewardFlow.rewardFoods.length;
+  return '最後まで見ると $names のどれか1つ（それぞれ1/$n の確率）';
+}
+
+/// ホームの「動画を見て食材をもらう」（見るかどうかは自由。もちものの画面と回数を共有）
+class HomeRewardedCard extends StatelessWidget {
+  const HomeRewardedCard({
+    super.key,
+    required this.remaining,
+    required this.onPressed,
+  });
+
+  final int remaining;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 1,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+        child: Column(
+          children: [
+            RewardedAdButton(remaining: remaining, onPressed: onPressed),
+            const SizedBox(height: 6),
+            Text(
+              rewardedRewardDescription(),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 「動画を見て食材をもらう」ボタン。今日の残り回数を表示する。
 class RewardedAdButton extends StatelessWidget {
   final int remaining;
@@ -439,15 +483,12 @@ class RewardedAdButton extends StatelessWidget {
         onPressed: onPressed,
         icon: const Icon(Icons.play_circle_outline),
         label: Text(
-          done
-              ? 'きょうの動画はおしまい（またあしたね）'
-              : '🎬 動画を見て食材をもらう（あと$remaining回）',
+          done ? 'きょうの動画はおしまい（またあしたね）' : '🎬 動画を見て食材をもらう（あと$remaining回）',
           textAlign: TextAlign.center,
         ),
         style: ElevatedButton.styleFrom(
           minimumSize: const Size.fromHeight(48),
-          backgroundColor:
-              done ? Colors.grey.shade400 : Colors.orange.shade400,
+          backgroundColor: done ? Colors.grey.shade400 : Colors.orange.shade400,
           foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),

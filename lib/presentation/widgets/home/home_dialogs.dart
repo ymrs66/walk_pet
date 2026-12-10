@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../domain/services/ads_bootstrap_service.dart';
 import '../../../domain/services/pet_name.dart';
 import '../../../domain/services/streak_service.dart';
 import '../../providers/providers.dart';
@@ -192,6 +193,21 @@ void showSettingsDialog(BuildContext context, WidgetRef ref) {
               );
             },
           ),
+          // 同意が必要な地域（EEA 等）だけ：広告の同意をいつでも変えられるようにする（UMP）
+          if (AdsBootstrapService.privacyOptionsRequired) ...[
+            const Divider(height: 1),
+            ListTile(
+              leading: Icon(
+                Icons.ad_units_outlined,
+                color: Colors.blue.shade400,
+              ),
+              title: const Text('広告のプライバシー設定'),
+              onTap: () {
+                Navigator.of(context).pop();
+                AdsBootstrapService.showPrivacyOptions();
+              },
+            ),
+          ],
         ],
       ),
       actions: [

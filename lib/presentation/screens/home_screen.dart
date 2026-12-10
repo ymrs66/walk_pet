@@ -4,12 +4,13 @@ import '../../data/models/step_state.dart' as models;
 import '../../data/models/streak_state.dart';
 import '../../data/models/health_permission_status.dart';
 import '../../core/config/debug_config.dart';
-import '../../domain/services/ad_service.dart';
+import '../../core/config/ad_config.dart';
 import '../../domain/services/ads_bootstrap_service.dart';
 import '../../domain/services/step_sync_coordinator.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 import '../../domain/services/reward_service.dart';
+import '../providers/ad_providers.dart';
 import '../providers/providers.dart';
+import '../widgets/ads/anchored_banner_ad.dart';
 import '../widgets/debug_panel.dart';
 import '../widgets/home/reward_section.dart';
 import '../widgets/home/inventory_shortcut.dart';
@@ -18,6 +19,8 @@ import '../widgets/home/permission_request_section.dart';
 import '../widgets/home/step_section.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/home/pet_section.dart';
+import '../../domain/services/interstitial_ad_manager.dart';
+import '../../domain/services/rewarded_reward_flow.dart';
 import 'inventory_screen.dart';
 
 /// ホーム画面
@@ -36,14 +39,16 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen>
     with WidgetsBindingObserver {
-
-  final AdService _adService = AdService();
   bool _isRequestingPermission = false;
+
+  /// 同意の確認と広告 SDK の初期化が終わり、広告を要求してよい
+  bool _adsReady = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ref.read(adUsageTrackerProvider).onLaunch();
     Future.microtask(() async {
       // 変身期限・権限・歩数・連続記録・報酬をまとめて同期（Phase 1a 手順5）
       final result = await _sync(SyncReason.launch);
@@ -61,19 +66,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     });
   }
 
-  /// 広告SDK初期化 → バナー読み込み
+  /// 同意の確認 → 広告SDK初期化 → バナー・動画・インタースティシャルの事前読み込み
   Future<void> _initAdsAndLoadBanner() async {
-    await AdsBootstrapService.ensureInitialized(context);
-    if (!mounted) return;
-    _adService.onBannerLoaded = () {
-      if (mounted) setState(() {});
-    };
-    _adService.loadBanner();
+    final ready = await AdsBootstrapService.ensureInitialized(context);
+    if (!mounted || !ready) return;
+    setState(() => _adsReady = true);
+    ref.read(rewardedShowerProvider).loadRewarded();
+    final interstitial = ref.read(interstitialShowerProvider);
+    if (interstitial is InterstitialAdManager) interstitial.load();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final tracker = ref.read(adUsageTrackerProvider);
+    if (state == AppLifecycleState.paused) tracker.onPaused();
     if (state == AppLifecycleState.resumed) {
+      tracker.onResumed();
       _onResumed();
     }
   }
@@ -82,6 +90,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // 30秒以内の再実行は省略される（日付が変わった・前回失敗した場合は省略しない）
     final result = await _sync(SyncReason.resume);
     if (result != null && mounted) _showFormExpiredIfNeeded(result);
+  }
+
+  /// 動画を見て食材をもらう（視聴は任意。最後まで見たときだけ受け取れる）
+  Future<void> _watchRewardedAd() async {
+    final controller = ref.read(adRewardControllerProvider);
+    controller.onLateResult = _showRewardMessage;
+    final result = await controller.watch('home');
+    if (mounted) _showRewardMessage(result);
+  }
+
+  void _showRewardMessage(RewardFlowResult result) {
+    if (!mounted) return;
+    final message = rewardFlowMessage(result);
+    if (message == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
+    );
   }
 
   /// 同期の共通の入口。例外が出ても画面は止めない（次の同期で再実行される）。
@@ -108,7 +133,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _adService.dispose();
     super.dispose();
   }
 
@@ -124,13 +148,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final totalSteps = ref.watch(totalStepsProvider);
     final dialogueContext = ref.watch(dialogueContextProvider);
 
-
-
     return Scaffold(
       appBar: AppBar(
-        title: Text(
-          DebugConfig.debugMode ? 'あるくペット (v0.1)' : 'あるくペット',
-        ),
+        title: Text(DebugConfig.debugMode ? 'あるくペット (v0.1)' : 'あるくペット'),
         actions: [
           IconButton(
             icon: const Icon(Icons.inventory_2),
@@ -157,8 +177,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 12),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.amber.shade100,
                   borderRadius: BorderRadius.circular(8),
@@ -184,11 +206,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               celebrationCount: rewardStatuses.isEmpty
                   ? -1
                   : rewardStatuses
-                      .where((r) => r.status != RewardStatusType.locked)
-                      .length,
+                        .where((r) => r.status != RewardStatusType.locked)
+                        .length,
             ),
             const SizedBox(height: 20),
-            _buildStepSection(permissionStatus, stepAsync, ref, streak, totalSteps),
+            _buildStepSection(
+              permissionStatus,
+              stepAsync,
+              ref,
+              streak,
+              totalSteps,
+            ),
             const SizedBox(height: 20),
             // 次目標 & 受取可能バナー
             NextGoalBanner(
@@ -220,30 +248,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               inventory: ref.watch(inventoryProvider),
               onTap: () {
                 Navigator.of(context).push(
-                  MaterialPageRoute(
-                      builder: (_) => const InventoryScreen()),
+                  MaterialPageRoute(builder: (_) => const InventoryScreen()),
                 );
               },
             ),
+            // 動画を見て食材をもらう（もちものの画面と 1 日の回数を共有）
+            if (AdConfig.adsEnabled) ...[
+              const SizedBox(height: 12),
+              HomeRewardedCard(
+                remaining: ref.watch(adRewardsRemainingProvider),
+                onPressed: _watchRewardedAd,
+              ),
+            ],
             const SizedBox(height: 20),
 
             // デバッグパネル (debugMode時のみ)
             const DebugPanel(),
             const SizedBox(height: 12),
-
-            // バナー広告
-            if (_adService.isBannerLoaded && _adService.bannerAd != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: SizedBox(
-                  width: _adService.bannerAd!.size.width.toDouble(),
-                  height: _adService.bannerAd!.size.height.toDouble(),
-                  child: AdWidget(ad: _adService.bannerAd!),
-                ),
-              ),
           ],
         ),
       ),
+      // バナー広告：画面の下に固定（スクロールの中には置かない。Phase 1b-Ads）
+      bottomNavigationBar: AnchoredBannerAd(enabled: _adsReady),
     );
   }
 
@@ -260,7 +286,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         stepAsync: stepAsync,
         streak: streak,
         totalSteps: totalSteps,
-        totalSince: ref.watch(gameStateProvider.select((s) => s.stepsCountedSince)),
+        totalSince: ref.watch(
+          gameStateProvider.select((s) => s.stepsCountedSince),
+        ),
       );
     }
 
@@ -302,8 +330,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (_isRequestingPermission) return;
     setState(() => _isRequestingPermission = true);
     try {
-      final result =
-          await ref.read(healthPermissionProvider.notifier).request();
+      final result = await ref
+          .read(healthPermissionProvider.notifier)
+          .request();
       if (!mounted) return;
       if (result.canReadSteps) {
         await _sync(SyncReason.manual);

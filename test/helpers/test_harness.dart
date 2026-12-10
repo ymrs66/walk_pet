@@ -42,6 +42,7 @@ Future<ProviderContainer> createDbContainer({
   required SharedPreferences prefs,
   required FakeHealthRepository health,
   required StorageLocations locations,
+  List<Override> overrides = const [],
 }) async {
   final r = await AppStartup.run(
     prefs: prefs,
@@ -60,6 +61,7 @@ Future<ProviderContainer> createDbContainer({
       sharedPreferencesProvider.overrideWithValue(prefs),
       healthRepositoryProvider.overrideWithValue(health),
       gameStoreProvider.overrideWithValue(store),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);

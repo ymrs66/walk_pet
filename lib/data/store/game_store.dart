@@ -6,6 +6,7 @@ import '../models/pet.dart';
 import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
+import '../../domain/services/ad_policy.dart';
 import '../../domain/services/streak_service.dart';
 
 /// 画面に出すゲームの状態（ある時点の DB の内容をまとめて読んだもの）。
@@ -106,10 +107,24 @@ abstract class GameStore {
 
   /// 動画広告の報酬。[sessionId] は広告の視聴ごとの ID（同じ視聴の報酬は 1 回だけ）。
   /// 1 日の上限は広告を表示する前に確かめる（見始めた広告は、最後まで見れば渡す）。
+  /// 回数は、その視聴を始めた日（`shown` の記録の日付）に数える（日付をまたいで届いた報酬）。
   Future<AdGrantResult> grantAdReward({
     required String sessionId,
     required String foodId,
+    String placement = 'inventory',
   });
+
+  /// 広告の出来事（`shown`・`dismissed`・`failed` など）を記録する。
+  /// 同じ [sessionId] の同じ出来事は 1 回だけ。ゲームの状態は変えない（画面は更新しない）。
+  Future<void> recordAdEvent({
+    String? sessionId,
+    required String format,
+    required String placement,
+    required String event,
+  });
+
+  /// 全画面広告の判定に使う履歴（健康データは使わない）
+  Future<AdHistoryStats> adHistoryStats();
 
   /// データのリセット（ペット・もちもの・記録・歩数を初期状態に）
   Future<void> resetGameData();

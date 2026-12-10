@@ -6,6 +6,7 @@ import '../../core/clock.dart';
 import '../../domain/services/feed_rules.dart';
 import '../../domain/services/pet_name.dart';
 import '../../domain/services/streak_service.dart';
+import '../../domain/services/ad_policy.dart';
 import '../db/game_database.dart';
 import '../db/game_db_reader.dart';
 import '../models/daily_reward_state.dart';
@@ -282,6 +283,7 @@ class DbGameStore extends GameStore {
   Future<AdGrantResult> grantAdReward({
     required String sessionId,
     required String foodId,
+    String placement = 'inventory',
   }) async {
     final now = AppClock.now();
     final today = GameDatabase.dateString(now);
@@ -293,12 +295,21 @@ class DbGameStore extends GameStore {
         whereArgs: [sessionId],
       );
       if (seen.isNotEmpty) return AdGrantResult.duplicate;
+      // 回数はその視聴を始めた日に数える（日付をまたいで届いた報酬で翌日の回数を減らさない）
+      final shown = await t.query(
+        'ad_events',
+        columns: ['local_date'],
+        where: "session_id = ? AND event = 'shown'",
+        whereArgs: [sessionId],
+      );
+      final countDate =
+          shown.isEmpty ? today : shown.first['local_date'] as String;
       await t.insert('ad_events', {
         'session_id': sessionId,
         'format': 'rewarded',
-        'placement': 'inventory',
+        'placement': placement,
         'event': 'rewarded',
-        'local_date': today,
+        'local_date': countDate,
         'created_at': now.toIso8601String(),
       });
       await t.insert('grants', {
@@ -313,6 +324,52 @@ class DbGameStore extends GameStore {
       await _addItem(t, foodId, 1);
       return AdGrantResult.granted;
     });
+  }
+
+  @override
+  Future<void> recordAdEvent({
+    String? sessionId,
+    required String format,
+    required String placement,
+    required String event,
+  }) async {
+    final now = AppClock.now();
+    await db.write('adEvent', (w) async {
+      await w.txn.insert(
+        'ad_events',
+        {
+          'session_id': sessionId,
+          'format': format,
+          'placement': placement,
+          'event': event,
+          'local_date': GameDatabase.dateString(now),
+          'created_at': now.toIso8601String(),
+        },
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    });
+  }
+
+  @override
+  Future<AdHistoryStats> adHistoryStats() async {
+    final today = GameDatabase.dateString(AppClock.now());
+    final r = await db.read((t) async {
+      final count = await t.rawQuery(
+        "SELECT COUNT(*) AS n FROM ad_events WHERE format = 'interstitial' AND event = 'shown' AND local_date = ?",
+        [today],
+      );
+      // 最後に記録した出来事（時刻の大きさではなく記録した順。時刻を戻した後の置き直しを効かせる）
+      final last = await t.rawQuery(
+        "SELECT created_at FROM ad_events WHERE format IN ('interstitial', 'rewarded') AND event IN ('shown', 'dismissed', 'clock_reset') ORDER BY id DESC LIMIT 1",
+      );
+      return AdHistoryStats(
+        interstitialsToday: count.first['n'] as int,
+        lastFullScreenAt: last.isEmpty
+            ? null
+            : DateTime.parse(last.first['created_at'] as String),
+      );
+    });
+    return r.value;
   }
 
   // ---------------------------------------------------------------------------

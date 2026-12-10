@@ -111,7 +111,9 @@ void main() {
         grantFood: (id) async => granted.add(id),
       );
       expect((await flow.run()).status, RewardFlowStatus.cancelled);
-      expect((await flow.grantLateReward()).status, RewardFlowStatus.granted);
+      // Phase 1b-Ads：後から届く通知には、その広告の視聴の ID が付く（最後の視聴を推測しない）
+      expect((await flow.grantLateReward(flow.lastSessionId!)).status,
+          RewardFlowStatus.granted);
       expect(granted.length, 1);
       expect(limiter.remainingToday, 2);
     });
@@ -145,7 +147,8 @@ void main() {
         grantFood: (id) async => granted.add(id),
       );
       expect((await flow.run()).status, RewardFlowStatus.granted);
-      expect((await flow.grantLateReward()).status, RewardFlowStatus.alreadyGranted);
+      expect((await flow.grantLateReward(flow.lastSessionId!)).status,
+          RewardFlowStatus.alreadyGranted);
       expect(granted.length, 1);
       expect(limiter.remainingToday, 2);
     });

@@ -1,0 +1,676 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/core/config/ad_config.dart';
+import 'package:walk_pet/data/datasources/local_datasource.dart';
+import 'package:walk_pet/data/db/storage_locations.dart';
+import 'package:walk_pet/data/store/db_game_store.dart';
+import 'package:walk_pet/data/store/legacy_game_store.dart';
+import 'package:walk_pet/domain/services/ad_policy.dart';
+import 'package:walk_pet/domain/services/ad_reward_controller.dart';
+import 'package:walk_pet/domain/services/ads_bootstrap_service.dart';
+import 'package:walk_pet/domain/services/interstitial_controller.dart';
+import 'package:walk_pet/domain/services/rewarded_ad_limiter.dart';
+import 'package:walk_pet/domain/services/rewarded_reward_flow.dart';
+import 'package:walk_pet/presentation/providers/ad_providers.dart';
+import 'package:walk_pet/presentation/providers/providers.dart';
+import 'package:walk_pet/presentation/screens/inventory_screen.dart';
+
+import '../db/db_test_support.dart';
+import '../helpers/fake_clock.dart';
+import '../helpers/fake_health_repository.dart';
+import '../helpers/test_harness.dart';
+
+/// Phase 1b-Ads：広告の表示の条件・頻度・履歴・同意・リワードの共有
+void main() {
+  late FakeClock clock;
+  final day0 = DateTime(2026, 12, 10, 9);
+
+  setUp(() {
+    clock = FakeClock(day0)..install();
+    addTearDown(clock.uninstall);
+  });
+
+  group('AdPolicy（インタースティシャルの判定）', () {
+    const policy = AdPolicy();
+    late DateTime now;
+    setUp(() => now = DateTime(2026, 12, 12, 12));
+
+    AdUsage usage({
+      String firstUse = '2026-12-10',
+      int opens = 5,
+      Duration session = const Duration(minutes: 2),
+      int actions = 3,
+      DateTime? resumedAt,
+    }) => AdUsage(
+      firstUseDate: firstUse,
+      openCount: opens,
+      sessionStart: now.subtract(session),
+      actionsToday: actions,
+      resumedAt: resumedAt,
+    );
+
+    AdBlock? check({
+      AdUsage? u,
+      AdHistoryStats h = const AdHistoryStats(),
+      bool fullScreenBusy = false,
+      bool screenBusy = false,
+      bool loaded = true,
+    }) => policy.checkInterstitial(
+      now: now,
+      usage: u ?? usage(),
+      history: h,
+      fullScreenBusy: fullScreenBusy,
+      screenBusy: screenBusy,
+      loaded: loaded,
+    );
+
+    test('条件をすべて満たせば出す', () => expect(check(), isNull));
+
+    test('初めて使った日は出さない', () {
+      expect(check(u: usage(firstUse: '2026-12-12')), AdBlock.firstUseDay);
+    });
+
+    test('開いた回数 2 回 → 出さない、3 回 → 出す', () {
+      expect(check(u: usage(opens: 2)), AdBlock.fewOpens);
+      expect(check(u: usage(opens: 3)), isNull);
+    });
+
+    test('今回の利用 59 秒 → 出さない、60 秒 → 出す', () {
+      expect(
+        check(u: usage(session: const Duration(seconds: 59))),
+        AdBlock.shortSession,
+      );
+      expect(check(u: usage(session: const Duration(seconds: 60))), isNull);
+    });
+
+    test('対象の操作 2 回 → 出さない、3 回 → 出す', () {
+      expect(check(u: usage(actions: 2)), AdBlock.fewActions);
+      expect(check(u: usage(actions: 3)), isNull);
+    });
+
+    test('アプリに戻った直後は出さない', () {
+      expect(
+        check(u: usage(resumedAt: now.subtract(const Duration(seconds: 3)))),
+        AdBlock.justResumed,
+      );
+      expect(
+        check(u: usage(resumedAt: now.subtract(const Duration(seconds: 10)))),
+        isNull,
+      );
+    });
+
+    test('前回の全画面広告から 4 分 59 秒 → 出さない、5 分 → 出す', () {
+      expect(
+        check(
+          h: AdHistoryStats(
+            lastFullScreenAt: now.subtract(
+              const Duration(minutes: 4, seconds: 59),
+            ),
+          ),
+        ),
+        AdBlock.interval,
+      );
+      expect(
+        check(
+          h: AdHistoryStats(
+            lastFullScreenAt: now.subtract(const Duration(minutes: 5)),
+          ),
+        ),
+        isNull,
+      );
+    });
+
+    test('1 日 3 回で止まる', () {
+      expect(check(h: const AdHistoryStats(interstitialsToday: 2)), isNull);
+      expect(
+        check(h: const AdHistoryStats(interstitialsToday: 3)),
+        AdBlock.dailyLimit,
+      );
+    });
+
+    test('時刻が前回の表示より前（時刻を戻した）→ 出さない', () {
+      expect(
+        check(
+          h: AdHistoryStats(
+            lastFullScreenAt: now.add(const Duration(hours: 1)),
+          ),
+        ),
+        AdBlock.clockRolledBack,
+      );
+    });
+
+    test('他の全画面広告の表示中・ダイアログや演出の途中・読み込み前 → 出さない', () {
+      expect(check(fullScreenBusy: true), AdBlock.otherFullScreenAd);
+      expect(check(screenBusy: true), AdBlock.busyScreen);
+      expect(check(loaded: false), AdBlock.notLoaded);
+    });
+
+    test('数値は AdPolicyConfig の 1 か所で変えられる', () {
+      const custom = AdPolicy(
+        AdPolicyConfig(minActions: 1, minInterval: Duration(minutes: 3)),
+      );
+      expect(
+        custom.checkInterstitial(
+          now: now,
+          usage: usage(actions: 1),
+          history: AdHistoryStats(
+            lastFullScreenAt: now.subtract(const Duration(minutes: 3)),
+          ),
+          fullScreenBusy: false,
+          screenBusy: false,
+          loaded: true,
+        ),
+        isNull,
+      );
+      expect(RewardedAdLimiter.dailyLimit, AdPolicyConfig.rewardedDailyLimit);
+    });
+  });
+
+  group('AdUsageTracker（使い方を数える）', () {
+    test('インストールした日・開いた回数・30 分以上離れたら数え直す', () async {
+      final prefs = await preparePrefs();
+      final t = AdUsageTracker(prefs);
+      await t.onLaunch();
+      expect(t.usage.firstUseDate, '2026-12-10');
+      expect(t.usage.openCount, 1);
+      clock.advance(const Duration(minutes: 2));
+      t.onPaused();
+      clock.advance(const Duration(minutes: 10));
+      await t.onResumed();
+      expect(t.usage.openCount, 1, reason: '短い離脱は同じ利用');
+      expect(
+        clock.now.difference(t.usage.sessionStart),
+        const Duration(minutes: 2),
+        reason: '離れていた時間は今回の利用に含めない',
+      );
+      t.onPaused();
+      clock.advance(const Duration(minutes: 30));
+      await t.onResumed();
+      expect(t.usage.openCount, 2);
+      expect(t.usage.sessionStart, clock.now);
+      expect(t.usage.resumedAt, clock.now);
+      // 再起動しても初めて使った日・回数は残る
+      final again = AdUsageTracker(prefs);
+      await again.onLaunch();
+      expect(again.usage.firstUseDate, '2026-12-10');
+      expect(again.usage.openCount, 3);
+    });
+
+    test('対象の操作はその日の中で持ち越し、表示したら 0、日付が変わると 0', () async {
+      final prefs = await preparePrefs();
+      final t = AdUsageTracker(prefs);
+      await t.recordAction();
+      await t.recordAction();
+      expect(t.usage.actionsToday, 2);
+      await t.resetActions();
+      expect(t.usage.actionsToday, 0);
+      await t.recordAction();
+      clock.nextDay();
+      expect(t.usage.actionsToday, 0);
+      await t.recordAction();
+      expect(t.usage.actionsToday, 1);
+    });
+  });
+
+  test('FullScreenAdGate：表示中にもう 1 つは断る', () {
+    final g = FullScreenAdGate();
+    expect(g.tryAcquire(), isTrue);
+    expect(g.tryAcquire(), isFalse);
+    g.release();
+    expect(g.tryAcquire(), isTrue);
+  });
+
+  group('インタースティシャル（SQLite の履歴）', () {
+    late StorageLocations loc;
+    late SharedPreferences prefs;
+    late ProviderContainer c;
+    late FakeInterstitial ad;
+    late FullScreenAdGate gate;
+
+    Future<void> openApp() async {
+      c = await createDbContainer(
+        prefs: prefs,
+        health: FakeHealthRepository(),
+        locations: loc,
+      );
+    }
+
+    InterstitialController controller() => InterstitialController(
+      store: c.read(gameStoreProvider),
+      tracker: tracker,
+      gate: gate,
+      shower: ad,
+    );
+
+    setUp(() async {
+      loc = await tempLocations();
+      // インストールは 2 日前。3 回目の起動
+      prefs = await preparePrefs({
+        'ad_first_use_date': '2026-12-08',
+        'ad_open_count': 2,
+      });
+      ad = FakeInterstitial();
+      gate = FullScreenAdGate();
+      await openApp();
+      tracker = AdUsageTracker(prefs);
+      await tracker.onLaunch();
+      clock.advance(const Duration(minutes: 2));
+      for (var i = 0; i < 3; i++) {
+        await tracker.recordAction();
+      }
+    });
+
+    Future<void> act3() async {
+      for (var i = 0; i < 3; i++) {
+        await tracker.recordAction();
+      }
+    }
+
+    test('条件を満たせば出し、表示・閉じたを記録。操作の回数は 0 に戻る', () async {
+      expect(
+        await controller().maybeShow(placement: 'inventory_to_home'),
+        isNull,
+      );
+      expect(ad.shows, 1);
+      final stats = await c.read(gameStoreProvider).adHistoryStats();
+      expect(stats.interstitialsToday, 1);
+      expect(stats.lastFullScreenAt, clock.now);
+      expect(tracker.usage.actionsToday, 0);
+    });
+
+    test('5 分の間隔・1 日 3 回。再起動しても回数と時刻は残る。日付が変わると戻る', () async {
+      final ctl = controller();
+      expect(await ctl.maybeShow(placement: 'p'), isNull);
+      await act3();
+      clock.advance(const Duration(minutes: 4));
+      expect(await ctl.maybeShow(placement: 'p'), AdBlock.interval);
+      clock.advance(const Duration(minutes: 1));
+      expect(await ctl.maybeShow(placement: 'p'), isNull);
+      await act3();
+      clock.advance(const Duration(minutes: 5));
+      expect(await ctl.maybeShow(placement: 'p'), isNull);
+      await act3();
+      clock.advance(const Duration(minutes: 5));
+      // 再起動
+      await closeDbContainer(c);
+      await openApp();
+      expect(await controller().maybeShow(placement: 'p'), AdBlock.dailyLimit);
+      expect(ad.shows, 3);
+      clock.setTo(DateTime(2026, 12, 11, 9));
+      final t2 = AdUsageTracker(prefs);
+      await t2.onLaunch();
+      clock.advance(const Duration(minutes: 2));
+      for (var i = 0; i < 3; i++) {
+        await t2.recordAction();
+      }
+      tracker = t2;
+      expect(await controller().maybeShow(placement: 'p'), isNull);
+    });
+
+    test('リワードを閉じてから 5 分は出さない', () async {
+      final store = c.read(gameStoreProvider);
+      await store.recordAdEvent(
+        sessionId: 'r1',
+        format: 'rewarded',
+        placement: 'home',
+        event: 'shown',
+      );
+      clock.advance(const Duration(seconds: 30));
+      await store.recordAdEvent(
+        sessionId: 'r1',
+        format: 'rewarded',
+        placement: 'home',
+        event: 'dismissed',
+      );
+      clock.advance(const Duration(minutes: 4));
+      expect(await controller().maybeShow(placement: 'p'), AdBlock.interval);
+      clock.advance(const Duration(minutes: 1));
+      expect(await controller().maybeShow(placement: 'p'), isNull);
+    });
+
+    test('時刻を戻した：今の時刻に置き直し、そこから 5 分は出さない', () async {
+      expect(await controller().maybeShow(placement: 'p'), isNull);
+      await act3();
+      clock.setTo(clock.now.subtract(const Duration(hours: 3)));
+      expect(
+        await controller().maybeShow(placement: 'p'),
+        AdBlock.clockRolledBack,
+      );
+      clock.advance(const Duration(minutes: 4));
+      expect(await controller().maybeShow(placement: 'p'), AdBlock.interval);
+      clock.advance(const Duration(minutes: 1));
+      expect(await controller().maybeShow(placement: 'p'), isNull);
+    });
+
+    test('表示に失敗した・読み込まれていない → 回数・間隔に数えない', () async {
+      ad.result = FullScreenShowResult.failed;
+      expect(await controller().maybeShow(placement: 'p'), AdBlock.notLoaded);
+      ad.ready = false;
+      expect(await controller().maybeShow(placement: 'p'), AdBlock.notLoaded);
+      final stats = await c.read(gameStoreProvider).adHistoryStats();
+      expect(stats.interstitialsToday, 0);
+      expect(stats.lastFullScreenAt, isNull);
+      expect(gate.busy, isFalse);
+    });
+
+    test('表示中にもう 1 つ要求 → 断る（多重表示の防止）', () async {
+      final pending = Completer<FullScreenShowResult>();
+      ad.pending = pending;
+      final first = controller().maybeShow(placement: 'p');
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        await controller().maybeShow(placement: 'p'),
+        AdBlock.otherFullScreenAd,
+      );
+      pending.complete(FullScreenShowResult.dismissed);
+      expect(await first, isNull);
+    });
+
+    test('データを初期化しても 1 日の回数は戻らない', () async {
+      final ctl = controller();
+      for (var i = 0; i < 3; i++) {
+        expect(await ctl.maybeShow(placement: 'p'), isNull);
+        await act3();
+        clock.advance(const Duration(minutes: 5));
+      }
+      await c.read(gameActionsProvider).resetAllData();
+      expect(await controller().maybeShow(placement: 'p'), AdBlock.dailyLimit);
+    });
+
+    test('広告を使わない（本番 ID が未設定）・旧データのモード → 出さない', () async {
+      final none = InterstitialController(
+        store: c.read(gameStoreProvider),
+        tracker: tracker,
+        gate: gate,
+        shower: null,
+      );
+      expect(await none.maybeShow(placement: 'p'), AdBlock.disabled);
+      final legacy = InterstitialController(
+        store: LegacyGameStore(
+          LocalDatasource(prefs),
+          RewardedAdLimiter(prefs),
+        ),
+        tracker: tracker,
+        gate: gate,
+        shower: ad,
+      );
+      expect(await legacy.maybeShow(placement: 'p'), AdBlock.disabled);
+      expect(ad.shows, 0);
+    });
+  });
+
+  group('リワード（ホームともちもので共有）', () {
+    late ProviderContainer c;
+    late FakeRewarded rewarded;
+
+    setUp(() async {
+      final loc = await tempLocations();
+      final prefs = await preparePrefs();
+      rewarded = FakeRewarded();
+      c = await createDbContainer(
+        prefs: prefs,
+        health: FakeHealthRepository(),
+        locations: loc,
+        overrides: [rewardedShowerProvider.overrideWithValue(rewarded)],
+      );
+    });
+
+    AdRewardController ctl() => c.read(adRewardControllerProvider);
+    Future<List<Map<String, Object?>>> events() =>
+        (c.read(gameStoreProvider) as DbGameStore).db.reader.query(
+          'ad_events',
+          orderBy: 'id',
+        );
+
+    test('1 日 3 回をホームともちもので共有し、表示・閉じた・報酬を記録', () async {
+      expect((await ctl().watch('home')).status, RewardFlowStatus.granted);
+      expect((await ctl().watch('inventory')).status, RewardFlowStatus.granted);
+      expect(c.read(adRewardsRemainingProvider), 1);
+      expect((await ctl().watch('home')).status, RewardFlowStatus.granted);
+      expect(
+        (await ctl().watch('inventory')).status,
+        RewardFlowStatus.limitReached,
+      );
+      final e = await events();
+      expect(
+        e.where((r) => r['event'] == 'rewarded').map((r) => r['placement']),
+        ['home', 'inventory', 'home'],
+      );
+      expect(e.where((r) => r['event'] == 'shown').length, 3);
+      expect(e.where((r) => r['event'] == 'dismissed').length, 3);
+    });
+
+    test('途中で閉じた → 渡さない・回数も減らない。後から届いた報酬はその視聴の ID で 1 回だけ', () async {
+      final late = <RewardFlowResult>[];
+      ctl().onLateResult = late.add;
+      rewarded.outcome = RewardedAdOutcome.closedWithoutReward;
+      expect((await ctl().watch('home')).status, RewardFlowStatus.cancelled);
+      expect(c.read(adRewardsRemainingProvider), 3);
+      final firstLate = rewarded.lastLateReward!;
+      // 次の視聴（最後の視聴が変わる）
+      rewarded.outcome = RewardedAdOutcome.earned;
+      expect((await ctl().watch('inventory')).status, RewardFlowStatus.granted);
+      // 1 回目の広告の報酬が遅れて 2 回届いた → 1 回目の視聴として 1 回だけ
+      firstLate();
+      firstLate();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(late.map((r) => r.status), [
+        RewardFlowStatus.granted,
+        RewardFlowStatus.alreadyGranted,
+      ]);
+      expect(c.read(adRewardsRemainingProvider), 1);
+      final ids = (await events())
+          .where((r) => r['event'] == 'rewarded')
+          .map((r) => r['session_id'])
+          .toSet();
+      expect(ids.length, 2, reason: '別の視聴の報酬と混同しない');
+    });
+
+    test('視聴中に日付が変わった：見始めた日の 1 回として数える（翌日の回数は減らない）', () async {
+      clock.setTo(DateTime(2026, 12, 10, 23, 59, 50));
+      rewarded.onShow = () => clock.setTo(DateTime(2026, 12, 11, 0, 0, 20));
+      expect((await ctl().watch('home')).status, RewardFlowStatus.granted);
+      await c.read(gameStoreProvider).reload();
+      expect(c.read(adRewardsRemainingProvider), 3, reason: '12/11 は 3 回');
+    });
+
+    test('全画面広告の表示中は見られない（準備中として扱い、回数は減らない）', () async {
+      final gate = c.read(fullScreenAdGateProvider);
+      gate.tryAcquire();
+      expect((await ctl().watch('home')).status, RewardFlowStatus.notReady);
+      gate.release();
+      expect(c.read(adRewardsRemainingProvider), 3);
+    });
+
+    test('準備できていない → 読み込み直しを頼む。全画面の枠は空ける', () async {
+      rewarded.outcome = RewardedAdOutcome.notReady;
+      expect((await ctl().watch('home')).status, RewardFlowStatus.notReady);
+      expect(rewarded.loads, 1);
+      expect(c.read(fullScreenAdGateProvider).busy, isFalse);
+    });
+  });
+
+  group('同意（UMP）と SDK の初期化の順番', () {
+    test('同意 → 確認 → ATT → 初期化。同意を取れなければ広告を要求しない（ゲームは続く）', () async {
+      final log = <String>[];
+      final ok = FakeConsent(can: true, log: log);
+      expect(
+        await AdsBootstrapService.prepare(
+          consent: ok,
+          beforeInit: () async => log.add('att'),
+          initSdk: () async => log.add('init'),
+        ),
+        isTrue,
+      );
+      expect(log, ['gather', 'can', 'att', 'init']);
+
+      log.clear();
+      final ng = FakeConsent(can: false, log: log, gatherFails: true);
+      expect(
+        await AdsBootstrapService.prepare(
+          consent: ng,
+          initSdk: () async => log.add('init'),
+        ),
+        isFalse,
+      );
+      expect(log, ['gather', 'can']);
+    });
+
+    test('ATT の拒否・失敗では広告と機能を変えない。初期化の失敗では要求しない', () async {
+      final consent = FakeConsent(can: true, log: []);
+      expect(
+        await AdsBootstrapService.prepare(
+          consent: consent,
+          beforeInit: () async => throw Exception('denied'),
+          initSdk: () async {},
+        ),
+        isTrue,
+      );
+      expect(
+        await AdsBootstrapService.prepare(
+          consent: consent,
+          initSdk: () async => throw Exception('init'),
+        ),
+        isFalse,
+      );
+    });
+
+    test('同意の確認が返ってこない → 待ちすぎずに進む', () async {
+      final consent = FakeConsent(can: false, log: [], hang: true);
+      expect(
+        await AdsBootstrapService.prepare(
+          consent: consent,
+          initSdk: () async {},
+          timeout: const Duration(milliseconds: 10),
+        ),
+        isFalse,
+      );
+    });
+  });
+
+  group('健康データ・本番 ID', () {
+    test('広告の要求に健康データ（キーワード・URL など）を入れない', () {
+      expect(AdConfig.request.keywords, isNull);
+      expect(AdConfig.request.contentUrl, isNull);
+      expect(AdConfig.request.neighboringContentUrls, isNull);
+      expect(AdConfig.request.extras, isNull);
+      expect(AdConfig.maxAdContentRating, 'G');
+    });
+
+    test('本番 ID が未設定の形式は出さない。テストビルドは Google のテスト ID', () {
+      expect(AdConfig.interstitialProductionId(''), isNull);
+      expect(
+        AdConfig.interstitialProductionId('ca-app-pub-1/2'),
+        'ca-app-pub-1/2',
+      );
+      if (!kReleaseMode) {
+        expect(
+          AdConfig.interstitialAdUnitId,
+          startsWith('ca-app-pub-3940256099942544/'),
+        );
+      }
+    });
+  });
+
+  testWidgets('ホームの動画の案内：残り回数・もらえるもの・確率を出す', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: HomeRewardedCard(remaining: 2, onPressed: () {})),
+      ),
+    );
+    expect(find.textContaining('あと2回'), findsOneWidget);
+    expect(find.textContaining('1/3'), findsOneWidget);
+    expect(find.textContaining('きのみ'), findsOneWidget);
+  });
+}
+
+late AdUsageTracker tracker;
+
+class FakeInterstitial implements InterstitialShower {
+  bool ready = true;
+  int shows = 0;
+  FullScreenShowResult result = FullScreenShowResult.dismissed;
+  Completer<FullScreenShowResult>? pending;
+
+  @override
+  bool get isReady => ready;
+
+  @override
+  Future<FullScreenShowResult> show({required VoidCallback onShowed}) async {
+    if (!ready) return FullScreenShowResult.notReady;
+    if (result == FullScreenShowResult.dismissed) {
+      shows++;
+      onShowed();
+    }
+    final p = pending;
+    if (p != null) {
+      pending = null;
+      return p.future;
+    }
+    return result;
+  }
+}
+
+class FakeRewarded implements RewardedShower {
+  RewardedAdOutcome outcome = RewardedAdOutcome.earned;
+  int loads = 0;
+  VoidCallback? lastLateReward;
+  VoidCallback? onShow;
+
+  @override
+  void loadRewarded() => loads++;
+
+  @override
+  Future<RewardedAdOutcome> showRewarded({
+    VoidCallback? onLateReward,
+    VoidCallback? onShowed,
+    VoidCallback? onDismissed,
+    VoidCallback? onFailed,
+  }) async {
+    if (outcome == RewardedAdOutcome.notReady) return outcome;
+    lastLateReward = onLateReward;
+    onShowed?.call();
+    await Future<void>.delayed(Duration.zero);
+    onShow?.call();
+    onDismissed?.call();
+    return outcome;
+  }
+}
+
+class FakeConsent implements AdConsent {
+  FakeConsent({
+    required this.can,
+    required this.log,
+    this.gatherFails = false,
+    this.hang = false,
+  });
+
+  final bool can;
+  final List<String> log;
+  final bool gatherFails;
+  final bool hang;
+
+  @override
+  Future<void> gather() async {
+    log.add('gather');
+    if (hang) await Completer<void>().future;
+    if (gatherFails) throw Exception('form error');
+  }
+
+  @override
+  Future<bool> canRequestAds() async {
+    log.add('can');
+    return can;
+  }
+
+  @override
+  Future<bool> privacyOptionsRequired() async => false;
+
+  @override
+  Future<void> showPrivacyOptions() async {}
+}

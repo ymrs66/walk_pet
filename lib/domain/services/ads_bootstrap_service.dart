@@ -1,64 +1,172 @@
+import 'dart:async';
 import 'dart:io';
+
+import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:app_tracking_transparency/app_tracking_transparency.dart';
+
 import '../../core/config/ad_config.dart';
 
-/// 広告ブートストラップサービス
-///
-/// ATT → AdMob初期化 の順序を保証する。
-/// - iOS: 初回のみ事前説明 → ATTリクエスト → MobileAds.init
-/// - Android: MobileAds.init のみ
-/// - TestFlight/dev (adsEnabled == false): 何もしない
-class AdsBootstrapService {
-  static bool _initialized = false;
-  static bool _initializing = false;
+/// 広告の同意（Google UMP）。テストで差し替えられるように分ける。
+abstract class AdConsent {
+  /// 同意の情報を更新し、必要なら同意の画面を出す。失敗しても例外は投げない
+  Future<void> gather();
 
-  /// 広告SDKが初期化済みか
-  static bool get isInitialized => _initialized;
+  /// 広告を要求してよいか（`canRequestAds`）
+  Future<bool> canRequestAds();
+
+  /// 設定に「広告のプライバシー設定」を出す必要があるか
+  Future<bool> privacyOptionsRequired();
+
+  /// プライバシー設定の画面を出す
+  Future<void> showPrivacyOptions();
+}
+
+/// 本物の UMP
+class UmpAdConsent implements AdConsent {
+  const UmpAdConsent();
+
+  @override
+  Future<void> gather() {
+    final done = Completer<void>();
+    void finish(FormError? e) {
+      if (e != null) {
+        debugPrint('[AdConsent] ${e.errorCode}: ${e.message}');
+      }
+      if (!done.isCompleted) done.complete();
+    }
+
+    ConsentInformation.instance.requestConsentInfoUpdate(
+      ConsentRequestParameters(),
+      () => ConsentForm.loadAndShowConsentFormIfRequired(finish),
+      finish,
+    );
+    return done.future;
+  }
+
+  @override
+  Future<bool> canRequestAds() => ConsentInformation.instance.canRequestAds();
+
+  @override
+  Future<bool> privacyOptionsRequired() async =>
+      await ConsentInformation.instance.getPrivacyOptionsRequirementStatus() ==
+      PrivacyOptionsRequirementStatus.required;
+
+  @override
+  Future<void> showPrivacyOptions() => ConsentForm.showPrivacyOptionsForm((e) {
+    if (e != null) debugPrint('[AdConsent] プライバシー設定: ${e.message}');
+  });
+}
+
+/// 広告ブートストラップサービス（Phase 1b-Ads で同意の確認を追加）
+///
+/// 順番：同意（UMP）→ 広告を要求してよいか確認 → iOS の ATT（初回のみ）→ AdMob の初期化。
+/// - 同意の取得に失敗しても、ゲームはそのまま使える（広告を出さないだけ）。
+/// - ATT で「許可しない」を選んでも、機能や報酬は変わらない。
+/// - 健康データは使わない。
+class AdsBootstrapService {
+  static Future<bool>? _running;
+  static bool _canRequestAds = false;
+  static bool _privacyOptionsRequired = false;
+
+  /// テストで差し替える
+  static AdConsent consent = const UmpAdConsent();
+
+  /// 広告 SDK を初期化し、広告を要求してよい状態か
+  static bool get isInitialized => _canRequestAds;
+
+  /// 設定に「広告のプライバシー設定」を出すか
+  static bool get privacyOptionsRequired => _privacyOptionsRequired;
 
   static const _prefKey = 'ads_bootstrap_done';
 
-  /// 広告SDKを初期化する（1回のみ）
-  ///
-  /// [context] は ATT 事前説明ダイアログ表示に必要。
-  /// [prefs] を渡すと SharedPreferences.getInstance() の重複取得を省略できる。
-  /// 複数回呼んでも安全（初期化済みなら即 return）。
-  static Future<void> ensureInitialized(
+  /// 1 回の起動で 1 回だけ実行する（複数の画面から呼んでも同じ結果を待つ）。
+  /// 広告を要求してよければ true。
+  static Future<bool> ensureInitialized(
     BuildContext context, {
     SharedPreferences? prefs,
-  }) async {
-    if (_initialized || !AdConfig.adsEnabled) return;
-    if (_initializing) return; // 多重実行防止
-    _initializing = true;
-
-    try {
-      final sp = prefs ?? await SharedPreferences.getInstance();
-      final alreadyBootstrapped = sp.getBool(_prefKey) ?? false;
-
-      // iOS: 初回のみ ATT 処理
-      if (Platform.isIOS && !alreadyBootstrapped) {
-        // 事前説明ダイアログ
-        if (context.mounted) {
-          await _showAttExplanationDialog(context);
-        }
-
-        // ATT リクエスト (OS標準ダイアログ)
-        await AppTrackingTransparency.requestTrackingAuthorization();
-      }
-
-      // AdMob 初期化
-      if (Platform.isIOS || Platform.isAndroid) {
-        await MobileAds.instance.initialize();
-      }
-
-      _initialized = true;
-      await sp.setBool(_prefKey, true);
-      debugPrint('[AdsBootstrap] 初期化完了 (testAds=${AdConfig.useTestAds})');
-    } finally {
-      _initializing = false;
+  }) {
+    // 広告を使わないビルド・Android と iOS 以外（Windows のテストなど）は何もしない
+    if (!AdConfig.adsEnabled || !(Platform.isAndroid || Platform.isIOS)) {
+      return Future.value(false);
     }
+    return _running ??= _run(context, prefs);
+  }
+
+  static Future<bool> _run(
+    BuildContext context,
+    SharedPreferences? prefs,
+  ) async {
+    final sp = prefs ?? await SharedPreferences.getInstance();
+    final can = await prepare(
+      consent: consent,
+      beforeInit: () async {
+        if (Platform.isIOS && !(sp.getBool(_prefKey) ?? false)) {
+          if (context.mounted) await _showAttExplanationDialog(context);
+          await AppTrackingTransparency.requestTrackingAuthorization();
+        }
+      },
+      initSdk: () async {
+        await MobileAds.instance.initialize();
+        await MobileAds.instance.updateRequestConfiguration(
+          RequestConfiguration(maxAdContentRating: AdConfig.maxAdContentRating),
+        );
+      },
+    );
+    _canRequestAds = can;
+    try {
+      _privacyOptionsRequired = await consent.privacyOptionsRequired();
+    } catch (_) {
+      _privacyOptionsRequired = false;
+    }
+    if (can) await sp.setBool(_prefKey, true);
+    debugPrint('[AdsBootstrap] 広告の要求: $can (testAds=${AdConfig.useTestAds})');
+    return can;
+  }
+
+  /// 同意 → 確認 → 初期化の順番（SDK に依存しない部分。テストする）
+  static Future<bool> prepare({
+    required AdConsent consent,
+    required Future<void> Function() initSdk,
+    Future<void> Function()? beforeInit,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    try {
+      await consent.gather().timeout(timeout);
+    } catch (e) {
+      debugPrint('[AdsBootstrap] 同意の確認に失敗: $e');
+    }
+    bool can;
+    try {
+      can = await consent.canRequestAds();
+    } catch (_) {
+      can = false;
+    }
+    if (!can) return false;
+    try {
+      await beforeInit?.call();
+    } catch (e) {
+      debugPrint('[AdsBootstrap] ATT: $e'); // 拒否・失敗でも広告と機能は変えない
+    }
+    try {
+      await initSdk();
+    } catch (e) {
+      debugPrint('[AdsBootstrap] 初期化に失敗: $e');
+      return false;
+    }
+    return true;
+  }
+
+  /// 設定の「広告のプライバシー設定」
+  static Future<void> showPrivacyOptions() => consent.showPrivacyOptions();
+
+  /// テスト用
+  static void debugReset() {
+    _running = null;
+    _canRequestAds = false;
+    _privacyOptionsRequired = false;
+    consent = const UmpAdConsent();
   }
 
   /// ATT 事前説明ダイアログ
@@ -69,9 +177,7 @@ class AdsBootstrapService {
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Row(
           children: [
             Text('📢', style: TextStyle(fontSize: 28)),

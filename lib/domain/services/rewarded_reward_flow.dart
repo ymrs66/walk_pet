@@ -154,11 +154,15 @@ class RewardedRewardFlow {
     }
   }
 
+  /// 最後に表示した広告の視聴の ID（テストで確かめるため。報酬を渡すときには使わない）
+  String? get lastSessionId => _lastSessionId;
+
   /// 「途中で閉じた」と判断した後に、報酬の通知が届いたとき（その広告1回につき1回だけ呼ばれる）。
   /// 最後まで見ているので、上限にかかわらず渡す（見始めた時点では上限前だったため）。
-  /// [sessionId] を省略すると、最後に表示した広告の視聴として扱う。
-  Future<RewardFlowResult> grantLateReward([String? sessionId]) =>
-      _grant(sessionId ?? _lastSessionId ?? _newSessionId());
+  /// [sessionId] は**その通知を出した広告の視聴の ID**（SDK の通知と一緒に渡す）。
+  /// 「最後の視聴」を推測して使わない（別の広告の報酬と混同しないため。Phase 1b-Ads）。
+  Future<RewardFlowResult> grantLateReward(String sessionId) =>
+      _grant(sessionId);
 
   Future<RewardFlowResult> _grant(String sessionId) async {
     final foodId = rewardFoods[_random.nextInt(rewardFoods.length)];

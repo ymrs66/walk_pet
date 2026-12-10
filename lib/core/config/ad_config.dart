@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../config/debug_config.dart';
 
@@ -47,6 +48,35 @@ class AdConfig {
       'ca-app-pub-3940256099942544/6300978111';
   static const String _androidTestRewardAdUnitId =
       'ca-app-pub-3940256099942544/5224354917';
+
+  // ----- インタースティシャル（Phase 1b-Ads）-----
+  // 本番 ID は Ver.2.0 の公開前に AdMob で作成して設定する。**空のままなら本番ビルドでは出さない**。
+  static const String _iosInterstitialAdUnitId = '';
+  static const String _androidInterstitialAdUnitId = '';
+  static const String _iosTestInterstitialAdUnitId =
+      'ca-app-pub-3940256099942544/4411468910';
+  static const String _androidTestInterstitialAdUnitId =
+      'ca-app-pub-3940256099942544/1033173712';
+
+  /// インタースティシャルの広告ユニットID。本番 ID が未設定なら null（その形式は出さない）
+  static String? get interstitialAdUnitId {
+    if (useTestAds) {
+      return Platform.isIOS
+          ? _iosTestInterstitialAdUnitId
+          : _androidTestInterstitialAdUnitId;
+    }
+    return interstitialProductionId(
+        Platform.isIOS ? _iosInterstitialAdUnitId : _androidInterstitialAdUnitId);
+  }
+
+  /// 本番 ID が空なら null（テスト用に分けている）
+  static String? interstitialProductionId(String id) => id.isEmpty ? null : id;
+
+  /// 広告の内容の上限（報告書58 §7.3。初期値は G。公開前にストアの対象年齢と合わせて確認する）
+  static final String maxAdContentRating = MaxAdContentRating.g;
+
+  /// 広告の要求。**歩数などの健康データは入れない**（キーワード・URL も指定しない）
+  static const AdRequest request = AdRequest();
 
   /// バナー広告ユニットID (プラットフォーム別)
   static String get bannerAdUnitId {

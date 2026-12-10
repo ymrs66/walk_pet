@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'ad_policy.dart';
+
 import '../../core/clock.dart';
 import 'step_sync_coordinator.dart';
 
@@ -14,7 +16,7 @@ import 'step_sync_coordinator.dart';
 /// 新しい保存キーを2つ使う（既存のキー・保存形式は変えない）。
 /// ゲームデータではないため「データをリセット」では消さない（リセットで回数が戻らないように）。
 class RewardedAdLimiter {
-  static const dailyLimit = 3;
+  static const dailyLimit = AdPolicyConfig.rewardedDailyLimit;
   static const dateKey = 'rewarded_ad_date';
   static const countKey = 'rewarded_ad_count';
 

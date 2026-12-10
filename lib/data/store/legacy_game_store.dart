@@ -1,4 +1,5 @@
 import '../../core/clock.dart';
+import '../../domain/services/ad_policy.dart';
 import '../../domain/services/rewarded_ad_limiter.dart';
 import '../../domain/services/streak_service.dart';
 import '../datasources/local_datasource.dart';
@@ -156,6 +157,7 @@ class LegacyGameStore extends GameStore {
   Future<AdGrantResult> grantAdReward({
     required String sessionId,
     required String foodId,
+    String placement = 'inventory',
   }) async {
     if (_grantedSessions.contains(sessionId)) return AdGrantResult.duplicate;
     _grantedSessions.add(sessionId);
@@ -165,6 +167,25 @@ class LegacyGameStore extends GameStore {
     _publish();
     return AdGrantResult.granted;
   }
+
+  /// 旧データのモードでは全画面の広告の履歴はメモリだけ（インタースティシャルは出さない）
+  DateTime? _lastFullScreenAt;
+
+  @override
+  Future<void> recordAdEvent({
+    String? sessionId,
+    required String format,
+    required String placement,
+    required String event,
+  }) async {
+    if (event == 'shown' || event == 'dismissed') {
+      _lastFullScreenAt = AppClock.now();
+    }
+  }
+
+  @override
+  Future<AdHistoryStats> adHistoryStats() async =>
+      AdHistoryStats(lastFullScreenAt: _lastFullScreenAt);
 
   @override
   Future<void> resetGameData() async {
