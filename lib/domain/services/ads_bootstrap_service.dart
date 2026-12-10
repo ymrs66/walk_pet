@@ -55,7 +55,7 @@ class AdsBootstrapService {
 
       _initialized = true;
       await sp.setBool(_prefKey, true);
-      debugPrint('[AdsBootstrap] 初期化完了');
+      debugPrint('[AdsBootstrap] 初期化完了 (testAds=${AdConfig.useTestAds})');
     } finally {
       _initializing = false;
     }
