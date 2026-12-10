@@ -218,8 +218,28 @@ class StepSection extends ConsumerWidget {
                         color: Colors.orange.shade800,
                       ),
                     ),
+                    // おやすみ券（歩けない日に連続記録を自動で守る。Phase 1c）
+                    if (streak.restTickets > 0) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        '🛌 おやすみ券 ${streak.restTickets}枚',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.orange.shade700,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
+              ),
+            ],
+            // さいこう記録（途切れても残る）
+            if (streak.bestStreak >= 2 &&
+                streak.bestStreak > streak.currentStreak) ...[
+              const SizedBox(height: 4),
+              Text(
+                'さいこう記録 ${streak.bestStreak}日',
+                style: TextStyle(fontSize: 12, color: Colors.orange.shade700),
               ),
             ],
             // これまでの合計

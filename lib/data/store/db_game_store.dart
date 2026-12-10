@@ -7,6 +7,8 @@ import '../../domain/services/feed_rules.dart';
 import '../../domain/services/pet_name.dart';
 import '../../domain/services/streak_service.dart';
 import '../../domain/services/ad_policy.dart';
+import '../../domain/services/walk_streak.dart';
+import '../db/db_schema.dart';
 import '../db/game_database.dart';
 import '../db/game_db_reader.dart';
 import '../models/daily_reward_state.dart';
@@ -237,45 +239,201 @@ class DbGameStore extends GameStore {
     });
   }
 
+  /// SQLite では連続記録も台帳から数え直す（[settleWalks] と同じ）。
+  /// 古い方法（今日の歩数だけで判定し、連続の番号でボーナスを数える）と混ぜないため。
   @override
-  Future<List<StreakBonus>> updateStreak(int todaySteps, String date) async {
-    final now = AppClock.now();
-    if (date != GameDatabase.dateString(now)) return const [];
-    return _write('streak', (w) async {
+  Future<List<StreakBonus>> updateStreak(int todaySteps, String date) =>
+      settleWalks(todaySteps: todaySteps, date: date);
+
+  /// おみやげの自動付与と連続記録（Phase 1c）。1 つのトランザクション：
+  /// 途中で落ちても「付与の記録と食材」「連続記録とボーナス」はそろって残るか、何も残らない。
+  @override
+  Future<List<StreakBonus>> settleWalks({
+    required int? todaySteps,
+    required String date,
+  }) {
+    return _write('settleWalks', (w) async {
       final t = w.txn;
-      final row = (await t.query('streak')).first;
-      var run = row['run_id'] as int;
-      final current = await GameDbReader.readStreak(t);
-      final updated = StreakService.updateStreak(current, todaySteps, date);
-      if (updated.lastSuccessDate != current.lastSuccessDate ||
-          updated.currentStreak != current.currentStreak) {
-        // 連続が途切れて 1 からやり直す → 新しい回（ボーナスの受け取り済みも新しく数える）
-        if (updated.currentStreak != current.currentStreak + 1) run++;
-        await t.update('streak', {
-          'run_id': run,
-          'current_streak': updated.currentStreak,
-          'last_success_date': updated.lastSuccessDate,
-        });
-        w.checkpoint('streak');
+      final now = AppClock.now();
+      final today = GameDatabase.dateString(now);
+      final nowIso = now.toIso8601String();
+      final meta = await GameDbReader.readMeta(t);
+      final maxSeen = meta['max_seen_date'] as String?;
+      // 端末の時刻が戻っている（前に見た日より前）→ 付与も連続記録も変えない（報告書26 §5.7）
+      if (maxSeen != null && today.compareTo(maxSeen) < 0) return const [];
+      await t.rawUpdate(
+        'UPDATE meta SET max_seen_date = ?, '
+        'souvenir_seen_rowid = COALESCE(souvenir_seen_rowid, '
+        '(SELECT COALESCE(MAX(rowid), 0) FROM grants))',
+        [today],
+      );
+      final start =
+          (await GameDbReader.readHealthMeta(t))['ledger_start_date']
+              as String? ??
+          today;
+
+      // 1. 歩数のおみやげ：台帳の日ごと（台帳を始めた日〜今日）、まだ付与していない分だけ。
+      //    取得できていない日（steps が NULL で、前に取れた値もない）は max_steps = 0 → 付与しない
+      final eligible = allFoods
+          .map((f) => '(max_steps >= ${f.requiredSteps})')
+          .join(' + ');
+      final rows = await t.rawQuery(
+        'SELECT local_date, max_steps FROM $_h.step_days d '
+        'WHERE local_date >= ? AND local_date <= ? AND max_steps >= ? '
+        "AND (SELECT COUNT(*) FROM grants g WHERE g.kind = 'reward' "
+        'AND g.local_date = d.local_date) < ($eligible) '
+        'ORDER BY local_date',
+        [start, today, allFoods.map((f) => f.requiredSteps).reduce(min)],
+      );
+      for (final r in rows) {
+        final day = r['local_date'] as String;
+        final steps = r['max_steps'] as int;
+        for (final food in allFoods) {
+          if (steps < food.requiredSteps) continue;
+          final inserted = await w.insertOrIgnore('grants', {
+            'grant_id': GameDbReader.rewardGrantId(day, food.id),
+            'kind': 'reward',
+            'item_id': food.id,
+            'amount': 1,
+            'local_date': day,
+            'created_at': nowIso,
+          });
+          if (inserted) await _addItem(t, food.id, 1);
+        }
       }
-      final state = await GameDbReader.readStreak(t);
+      w.checkpoint('rewards');
+
+      // 2. 連続記録（台帳から数え直す）
+      final row = (await t.query('streak')).first;
+      var anchorDate = row['anchor_date'] as String?;
+      WalkStreakAnchor anchor;
+      if (anchorDate == null) {
+        // アップデート・移行の後の最初の同期：今の連続記録を引き継ぐ
+        anchor = WalkStreakAnchor.fromLegacy(
+          currentStreak: row['current_streak'] as int,
+          lastSuccessDate: row['last_success_date'] as String,
+          today: today,
+        );
+        await t.update('streak', {
+          'anchor_date': anchor.date,
+          'anchor_streak': anchor.streak,
+          'anchor_run_start': anchor.runStart,
+          'best_streak': max(
+            row['best_streak'] as int,
+            row['current_streak'] as int,
+          ),
+        });
+      } else {
+        anchor = WalkStreakAnchor(
+          date: anchorDate,
+          streak: row['anchor_streak'] as int,
+          runStart: row['anchor_run_start'] as String?,
+        );
+      }
+      final dayRows = await t.query(
+        '$_h.step_days',
+        columns: ['local_date', 'max_steps', 'steps', 'status'],
+        where: 'local_date > ? AND local_date <= ?',
+        whereArgs: [anchor.date, today],
+      );
+      final result = WalkStreak.compute(
+        anchor: anchor,
+        days: {
+          for (final d in dayRows)
+            d['local_date'] as String: WalkDay(
+              maxSteps: d['max_steps'] as int,
+              // 取得に失敗した日・0 歩でも届いていない可能性がある日（no_data）は保留
+              hasValue: d['steps'] != null && d['status'] != 'no_data',
+            ),
+        },
+        ledgerStart: start,
+        today: today,
+      );
+      final best = (await t.query('streak')).first['best_streak'] as int;
+      await t.update('streak', {
+        'current_streak': result.streak,
+        'last_success_date': result.lastSuccessDate,
+        'rest_tickets': result.tickets,
+        'best_streak': max(best, result.best),
+      });
+      w.checkpoint('streak');
+
+      // 3. 連続ボーナス：同じ連続の中では 3 日・7 日それぞれ 1 回だけ。
+      //    遅れて届いた歩数で 2 つの連続がつながっても、その期間にもう受け取っていれば渡さない
       final granted = <StreakBonus>[];
-      for (final bonus in StreakService.checkBonus(state).bonuses) {
-        final day = bonus == StreakBonus.day3 ? 3 : 7;
-        final inserted = await w.insertOrIgnore('grants', {
-          'grant_id': GameDbReader.streakGrantId(run, day),
+      for (final b in result.bonuses) {
+        final day = b.bonus == StreakBonus.day3 ? 3 : 7;
+        final already = await t.rawQuery(
+          "SELECT 1 FROM grants WHERE kind = 'streak' AND grant_id LIKE ? "
+          'AND local_date >= ? LIMIT 1',
+          ['%:day$day', b.runStart],
+        );
+        if (already.isNotEmpty) continue;
+        await t.insert('grants', {
+          'grant_id': 'streak:${b.runStart}:day$day',
           'kind': 'streak',
           'item_id': 'kinomi',
           'amount': 1,
-          'local_date': date,
-          'created_at': now.toIso8601String(),
+          'local_date': b.reachedDate,
+          'created_at': nowIso,
         });
-        if (!inserted) continue;
-        w.checkpoint('bonus');
-        await _addItem(t, 'kinomi', 1); // きのみ 1 個
-        granted.add(bonus);
+        await _addItem(t, 'kinomi', 1); // きのみ 1 個（従来どおり）
+        granted.add(b.bonus);
       }
       return granted;
+    });
+  }
+
+  static const _h = DbSchema.healthAlias;
+
+  @override
+  Future<Souvenirs> pendingSouvenirs() async {
+    final r = await db.read((t) async {
+      final seen =
+          (await GameDbReader.readMeta(t))['souvenir_seen_rowid'] as int?;
+      if (seen == null) return const Souvenirs();
+      final rows = await t.rawQuery(
+        'SELECT rowid AS id, kind, item_id, amount, local_date FROM grants '
+        "WHERE rowid > ? AND kind IN ('reward', 'streak') ORDER BY rowid",
+        [seen],
+      );
+      final items = <String, int>{};
+      final days = <String>{};
+      var bonuses = 0;
+      var upTo = seen;
+      for (final g in rows) {
+        final id = g['item_id'] as String?;
+        if (id != null) {
+          items.update(
+            id,
+            (n) => n + (g['amount'] as int),
+            ifAbsent: () => g['amount'] as int,
+          );
+        }
+        if (g['kind'] == 'streak') {
+          bonuses++;
+        } else if (g['local_date'] != null) {
+          days.add(g['local_date'] as String);
+        }
+        upTo = max(upTo, g['id'] as int);
+      }
+      return Souvenirs(
+        items: items,
+        days: days.length,
+        streakBonuses: bonuses,
+        upTo: upTo,
+      );
+    });
+    return r.value;
+  }
+
+  @override
+  Future<void> markSouvenirsSeen(int upTo) async {
+    await db.write('souvenirsSeen', (w) async {
+      await w.txn.rawUpdate(
+        'UPDATE meta SET souvenir_seen_rowid = MAX(COALESCE(souvenir_seen_rowid, 0), ?)',
+        [upTo],
+      );
     });
   }
 
@@ -302,8 +460,9 @@ class DbGameStore extends GameStore {
         where: "session_id = ? AND event = 'shown'",
         whereArgs: [sessionId],
       );
-      final countDate =
-          shown.isEmpty ? today : shown.first['local_date'] as String;
+      final countDate = shown.isEmpty
+          ? today
+          : shown.first['local_date'] as String;
       await t.insert('ad_events', {
         'session_id': sessionId,
         'format': 'rewarded',
@@ -335,18 +494,14 @@ class DbGameStore extends GameStore {
   }) async {
     final now = AppClock.now();
     await db.write('adEvent', (w) async {
-      await w.txn.insert(
-        'ad_events',
-        {
-          'session_id': sessionId,
-          'format': format,
-          'placement': placement,
-          'event': event,
-          'local_date': GameDatabase.dateString(now),
-          'created_at': now.toIso8601String(),
-        },
-        conflictAlgorithm: ConflictAlgorithm.ignore,
-      );
+      await w.txn.insert('ad_events', {
+        'session_id': sessionId,
+        'format': format,
+        'placement': placement,
+        'event': event,
+        'local_date': GameDatabase.dateString(now),
+        'created_at': now.toIso8601String(),
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
     });
   }
 

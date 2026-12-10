@@ -229,13 +229,18 @@ void main() {
         (tester) async {
           await pumpHome(tester, Size(c.$1, 3000), c.$2);
           expect(tester.takeException(), isNull);
+          // Phase 1c：おみやげは自動で届き、まとめて表示する（ダイアログもはみ出さない）
+          expect(find.text('おさんぽのおみやげ'), findsOneWidget);
+          await tester.tap(find.text('やったー！'));
+          await tester.pump(const Duration(milliseconds: 300));
+          expect(tester.takeException(), isNull);
           expect(find.text('3500 歩'), findsOneWidget);
-          expect(find.text('受け取る'), findsNWidgets(2));
+          expect(find.text('✓ 受取済み'), findsNWidgets(2));
           final petSize = tester.getSize(find.byType(AnimatedPet));
           expect(petSize.width, inInclusiveRange(150, 200));
-          // 受け取るボタンが画面の幅に収まっている
+          // 受け取り済みの表示が画面の幅に収まっている
           for (var i = 0; i < 2; i++) {
-            final r = tester.getRect(find.text('受け取る').at(i));
+            final r = tester.getRect(find.text('✓ 受取済み').at(i));
             expect(r.right, lessThanOrEqualTo(c.$1));
           }
         },

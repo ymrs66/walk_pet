@@ -83,12 +83,20 @@ void main() {
     expect(find.text('受け取る'), findsNothing);
   });
 
-  testWidgets('状態4：3500歩 → きのみ・にんじん が受け取れる', (tester) async {
+  testWidgets('状態4：3500歩 → きのみ・にんじん が自動で届き、まとめて表示する', (tester) async {
     final health = FakeHealthRepository(steps: 3500);
     await pumpHome(tester, health: health);
 
+    // Phase 1c：受け取りボタンではなく、同期で自動で届く（おさんぽのおみやげ）
+    expect(find.text('おさんぽのおみやげ'), findsOneWidget);
+    expect(find.textContaining('きのみ ×1'), findsOneWidget);
+    expect(find.textContaining('にんじん ×1'), findsOneWidget);
+    await tester.tap(find.text('やったー！'));
+    await tester.pump(const Duration(milliseconds: 300));
+
     expect(find.text('3500 歩'), findsOneWidget);
-    expect(find.text('受け取る'), findsNWidgets(2));
+    expect(find.text('受け取る'), findsNothing);
+    expect(find.text('✓ 受取済み'), findsNWidgets(2));
     expect(find.text('🔒 未到達'), findsNWidgets(2));
   });
 

@@ -230,13 +230,15 @@ void main() {
           c.read(gameActionsProvider).sync(SyncReason.manual),
         ]);
         expect(results.first.bonuses, [StreakBonus.day3]);
-        expect(count('kinomi'), 1);
+        // Phase 1c：3 日分のおみやげ（きのみ）も自動で届く → 3 + ボーナス 1
+        expect(count('kinomi'), 4);
       });
 
-      test('K1：開いたまま日付が変わり、復帰すると今日の報酬を受け取れる', () async {
+      test('K1：開いたまま日付が変わり、復帰すると今日の報酬が届く', () async {
         health.setSuccess(1500);
         await c.read(gameActionsProvider).sync(SyncReason.launch);
-        expect(await c.read(gameActionsProvider).claimReward('kinomi'), isTrue);
+        // Phase 1c：受け取りボタンではなく同期で自動で届く
+        expect(count('kinomi'), 1);
 
         clock.advance(const Duration(hours: 15)); // 翌日 0:00
         health.setSuccess(1200);
@@ -245,8 +247,8 @@ void main() {
             .read(rewardStatusListProvider)
             .firstWhere((r) => r.food.id == 'kinomi')
             .status;
-        expect(status, RewardStatusType.available);
-        expect(await c.read(gameActionsProvider).claimReward('kinomi'), isTrue);
+        expect(status, RewardStatusType.claimed);
+        expect(await c.read(gameActionsProvider).claimReward('kinomi'), isFalse);
         expect(count('kinomi'), 2);
       });
 
@@ -259,7 +261,8 @@ void main() {
           await c.read(gameActionsProvider).claimReward('osakana'),
           isFalse,
         );
-        expect(count('osakana'), 0);
+        // きのうの 5,000 歩の分（自動で届いた 1 個）だけ。今日の 200 歩では増えない
+        expect(count('osakana'), 1);
         expect(c.read(totalStepsProvider), 5200, reason: '受け取りの前に同期された');
       });
 

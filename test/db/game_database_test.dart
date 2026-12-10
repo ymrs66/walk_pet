@@ -52,7 +52,8 @@ void main() {
           {'meta', 'pets', 'inventory', 'grants', 'streak', 'ad_events'});
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});
-      expect((await r.rawQuery('PRAGMA main.user_version')).first.values.first, 1);
+      expect((await r.rawQuery('PRAGMA main.user_version')).first.values.first,
+          DbSchema.gameVersion);
       expect((await r.rawQuery('PRAGMA health.user_version')).first.values.first, 1);
       expect(db.healthStatus, HealthDbStatus.created);
       final meta = await GameDbReader.readMeta(r);
@@ -297,7 +298,8 @@ void main() {
 
     test('新しい版のアプリが作った DB → 開くのをやめる（消さない）', () async {
       final db = await open();
-      await db.rawDatabase.rawQuery('PRAGMA main.user_version = 2');
+      await db.rawDatabase
+          .rawQuery('PRAGMA main.user_version = ${DbSchema.gameVersion + 1}');
       await db.close();
       await expectLater(GameDatabase.open(testDbFactory, loc),
           throwsA(isA<DbConfigurationError>()));

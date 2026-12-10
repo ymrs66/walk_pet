@@ -6,6 +6,7 @@ import '../datasources/local_datasource.dart';
 import '../db/game_database.dart';
 import '../db/legacy_migrator.dart';
 import '../models/daily_reward_state.dart';
+import '../models/food.dart';
 import '../models/pet.dart';
 import '../models/step_state.dart';
 import '../repositories/game_repository.dart';
@@ -151,6 +152,53 @@ class LegacyGameStore extends GameStore {
     }
     _publish();
     return bonuses;
+  }
+
+  /// 旧データ：表示していないおみやげ（この起動の間だけ）
+  final Map<String, int> _souvenirs = {};
+  int _souvenirBonuses = 0;
+  int _souvenirSeq = 0;
+
+  /// 旧データには日別の記録がないため、今日の歩数で今日の分だけ自動で受け取る
+  @override
+  Future<List<StreakBonus>> settleWalks({
+    required int? todaySteps,
+    required String date,
+  }) async {
+    if (todaySteps == null || date != GameDatabase.dateString(AppClock.now())) {
+      return const [];
+    }
+    // 連続記録（Phase 1a と同じ）→ 今日のおみやげの順
+    final bonuses = await updateStreak(todaySteps, date);
+    for (final _ in bonuses) {
+      _souvenirs.update('kinomi', (n) => n + 1, ifAbsent: () => 1);
+      _souvenirBonuses++;
+      _souvenirSeq++;
+    }
+    for (final food in allFoods) {
+      if (todaySteps < food.requiredSteps) continue;
+      final r = await _repo.claimReward(food.id, todaySteps);
+      if (!r.success) continue;
+      _souvenirs.update(food.id, (n) => n + 1, ifAbsent: () => 1);
+      _souvenirSeq++;
+    }
+    _publish();
+    return bonuses;
+  }
+
+  @override
+  Future<Souvenirs> pendingSouvenirs() async => Souvenirs(
+    items: Map.of(_souvenirs),
+    days: _souvenirs.isEmpty ? 0 : 1,
+    streakBonuses: _souvenirBonuses,
+    upTo: _souvenirSeq,
+  );
+
+  @override
+  Future<void> markSouvenirsSeen(int upTo) async {
+    if (upTo < _souvenirSeq) return; // 表示の後に届いた分は残す
+    _souvenirs.clear();
+    _souvenirBonuses = 0;
   }
 
   @override

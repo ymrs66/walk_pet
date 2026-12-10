@@ -180,8 +180,9 @@ void main() {
       await crashing(() => sync());
       launch();
       await sync();
-      // 正しい動作：3日ボーナスは1回だけ（きのみ 1個）
-      expect(count('kinomi'), 1);
+      // 正しい動作：3日ボーナスは1回だけ
+      // （Phase 1c：3 日分のおみやげのきのみも自動で届く → 3 + ボーナス 1）
+      expect(count('kinomi'), 4);
     });
 
     test('R4 累計歩数：日付またぎの処理中に強制終了しても、前日分が二重に加算されない', () async {
@@ -233,10 +234,10 @@ void main() {
       expect(lifetime(), 3000);
     });
 
-    test('K1 日付またぎ：開いたまま日付が変わっても、復帰すると今日の報酬を受け取れる', () async {
+    test('K1 日付またぎ：開いたまま日付が変わっても、復帰すると今日の報酬が届く', () async {
       health.setSuccess(1500);
       await sync();
-      await actions().claimReward('kinomi');
+      expect(count('kinomi'), 1);
       clock.nextDay();
       health.setSuccess(1500);
       await sync(SyncReason.resume);
@@ -244,8 +245,9 @@ void main() {
           .read(rewardStatusListProvider)
           .firstWhere((r) => r.food.id == 'kinomi')
           .status;
-      // 正しい動作：新しい日なので受け取れる
-      expect(status, RewardStatusType.available);
+      // 正しい動作：新しい日の分も届く（Phase 1c：自動で受け取る）
+      expect(status, RewardStatusType.claimed);
+      expect(count('kinomi'), 2);
     });
   });
 
@@ -253,12 +255,11 @@ void main() {
   group('2. 旧データのモードで残る挙動（SQLite では起きない）', () {
     test('R1：在庫を増やした直後に強制終了 → 同じ日にもう一度受け取れる（二重の側）', () async {
       health.setSuccess(1200);
-      await sync();
+      // Phase 1c：自動の受け取り（同期の中）で強制終了
       datasource.crashAt('saveRewardState');
-      await crashing(() => actions().claimReward('kinomi'));
+      await crashing(() => sync());
       launch();
       await sync();
-      expect(await actions().claimReward('kinomi'), isTrue);
       expect(count('kinomi'), 2);
     });
 
@@ -279,7 +280,8 @@ void main() {
       launch();
       await sync();
       expect(c.read(streakProvider).bonusClaimed3, isTrue);
-      expect(count('kinomi'), 0);
+      // ボーナスのきのみは取りこぼす。3 日分のおみやげ（きのみ）は自動で届く（Phase 1c）
+      expect(count('kinomi'), 3);
     });
 
     test('R4：今日のスナップショットを保存した直後に強制終了 → 前日分を取りこぼす', () async {

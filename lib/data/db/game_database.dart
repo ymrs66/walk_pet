@@ -114,7 +114,7 @@ class GameDatabase {
           healthSetAside = await _configure(db, locations);
         },
         onCreate: (db, version) async {
-          for (final sql in DbSchema.gameV1) {
+          for (final sql in [...DbSchema.gameV1, ...DbSchema.gameV2]) {
             await db.execute(sql);
           }
           await db.insert('meta', {
@@ -123,6 +123,14 @@ class GameDatabase {
             'created_at': AppClock.now().toIso8601String(),
           });
           await db.insert('streak', {'id': 1});
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          // 1 つずつ順番に上げる（報告書26 §8）
+          if (oldVersion < 2) {
+            for (final sql in DbSchema.gameV2) {
+              await db.execute(sql);
+            }
+          }
         },
         onDowngrade: (db, oldVersion, newVersion) {
           // 新しい版のアプリが作った DB。消さずに開くのをやめる（復旧の案内へ）
@@ -352,7 +360,11 @@ class GameDatabase {
         'ledger_start_date': today,
         'reset_reason': 'game_reset',
       });
-      await w.txn.update('meta', {'ledger_synced_through': null});
+      await w.txn.update('meta', {
+        'ledger_synced_through': null,
+        // 付与記録を消したので、おみやげの表示済みの位置も最初から
+        'souvenir_seen_rowid': null,
+      });
     });
   }
 

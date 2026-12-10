@@ -432,16 +432,22 @@ class GameActions {
     final granted = _ref.read(healthPermissionProvider).canReadSteps;
 
     var succeeded = false;
-    var bonuses = const <StreakBonus>[];
+    int? todaySteps;
     if (granted) {
-      // 今日の歩数を先に取得する → 連続記録 → 過去の日の取り直し（Phase 1b 歩数台帳）
+      // 今日の歩数を先に取得する → 過去の日の取り直し（Phase 1b 歩数台帳）
       final stepState = await refreshSteps();
       succeeded = !stepState.loadFailed;
       if (succeeded) {
-        bonuses = await checkAndUpdateStreak();
+        if (stepState.date == _today()) todaySteps = stepState.steps;
         await _store.backfillSteps(_health);
       }
     }
+    // おみやげの自動付与・連続記録（Phase 1c）。台帳の記録（遅れて届いた分・開かなかった日）から。
+    // 取得に失敗した日は推測で付与しない
+    final bonuses = await _store.settleWalks(
+      todaySteps: todaySteps,
+      date: _today(),
+    );
 
     // 日付が変わっていれば、報酬の受け取り状態は今日の分に切り替わる（K1）
     await _store.reload();
@@ -478,6 +484,12 @@ class GameActions {
   /// 変身期限切れチェック。期限切れなら通常姿に戻す。
   /// 戻り値: 変身が解除されたかどうか。
   Future<bool> refreshPetForm() => _store.expireFormIfNeeded();
+
+  /// 前回の表示から届いたおみやげ（自動で付与した分）
+  Future<Souvenirs> pendingSouvenirs() => _store.pendingSouvenirs();
+
+  /// おみやげを表示済みにする
+  Future<void> markSouvenirsSeen(int upTo) => _store.markSouvenirsSeen(upTo);
 
   /// streak を更新し、ボーナスがあれば付与（連続記録とボーナスとその食材は 1 回の保存）
   Future<List<StreakBonus>> checkAndUpdateStreak() async {

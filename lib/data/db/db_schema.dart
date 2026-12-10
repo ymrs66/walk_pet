@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 1;
+  static const gameVersion = 2;
   static const healthVersion = 1;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -78,6 +78,19 @@ CREATE TABLE ad_events (
   UNIQUE (session_id, event)
 )''',
     'CREATE INDEX ad_events_by_day ON ad_events (local_date, format, event)',
+  ];
+
+  /// ゲーム用 DB（版 2、Phase 1c）：やさしい連続記録・おやすみ券・おみやげの表示。
+  /// 列を足すだけ（既存のデータはそのまま）。値は最初の同期で入れる（NULL = まだ）。
+  static const gameV2 = <String>[
+    'ALTER TABLE streak ADD COLUMN best_streak INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE streak ADD COLUMN rest_tickets INTEGER NOT NULL DEFAULT 0',
+    // 連続記録を台帳で数え始める点（この日までは判定済み）
+    'ALTER TABLE streak ADD COLUMN anchor_date TEXT',
+    'ALTER TABLE streak ADD COLUMN anchor_streak INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE streak ADD COLUMN anchor_run_start TEXT',
+    // おみやげ：この rowid までの付与記録は表示済み
+    'ALTER TABLE meta ADD COLUMN souvenir_seen_rowid INTEGER',
   ];
 
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。

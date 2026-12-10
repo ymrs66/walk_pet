@@ -7,11 +7,19 @@ class StreakState {
   final bool bonusClaimed3;
   final bool bonusClaimed7;
 
+  /// これまでの最長（Phase 1c。途切れても残る）
+  final int bestStreak;
+
+  /// 持っているおやすみ券（Phase 1c）
+  final int restTickets;
+
   const StreakState({
     this.currentStreak = 0,
     this.lastSuccessDate = '',
     this.bonusClaimed3 = false,
     this.bonusClaimed7 = false,
+    this.bestStreak = 0,
+    this.restTickets = 0,
   });
 
   StreakState copyWith({
@@ -25,6 +33,8 @@ class StreakState {
         lastSuccessDate: lastSuccessDate ?? this.lastSuccessDate,
         bonusClaimed3: bonusClaimed3 ?? this.bonusClaimed3,
         bonusClaimed7: bonusClaimed7 ?? this.bonusClaimed7,
+        bestStreak: bestStreak,
+        restTickets: restTickets,
       );
 
   Map<String, dynamic> toJson() => {

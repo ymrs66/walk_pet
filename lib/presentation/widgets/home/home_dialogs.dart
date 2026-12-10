@@ -3,6 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../data/models/food.dart';
+import '../../../data/models/streak_state.dart';
+import '../../../data/store/game_store.dart';
 import '../../../domain/services/ads_bootstrap_service.dart';
 import '../../../domain/services/pet_name.dart';
 import '../../../domain/services/streak_service.dart';
@@ -60,6 +63,88 @@ void showIntroIfNeeded(
       ),
     );
   });
+}
+
+/// おさんぽのおみやげ（Phase 1c）。自動で付与した食材をまとめて 1 回だけ表示する
+/// （何日分あっても 1 つのダイアログ）。簡易的な表示（本格的な演出は Phase 2）。
+Future<void> showSouvenirDialog(
+  BuildContext context,
+  Souvenirs souvenirs,
+  StreakState streak,
+) {
+  final lead = souvenirs.days > 1
+      ? '${souvenirs.days}日分の おさんぽから とどいたよ'
+      : '歩いたぶんの おみやげが とどいたよ';
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Row(
+        children: [
+          Text('🎁', style: TextStyle(fontSize: 28)),
+          SizedBox(width: 8),
+          Expanded(child: Text('おさんぽのおみやげ')),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(lead, style: const TextStyle(fontSize: 14)),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: Colors.amber.shade50,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                for (final food in allFoods)
+                  if ((souvenirs.items[food.id] ?? 0) > 0)
+                    Text(
+                      '${foodEmoji(food.id)} ${food.name} ×${souvenirs.items[food.id]}',
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.brown.shade700,
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          if (souvenirs.streakBonuses > 0) ...[
+            const SizedBox(height: 8),
+            Text(
+              '🔥 連続おさんぽボーナス（きのみ ×${souvenirs.streakBonuses}）もふくむよ',
+              style: TextStyle(fontSize: 13, color: Colors.orange.shade800),
+              textAlign: TextAlign.center,
+            ),
+          ],
+          if (streak.currentStreak >= 2) ...[
+            const SizedBox(height: 8),
+            Text(
+              '${streak.currentStreak}日連続おさんぽ中！',
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            'もちものに入れておいたよ',
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('やったー！', style: TextStyle(fontSize: 16)),
+        ),
+      ],
+    ),
+  );
 }
 
 /// streak ボーナス獲得ダイアログ

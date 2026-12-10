@@ -53,12 +53,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       // 変身期限・権限・歩数・連続記録・報酬をまとめて同期（Phase 1a 手順5）
       final result = await _sync(SyncReason.launch);
       if (!mounted) return;
-      if (result != null) {
-        _showFormExpiredIfNeeded(result);
-        if (result.bonuses.isNotEmpty) {
-          showStreakBonusDialog(context, ref, result.bonuses);
-        }
-      }
+      if (result != null) _showFormExpiredIfNeeded(result);
+      // 連続ボーナスも、おさんぽのおみやげにまとめて表示する
+      await _showSouvenirsIfAny();
+      if (!mounted) return;
       ref.read(emotionProvider.notifier).refresh();
       showIntroIfNeeded(context, ref, isMounted: () => mounted);
       // 広告初期化 (権限導線の後に直列実行)
@@ -90,6 +88,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // 30秒以内の再実行は省略される（日付が変わった・前回失敗した場合は省略しない）
     final result = await _sync(SyncReason.resume);
     if (result != null && mounted) _showFormExpiredIfNeeded(result);
+    await _showSouvenirsIfAny();
+  }
+
+  bool _showingSouvenirs = false;
+
+  /// 自動で付与したおみやげを、まとめて 1 回だけ表示する。
+  /// 付与はもう済んでいる（表示の途中で閉じても失われない。次回また表示する）。
+  /// ホームが前面にないとき（もちもの・ダイアログ・全画面広告の表示中）は次の機会に。
+  Future<void> _showSouvenirsIfAny() async {
+    if (_showingSouvenirs || !mounted) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    final actions = ref.read(gameActionsProvider);
+    final souvenirs = await actions.pendingSouvenirs();
+    if (souvenirs.isEmpty || !mounted) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    _showingSouvenirs = true;
+    try {
+      await showSouvenirDialog(context, souvenirs, ref.read(streakProvider));
+      await actions.markSouvenirsSeen(souvenirs.upTo);
+    } finally {
+      _showingSouvenirs = false;
+    }
   }
 
   /// 動画を見て食材をもらう（視聴は任意。最後まで見たときだけ受け取れる）
@@ -349,6 +369,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       if (!mounted) return;
       if (result.canReadSteps) {
         await _sync(SyncReason.manual);
+        if (!mounted) return;
+        await _showSouvenirsIfAny();
         if (!mounted) return;
       }
       final message = permissionResultMessage(result);

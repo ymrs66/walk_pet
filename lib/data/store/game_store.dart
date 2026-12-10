@@ -66,6 +66,32 @@ enum AdGrantResult {
   duplicate,
 }
 
+/// 前回の表示から届いたおみやげ（自動で付与した歩数の報酬と連続ボーナス）。
+/// 付与と表示は別：表示の途中でアプリを閉じても、もちものには入っている（次回また表示する）。
+@immutable
+class Souvenirs {
+  const Souvenirs({
+    this.items = const {},
+    this.days = 0,
+    this.streakBonuses = 0,
+    this.upTo = 0,
+  });
+
+  /// 食材の ID → 個数
+  final Map<String, int> items;
+
+  /// 歩数の報酬が届いた日数
+  final int days;
+
+  /// そのうち連続ボーナスの数（きのみ）
+  final int streakBonuses;
+
+  /// 表示済みにする位置（[GameStore.markSouvenirsSeen] に渡す）
+  final int upTo;
+
+  bool get isEmpty => items.isEmpty;
+}
+
 /// ゲームデータの読み書きの入口（Phase 1b）。
 ///
 /// - [DbGameStore]：SQLite（通常はこちら）。1 つの操作が 1 つのトランザクション。
@@ -104,6 +130,22 @@ abstract class GameStore {
 
   /// 今日の歩数で連続記録を更新し、ボーナスを付与する（1 回だけ）。付与したボーナスを返す
   Future<List<StreakBonus>> updateStreak(int todaySteps, String date);
+
+  /// 歩数のおみやげを自動で付与し、連続記録を数え直す（Phase 1c。同期の最後に呼ぶ）。
+  ///
+  /// SQLite：台帳の各日（台帳を始めた日〜今日）の歩数で、まだ付与していない分を付与する。
+  /// 旧データ：今日の歩数 [todaySteps]（取得できなければ null）で今日の分だけ。
+  /// 端末の時刻が戻っている間は何もしない。付与したボーナスを返す。
+  Future<List<StreakBonus>> settleWalks({
+    required int? todaySteps,
+    required String date,
+  });
+
+  /// 前回の表示から届いたおみやげ
+  Future<Souvenirs> pendingSouvenirs();
+
+  /// おみやげを表示済みにする（[Souvenirs.upTo] まで）
+  Future<void> markSouvenirsSeen(int upTo);
 
   /// 動画広告の報酬。[sessionId] は広告の視聴ごとの ID（同じ視聴の報酬は 1 回だけ）。
   /// 1 日の上限は広告を表示する前に確かめる（見始めた広告は、最後まで見れば渡す）。

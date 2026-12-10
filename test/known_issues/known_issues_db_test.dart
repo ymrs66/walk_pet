@@ -82,18 +82,20 @@ void main() {
   });
 
   group('R1〜R4：どこで強制終了しても「全部」か「何もなし」（以前の skip を解消）', () {
-    for (final point in ['claimReward:grant', 'claimReward:beforeCommit']) {
+    // Phase 1c：おみやげは同期の中で自動で付与する（強制終了の地点も同期の中に変わった）
+    for (final point in ['settleWalks:rewards', 'settleWalks:beforeCommit']) {
       test(
-        'R1 おみやげ（$point）：受け取りの記録と食材は両方か、どちらもなし → 再起動後に 1 回だけ受け取れる',
+        'R1 おみやげ（$point）：付与の記録と食材は両方か、どちらもなし → 再起動後に 1 回だけ届く',
         () async {
           health.setSuccess(1200);
-          await sync();
-          await crashAt(point, () => actions().claimReward('kinomi'));
+          await crashAt(point, () => sync());
           await launch();
           expect(count('kinomi'), 0);
           expect(c.read(rewardStateProvider).hasClaimed('kinomi'), isFalse);
           await sync();
-          expect(await actions().claimReward('kinomi'), isTrue);
+          expect(count('kinomi'), 1);
+          expect(c.read(rewardStateProvider).hasClaimed('kinomi'), isTrue);
+          await sync(SyncReason.manual);
           expect(await actions().claimReward('kinomi'), isFalse);
           expect(count('kinomi'), 1);
         },
@@ -115,23 +117,26 @@ void main() {
       });
     }
 
+    // Phase 1c：連続記録とボーナスは、おみやげと同じトランザクション（settleWalks）
     for (final point in [
-      'streak:streak',
-      'streak:bonus',
-      'streak:beforeCommit',
+      'settleWalks:rewards',
+      'settleWalks:streak',
+      'settleWalks:beforeCommit',
     ]) {
       test('R3 連続ボーナス（$point）：1 回だけ・必ず付与される', () async {
         await twoDaysWalked();
+        // 1・2 日目のおみやげ（きのみ）は自動で届いている
+        expect(count('kinomi'), 2);
         await crashAt(point, () => sync());
         await launch();
         expect(c.read(streakProvider).currentStreak, 2, reason: '連続記録も元に戻る');
-        expect(count('kinomi'), 0);
+        expect(count('kinomi'), 2, reason: '3 日目のおみやげもボーナスも入っていない');
         final r = await sync();
         expect(r.bonuses.length, 1);
-        expect(c.read(streakProvider).bonusClaimed3, isTrue);
-        expect(count('kinomi'), 1);
+        expect(c.read(streakProvider).currentStreak, 3);
+        expect(count('kinomi'), 4, reason: '3 日分のおみやげ + ボーナス 1');
         await sync(SyncReason.manual);
-        expect(count('kinomi'), 1);
+        expect(count('kinomi'), 4);
       });
     }
 
@@ -201,10 +206,10 @@ void main() {
       expect(await lifetime(), 3000);
     });
 
-    test('K1 日付またぎ：開いたまま日付が変わっても、復帰すると今日の報酬を受け取れる', () async {
+    test('K1 日付またぎ：開いたまま日付が変わっても、復帰すると今日の報酬が届く', () async {
       health.setSuccess(1500);
       await sync();
-      await actions().claimReward('kinomi');
+      expect(count('kinomi'), 1);
       clock.nextDay();
       health.setSuccess(1500);
       await sync(SyncReason.resume);
@@ -212,7 +217,9 @@ void main() {
           .read(rewardStatusListProvider)
           .firstWhere((r) => r.food.id == 'kinomi')
           .status;
-      expect(status, RewardStatusType.available);
+      // Phase 1c：受け取りボタンではなく自動で届く
+      expect(status, RewardStatusType.claimed);
+      expect(count('kinomi'), 2);
     });
   });
 }

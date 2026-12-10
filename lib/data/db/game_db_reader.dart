@@ -65,6 +65,8 @@ class GameDbReader {
       lastSuccessDate: r['last_success_date'] as String,
       bonusClaimed3: ids.contains(streakGrantId(run, 3)),
       bonusClaimed7: ids.contains(streakGrantId(run, 7)),
+      bestStreak: r['best_streak'] as int? ?? 0,
+      restTickets: r['rest_tickets'] as int? ?? 0,
     );
   }
 

@@ -232,6 +232,11 @@ void main() {
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 50));
       }
+      // Phase 1c：1,200 歩のおみやげが自動で届き、ダイアログが出る → 閉じてから操作する
+      if (find.text('やったー！').evaluate().isNotEmpty) {
+        await tester.tap(find.text('やったー！'));
+        await tester.pump(const Duration(milliseconds: 300));
+      }
       return prefs;
     }
 
