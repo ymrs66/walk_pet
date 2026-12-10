@@ -58,6 +58,9 @@ class LocalDatasource {
 
   LocalDatasource(this._prefs);
 
+  /// 保存先（旧データの健康データのキーの削除などに使う）
+  SharedPreferences get prefs => _prefs;
+
   /// この起動中に破損を検出したキー
   Set<String> get loadIssues => Set.unmodifiable(_issues);
 

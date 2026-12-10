@@ -1,17 +1,14 @@
-// 既知の不具合（報告書26 §1 の R1〜R9 ほか）の再現テストと、その対応状況。
+// 既知の不具合（報告書26 §1 の R1〜R9 ほか）の再現テスト — 旧データ（SharedPreferences）で動くとき。
 //
-// ■ 3つのグループ
-// 1. 「対応済み」（skip なし）
-//    Phase 1a 手順3で作った再現テスト（R1・R3・R4・R5・R9・K1）の skip を外したもの。
-//    期待値（本来あるべき正しい動作）は変えていない。R2 は手順6で追加。
-//    R5・K1 は、画面が呼ぶ入口が GameActions.sync に変わったため、呼び出し方だけ sync に合わせた。
-// 2. 「暫定対応で許容する挙動」（skip なし）
-//    Phase 1a は SharedPreferences の複数キーへの保存のままなので、保存の順番を変えても
-//    強制終了の位置によっては不整合が残る。そのとき「どちらに倒れるか」（失う側か二重の側か）を固定する。
-//    これは最終的な正しい動作ではない（グループ3が最終目標）。
-// 3. 「Phase 1b で完全対応」（skip）
-//    同じ強制終了の位置で、最終的にあるべき動作。Phase 1b（SQLite のトランザクション）で skip を外す。
-//    `flutter test --run-skipped test/known_issues/` で実行すると失敗する（= まだ残っている）。
+// Phase 1b から、ふだんは SQLite で動く（[known_issues_db_test.dart] で、R1〜R4 を含めて
+// 最終的にあるべき動作を確かめる。以前ここで skip にしていた「3. Phase 1b で完全対応」の 4 件は、
+// SQLite のテストとして skip なしで移した）。
+//
+// このファイルは、**SQLite への移行がまだ成功していないときに使う旧データのモード**の動作を記録する。
+// ■ 2つのグループ
+// 1. 「対応済み」：Phase 1a で対応した不具合（旧データのモードでも正しく動く）。
+// 2. 「旧データのモードで残る挙動」：複数のキーへの保存のため、強制終了の位置によっては不整合が残る。
+//    そのとき「どちらに倒れるか」（失う側か二重の側か）を固定する。SQLite では起きない。
 //
 // 強制終了は、指定した保存処理で例外を投げる CrashingDatasource で再現する。
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -91,8 +88,6 @@ class CrashingDatasource extends LocalDatasource {
     return super.saveLifetimeSteps(total);
   }
 }
-
-const _phase1b = 'Phase 1b（SQLite のトランザクション）で完全対応。対応後に skip を外す';
 
 void main() {
   late FakeClock clock;
@@ -255,7 +250,7 @@ void main() {
   });
 
   // ===========================================================================
-  group('2. 暫定対応で許容する挙動（最終的な正しい動作ではない）', () {
+  group('2. 旧データのモードで残る挙動（SQLite では起きない）', () {
     test('R1：在庫を増やした直後に強制終了 → 同じ日にもう一度受け取れる（二重の側）', () async {
       health.setSuccess(1200);
       await sync();
@@ -298,52 +293,5 @@ void main() {
       await sync();
       expect(lifetime(), 0);
     });
-  });
-
-  // ===========================================================================
-  group('3. Phase 1b で完全対応（最終的にあるべき動作）', () {
-    test('R1：どこで強制終了しても、受け取りは「記録と食材の両方」か「どちらもなし」', () async {
-      health.setSuccess(1200);
-      await sync();
-      datasource.crashAt('saveRewardState');
-      await crashing(() => actions().claimReward('kinomi'));
-      launch();
-      await sync();
-      await actions().claimReward('kinomi');
-      expect(count('kinomi'), 1);
-    }, skip: _phase1b);
-
-    test('R2：どこで強制終了しても、ごはんは「EXP と食材の両方」か「どちらもなし」', () async {
-      await prefs.setString('inventory_data', '[{"foodId":"kinomi","count":1}]');
-      launch();
-      datasource.crashAt('saveInventory');
-      await crashing(() => actions().feedPet('kinomi'));
-      launch();
-      final exp = c.read(petProvider).exp;
-      final left = count('kinomi');
-      expect((exp == 1 && left == 0) || (exp == 0 && left == 1), isTrue,
-          reason: 'exp=$exp, 残り=$left');
-    }, skip: _phase1b);
-
-    test('R3：どこで強制終了しても、連続ボーナスは1回だけ・必ず付与される', () async {
-      await twoDaysWalked();
-      datasource.crashAt('saveInventory');
-      await crashing(() => sync());
-      launch();
-      await sync();
-      expect(count('kinomi'), 1);
-    }, skip: _phase1b);
-
-    test('R4：どこで強制終了しても、前日分は1回だけ・必ず累計に入る', () async {
-      health.setSuccess(3000);
-      await sync();
-      clock.nextDay();
-      health.setSuccess(100);
-      datasource.crashAt('saveLifetimeSteps');
-      await crashing(() => sync());
-      launch();
-      await sync();
-      expect(lifetime(), 3000);
-    }, skip: _phase1b);
   });
 }

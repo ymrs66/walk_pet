@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -39,32 +38,41 @@ class StorageLocations {
       );
 }
 
+/// 健康データ用のフォルダを、バックアップの対象外として用意できなかった
+class StorageUnavailable implements Exception {
+  StorageUnavailable(this.message);
+  final String message;
+  @override
+  String toString() => 'StorageUnavailable: $message';
+}
+
 /// 実機での置き場所を決める。
 ///
 /// 健康データ用のフォルダはネイティブ側（`MainActivity.kt` / `AppDelegate.swift`）が用意する：
 /// - Android：`Context.getNoBackupFilesDir()/health`（自動バックアップ・端末間の移行の対象外）
 /// - iOS：`Application Support/HealthData`（`isExcludedFromBackup` を設定）
+///
+/// **バックアップの対象外にできたと確認できない場合は [StorageUnavailable] を投げる**
+/// （健康データをバックアップされるフォルダに置くことはしない）。
 class PlatformStorageLocations {
   static const channel = MethodChannel('com.ymdev.walk_pet/storage');
 
   static Future<StorageLocations> resolve() async {
     final dbDir = await getDatabasesPath();
-    String? healthDir;
-    var excluded = false;
+    Map<String, Object?>? r;
     try {
-      final r = await channel
-          .invokeMapMethod<String, Object?>('healthDataDirectory');
-      healthDir = r?['path'] as String?;
-      excluded = r?['backupExcluded'] == true;
+      r = await channel.invokeMapMethod<String, Object?>('healthDataDirectory');
     } catch (e) {
-      debugPrint('[Storage] 健康データ用のフォルダを用意できません: $e');
+      throw StorageUnavailable('健康データ用のフォルダを用意できません: $e');
+    }
+    final healthDir = r?['path'] as String?;
+    if (healthDir == null || r?['backupExcluded'] != true) {
+      throw StorageUnavailable('健康データ用のフォルダをバックアップの対象外にできません: $r');
     }
     return StorageLocations(
       gameDbPath: p.join(dbDir, StorageLocations.gameDbFileName),
-      // ネイティブの処理がない場合も動くようにするが、バックアップの対象外ではないことを記録する
-      healthDbPath: p.join(healthDir ?? p.join(dbDir, 'no_backup'),
-          StorageLocations.healthDbFileName),
-      healthBackupExcluded: healthDir != null && excluded,
+      healthDbPath: p.join(healthDir, StorageLocations.healthDbFileName),
+      healthBackupExcluded: true,
     );
   }
 }

@@ -60,3 +60,20 @@ Future<void> applyFetchedStepsForTest(
     }
   });
 }
+
+/// 今日より前の日の合計（旧データから引き継いだ累計＋台帳で数えた歩数のうち今日以外）
+Future<int> pastDaysTotal(GameDatabase db, String today) async {
+  const h = DbSchema.healthAlias;
+  final r = await db.reader.rawQuery('''
+SELECT (SELECT legacy_lifetime_steps FROM $h.health_meta)
+     + (SELECT COALESCE(SUM(counted_steps), 0) FROM $h.step_days WHERE local_date < ?) AS n''',
+      [today]);
+  return r.first['n'] as int;
+}
+
+/// 台帳の 1 日分（なければ null）
+Future<Map<String, Object?>?> stepDay(GameDatabase db, String date) async {
+  final rows = await db.reader.query('${DbSchema.healthAlias}.step_days',
+      where: 'local_date = ?', whereArgs: [date]);
+  return rows.isEmpty ? null : rows.first;
+}

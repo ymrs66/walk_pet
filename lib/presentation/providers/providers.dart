@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../../core/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,9 @@ import '../../data/datasources/health_datasource.dart';
 import '../../data/repositories/health_repository.dart';
 import '../../data/repositories/game_repository.dart';
 import '../../data/repositories/save_repository.dart';
+import '../../data/db/legacy_migrator.dart';
+import '../../data/store/game_store.dart';
+import '../../data/store/legacy_game_store.dart';
 import '../../core/config/debug_config.dart';
 import '../../core/pet_dialogue_resolver.dart';
 import '../../data/models/step_state.dart';
@@ -207,21 +212,65 @@ final stepProvider = FutureProvider.autoDispose<StepState>((ref) async {
 });
 
 // =============================================================
-// Pet Provider
+// ゲームの状態（Phase 1b：SQLite / 旧データの切り替え）
 // =============================================================
 
-class PetNotifier extends StateNotifier<Pet> {
-  final GameRepository _gameRepo;
+/// ゲームデータの読み書きの入口。
+///
+/// 起動処理（main）が、SQLite で動く [DbGameStore] で上書きする。
+/// 上書きしない場合（移行がまだ成功していないとき・ウィジェットのテスト）は、
+/// 旧データ（SharedPreferences）で動く [LegacyGameStore]。
+final gameStoreProvider = Provider<GameStore>((ref) {
+  return LegacyGameStore(
+    ref.watch(localDatasourceProvider),
+    ref.watch(rewardedAdLimiterProvider),
+    repository: ref.watch(gameRepositoryProvider),
+  );
+});
 
-  PetNotifier(this._gameRepo) : super(_gameRepo.loadPet());
+/// 画面に出すゲームの状態。保存先が書き込みの後に知らせる新しい状態に置き換わる
+/// （古い版の状態では上書きされない。[DbGameStore]）。
+class GameStateNotifier extends StateNotifier<GameSnapshot> {
+  GameStateNotifier(this._store) : super(_store.snapshot) {
+    _store.onChanged = (s) {
+      if (mounted) state = s;
+    };
+  }
 
-  void refresh() {
-    state = _gameRepo.loadPet();
+  final GameStore _store;
+
+  @override
+  void dispose() {
+    _store.onChanged = null;
+    super.dispose();
   }
 }
 
-final petProvider = StateNotifierProvider<PetNotifier, Pet>((ref) {
-  return PetNotifier(ref.watch(gameRepositoryProvider));
+final gameStateProvider =
+    StateNotifierProvider<GameStateNotifier, GameSnapshot>((ref) {
+  return GameStateNotifier(ref.watch(gameStoreProvider));
+});
+
+final petProvider = Provider<Pet>(
+    (ref) => ref.watch(gameStateProvider.select((s) => s.pet)));
+
+final inventoryProvider = Provider<List<InventoryItem>>(
+    (ref) => ref.watch(gameStateProvider.select((s) => s.inventory)));
+
+final rewardStateProvider = Provider<DailyRewardState>(
+    (ref) => ref.watch(gameStateProvider.select((s) => s.rewardState)));
+
+final streakProvider = Provider<StreakState>(
+    (ref) => ref.watch(gameStateProvider.select((s) => s.streak)));
+
+/// これまでの合計歩数（表示用）
+final totalStepsProvider = Provider<int>(
+    (ref) => ref.watch(gameStateProvider.select((s) => s.totalSteps)));
+
+/// 動画広告で今日あと何回食材をもらえるか
+final adRewardsRemainingProvider = Provider<int>((ref) {
+  final used = ref.watch(gameStateProvider.select((s) => s.adRewardsToday));
+  return math.max(0, RewardedAdLimiter.dailyLimit - used);
 });
 
 // =============================================================
@@ -229,16 +278,14 @@ final petProvider = StateNotifierProvider<PetNotifier, Pet>((ref) {
 // =============================================================
 
 class EmotionNotifier extends StateNotifier<PetEmotion> {
-  final LocalDatasource _datasource;
+  final DateTime? Function() _lastFedAt;
   DateTime? _debugOverride;
 
-  EmotionNotifier(this._datasource)
-      : super(EmotionService.resolve(_datasource.loadLastFedAt()));
+  EmotionNotifier(this._lastFedAt)
+      : super(EmotionService.resolve(_lastFedAt()));
 
-  /// 餌やり時に呼ぶ → happy に遷移
-  Future<void> onFed() async {
-    final now = AppClock.now();
-    await _datasource.saveLastFedAt(now);
+  /// 餌やり時に呼ぶ → happy に遷移（最後に食べた時刻は、ごはんと同じ保存処理で記録済み）
+  void onFed() {
     _debugOverride = null;
     state = PetEmotion.happy;
   }
@@ -246,7 +293,7 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
   /// 時間経過による再判定
   void refresh() {
     if (_debugOverride != null) return; // デバッグ上書き中は更新しない
-    state = EmotionService.resolve(_datasource.loadLastFedAt());
+    state = EmotionService.resolve(_lastFedAt());
   }
 
   /// デバッグ: 感情を直接設定
@@ -258,121 +305,7 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
 
 final emotionProvider =
     StateNotifierProvider<EmotionNotifier, PetEmotion>((ref) {
-  return EmotionNotifier(ref.watch(localDatasourceProvider));
-});
-
-// =============================================================
-// Inventory Provider
-// =============================================================
-
-class InventoryNotifier extends StateNotifier<List<InventoryItem>> {
-  final GameRepository _gameRepo;
-
-  InventoryNotifier(this._gameRepo) : super(_gameRepo.loadInventory());
-
-  void refresh() {
-    state = _gameRepo.loadInventory();
-  }
-}
-
-final inventoryProvider =
-    StateNotifierProvider<InventoryNotifier, List<InventoryItem>>((ref) {
-  return InventoryNotifier(ref.watch(gameRepositoryProvider));
-});
-
-// =============================================================
-// Reward Provider
-// =============================================================
-
-class RewardNotifier extends StateNotifier<DailyRewardState> {
-  final GameRepository _gameRepo;
-
-  RewardNotifier(this._gameRepo) : super(_gameRepo.loadRewardState());
-
-  void refresh() {
-    state = _gameRepo.loadRewardState();
-  }
-}
-
-final rewardStateProvider =
-    StateNotifierProvider<RewardNotifier, DailyRewardState>((ref) {
-  return RewardNotifier(ref.watch(gameRepositoryProvider));
-});
-
-// =============================================================
-// Streak Provider
-// =============================================================
-
-class StreakNotifier extends StateNotifier<StreakState> {
-  final LocalDatasource _datasource;
-
-  StreakNotifier(this._datasource) : super(_datasource.loadStreak());
-
-  /// streak を更新 (歩数取得時に呼ばれる)
-  Future<List<StreakBonus>> updateToday(int todaySteps) async {
-    final todayDate = StreakState.dateStringFrom(AppClock.now());
-    final updated = StreakService.updateStreak(state, todaySteps, todayDate);
-
-    if (updated.lastSuccessDate != state.lastSuccessDate ||
-        updated.currentStreak != state.currentStreak) {
-      // streak が変化した場合のみ保存
-      await _datasource.saveStreak(updated);
-      state = updated;
-    }
-
-    // ボーナスチェック
-    final bonusResult = StreakService.checkBonus(state);
-    return bonusResult.bonuses;
-  }
-
-  /// ボーナスを受取済みにする
-  Future<void> claimBonus(StreakBonus bonus) async {
-    final updated = StreakService.claimBonus(state, bonus);
-    await _datasource.saveStreak(updated);
-    state = updated;
-  }
-
-  void refresh() {
-    state = _datasource.loadStreak();
-  }
-}
-
-final streakProvider =
-    StateNotifierProvider<StreakNotifier, StreakState>((ref) {
-  return StreakNotifier(ref.watch(localDatasourceProvider));
-});
-
-// =============================================================
-// Total Steps Provider
-// =============================================================
-
-class TotalStepsNotifier extends StateNotifier<int> {
-  final GameRepository _gameRepo;
-
-  TotalStepsNotifier(this._gameRepo) : super(0);
-
-  /// snapshot 更新 + 総歩数再計算
-  ///
-  /// [date] はその歩数の日付（yyyy-MM-dd）。省略すると今日。
-  Future<void> update(int todaySteps, {String? date}) async {
-    await _gameRepo.updateStepSnapshot(todaySteps, date: date);
-    state = _gameRepo.loadTotalSteps(_gameRepo.todaySnapshotSteps());
-  }
-
-  /// 読み込みのみ (snapshot 更新なし)
-  void refresh(int todaySteps) {
-    state = _gameRepo.loadTotalSteps(todaySteps);
-  }
-
-  /// 保存済みの値（累計＋今日のスナップショット）から表示を更新する（取得失敗時など）
-  void refreshFromSaved() {
-    state = _gameRepo.loadTotalSteps(_gameRepo.todaySnapshotSteps());
-  }
-}
-
-final totalStepsProvider =
-    StateNotifierProvider<TotalStepsNotifier, int>((ref) {
-  return TotalStepsNotifier(ref.watch(gameRepositoryProvider));
+  return EmotionNotifier(() => ref.read(gameStateProvider).lastFedAt);
 });
 
 // =============================================================
@@ -449,7 +382,8 @@ class GameActions {
 
   GameActions(this._ref);
 
-  GameRepository get _gameRepo => _ref.read(gameRepositoryProvider);
+  GameStore get _store => _ref.read(gameStoreProvider);
+  HealthRepository get _health => _ref.read(healthRepositoryProvider);
 
   Future<bool> claimReward(String foodId) async {
     var stepState = await _ref.read(stepProvider.future);
@@ -459,34 +393,17 @@ class GameActions {
       stepState = await _ref.read(stepProvider.future);
     }
     if (stepState.loadFailed) return false;
-    final result = await _gameRepo.claimReward(foodId, stepState.steps);
-
-    if (result.success) {
-      _ref.read(rewardStateProvider.notifier).refresh();
-      _ref.read(inventoryProvider.notifier).refresh();
-    }
-
-    return result.success;
+    return _store.claimReward(foodId, stepState.steps, stepState.date);
   }
 
   /// ペットの名前を変える（何度でも・無料）。保存した名前を返す。
-  Future<String> renamePet(String input) async {
-    final name = await _gameRepo.renamePet(input);
-    _ref.read(petProvider.notifier).refresh();
-    return name;
-  }
+  Future<String> renamePet(String input) => _store.rename(input);
 
   /// 餌やり — 成功時に emotion も happy にする
   Future<bool> feedPet(String foodId) async {
-    final result = await _gameRepo.feedPet(foodId);
-
-    if (result.success) {
-      _ref.read(petProvider.notifier).refresh();
-      _ref.read(inventoryProvider.notifier).refresh();
-      await _ref.read(emotionProvider.notifier).onFed();
-    }
-
-    return result.success;
+    final ok = await _store.feed(foodId);
+    if (ok) _ref.read(emotionProvider.notifier).onFed();
+    return ok;
   }
 
   static String _today() => StepSyncCoordinator.dateString(AppClock.now());
@@ -517,13 +434,17 @@ class GameActions {
     var succeeded = false;
     var bonuses = const <StreakBonus>[];
     if (granted) {
+      // 今日の歩数を先に取得する → 連続記録 → 過去の日の取り直し（Phase 1b 歩数台帳）
       final stepState = await refreshSteps();
       succeeded = !stepState.loadFailed;
-      if (succeeded) bonuses = await checkAndUpdateStreak();
+      if (succeeded) {
+        bonuses = await checkAndUpdateStreak();
+        await _store.backfillSteps(_health);
+      }
     }
 
     // 日付が変わっていれば、報酬の受け取り状態は今日の分に切り替わる（K1）
-    _ref.read(rewardStateProvider.notifier).refresh();
+    await _store.reload();
     _ref.read(emotionProvider.notifier).refresh();
 
     return SyncOutcome(
@@ -534,7 +455,7 @@ class GameActions {
     );
   }
 
-  /// 歩数を再取得し、スナップショットも更新する。
+  /// 歩数を再取得し、台帳（旧データではスナップショット）に記録する。
   ///
   /// 取得中に日付が変わった場合は、取得できた前日の歩数を前日分として記録してから、
   /// 今日の歩数を取り直す（前日の最後の歩数を取りこぼさないため）。
@@ -549,69 +470,35 @@ class GameActions {
   Future<StepState> _fetchAndApplySteps() async {
     _ref.invalidate(stepProvider);
     final stepState = await _ref.read(stepProvider.future);
-    final total = _ref.read(totalStepsProvider.notifier);
-    if (stepState.loadFailed) {
-      // 取得に失敗した（R9）→ スナップショットは更新しない（前回取得できた値を残す）。
-      // 累計の表示は、保存済みの値から出す。
-      total.refreshFromSaved();
-    } else {
-      await total.update(stepState.steps, date: stepState.date);
-    }
+    // 取得に失敗した（R9）ときも記録する：前回取得できた値は残し、失敗した日として残す
+    await _store.recordSteps(stepState, _health);
     return stepState;
   }
 
   /// 変身期限切れチェック。期限切れなら通常姿に戻す。
   /// 戻り値: 変身が解除されたかどうか。
-  Future<bool> refreshPetForm() async {
-    final expired = await _gameRepo.refreshPetFormIfExpired();
-    if (expired) {
-      _ref.read(petProvider.notifier).refresh();
-    }
-    return expired;
-  }
+  Future<bool> refreshPetForm() => _store.expireFormIfNeeded();
 
-  /// streak を更新し、ボーナスがあれば付与
+  /// streak を更新し、ボーナスがあれば付与（連続記録とボーナスとその食材は 1 回の保存）
   Future<List<StreakBonus>> checkAndUpdateStreak() async {
     final stepState = await _ref.read(stepProvider.future);
     // 前日の歩数で今日の連続記録を付けない（取得中に日付が変わった場合）
     if (stepState.loadFailed || stepState.date != _today()) return const [];
-    final bonuses =
-        await _ref.read(streakProvider.notifier).updateToday(stepState.steps);
-
-    // ボーナス付与
-    // 保存の順番（R3 の暫定対応）：受け取り済みにする → きのみを追加。
-    // 間で強制終了しても二重には付与されない（きのみ1個を取りこぼす可能性は残る）。
-    // 完全な対応は Phase 1b で行う。
-    for (final bonus in bonuses) {
-      await _ref.read(streakProvider.notifier).claimBonus(bonus);
-      await _gameRepo.addFood('kinomi'); // きのみ1個
-    }
-    if (bonuses.isNotEmpty) {
-      _ref.read(inventoryProvider.notifier).refresh();
-    }
-
-    return bonuses;
+    return _store.updateStreak(stepState.steps, stepState.date);
   }
 
   // =============================================================
   // Debug Actions
   // =============================================================
 
-  Future<void> debugResetRewards() async {
-    await _gameRepo.saveRewardState(DailyRewardState.today());
-    _ref.read(rewardStateProvider.notifier).refresh();
-  }
+  Future<void> debugResetRewards() => _store.debugResetTodayRewards();
 
-  Future<void> debugAddExp(int amount) async {
-    await _gameRepo.addExp(amount);
-    _ref.read(petProvider.notifier).refresh();
-  }
+  Future<void> debugAddExp(int amount) => _store.debugAddExp(amount);
 
   Future<void> debugAddAllFoods() async {
     for (final food in allFoods) {
-      await _gameRepo.addFood(food.id);
+      await _store.debugAddFood(food.id);
     }
-    _ref.read(inventoryProvider.notifier).refresh();
   }
 
   void debugSetEmotion(PetEmotion emotion) {
@@ -619,41 +506,33 @@ class GameActions {
   }
 
   /// デバッグ: 変身状態にする
-  Future<void> debugSetForm(PetForm form) async {
-    final pet = _gameRepo.loadPet();
-    final until =
-        AppClock.now().add(const Duration(days: 3)).toIso8601String();
-    final updated = pet.copyWith(form: form, formUntilDate: until);
-    await _gameRepo.savePet(updated);
-    _ref.read(petProvider.notifier).refresh();
-  }
+  Future<void> debugSetForm(PetForm form) => _store.debugSetForm(form);
 
   /// デバッグ: 変身解除
-  Future<void> debugClearForm() async {
-    final pet = _gameRepo.loadPet();
-    final cleared = pet.clearForm();
-    await _gameRepo.savePet(cleared);
-    _ref.read(petProvider.notifier).refresh();
-  }
+  Future<void> debugClearForm() => _store.debugClearForm();
 
   // =============================================================
   // Data Reset
   // =============================================================
 
-  /// 全ゲームデータを初期化し、全 provider をリフレッシュする。
+  /// 全ゲームデータを初期化する。
   ///
-  /// intro / onboarding / 広告bootstrap は datasource 側で保持される。
+  /// - 保存先（SQLite / 旧データ）のゲームデータと歩数を初期状態に戻す。
+  /// - 旧データ（SharedPreferences）のゲームデータ・控え・退避と、健康データのキーも消す
+  ///   （リセットした後に、旧データから元の状態に戻ることがないように）。
+  /// - intro / onboarding / 広告bootstrap・広告の回数は残す。
   Future<void> resetAllData() async {
+    await _store.resetGameData();
     final datasource = _ref.read(localDatasourceProvider);
     await datasource.resetAll();
-
-    // 全 provider を最新状態に更新
-    _ref.read(petProvider.notifier).refresh();
-    _ref.read(inventoryProvider.notifier).refresh();
-    _ref.read(rewardStateProvider.notifier).refresh();
-    _ref.read(streakProvider.notifier).refresh();
+    await LegacyHealthKeys.erase(datasource.prefs);
     _ref.read(emotionProvider.notifier).refresh();
-    _ref.read(totalStepsProvider.notifier).refresh(0);
     _ref.invalidate(stepProvider);
+  }
+
+  /// 健康データ（日別の歩数・合計歩数の記録）だけを削除する。ペットなどは残る。
+  Future<void> eraseHealthData() async {
+    await _store.eraseHealthData();
+    await LegacyHealthKeys.erase(_ref.read(localDatasourceProvider).prefs);
   }
 }

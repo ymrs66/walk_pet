@@ -8,6 +8,9 @@ abstract class HealthRepository {
   /// 今日の歩数を取得
   Future<StepState> getTodaySteps();
 
+  /// [start]〜[end] の歩数（歩数台帳の取り直し用）。**取得に失敗したら null**（0 歩と区別する）
+  Future<int?> getStepsInRange(DateTime start, DateTime end);
+
   /// 健康データへのアクセス許可をリクエスト
   Future<HealthPermissionStatus> requestPermission();
 
@@ -46,6 +49,10 @@ class RealHealthRepository implements HealthRepository {
       loadFailed: steps == null,
     );
   }
+
+  @override
+  Future<int?> getStepsInRange(DateTime start, DateTime end) =>
+      _datasource.getTotalStepsInRange(start, end);
 
   @override
   Future<HealthPermissionStatus> requestPermission() async {
@@ -90,6 +97,9 @@ class DummyHealthRepository implements HealthRepository {
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return StepState(date: dateStr, steps: dummySteps);
   }
+
+  @override
+  Future<int?> getStepsInRange(DateTime start, DateTime end) async => dummySteps;
 
   @override
   Future<HealthPermissionStatus> requestPermission() async {

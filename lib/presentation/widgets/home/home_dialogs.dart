@@ -167,6 +167,19 @@ void showSettingsDialog(BuildContext context, WidgetRef ref) {
           ),
           const Divider(height: 1),
           ListTile(
+            leading: Icon(Icons.directions_walk, color: Colors.orange.shade400),
+            title: const Text('歩数の記録を削除'),
+            subtitle: Text(
+              '日ごとの歩数・合計歩数だけを削除（ペットは残ります）',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              _showEraseStepsConfirmation(context, ref);
+            },
+          ),
+          const Divider(height: 1),
+          ListTile(
             leading: Icon(
               Icons.privacy_tip_outlined,
               color: Colors.blue.shade400,
@@ -237,6 +250,45 @@ void _showResetConfirmation(BuildContext context, WidgetRef ref) {
             '初期化する',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
+        ),
+      ],
+    ),
+  );
+}
+
+/// 歩数の記録（健康データ）の削除の確認（Phase 1b）
+void _showEraseStepsConfirmation(BuildContext context, WidgetRef ref) {
+  showDialog(
+    context: context,
+    builder: (_) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('歩数の記録を削除しますか？'),
+      content: const Text(
+        'このアプリに保存した日ごとの歩数と「これまでの合計」を削除します。\n'
+        'ペット・もちもの・連続記録はそのまま残ります。\n\n'
+        'ヘルスケア／ヘルスコネクトの歩数は消えません。'
+        '今日からまた数え直します。',
+        style: TextStyle(fontSize: 14, height: 1.6),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('キャンセル'),
+        ),
+        TextButton(
+          onPressed: () async {
+            final messenger = ScaffoldMessenger.of(context);
+            Navigator.of(context).pop();
+            await ref.read(gameActionsProvider).eraseHealthData();
+            messenger.showSnackBar(
+              const SnackBar(
+                content: Text('✓ 歩数の記録を削除しました'),
+                duration: Duration(seconds: 2),
+              ),
+            );
+          },
+          style: TextButton.styleFrom(foregroundColor: Colors.red),
+          child: const Text('削除する'),
         ),
       ],
     ),

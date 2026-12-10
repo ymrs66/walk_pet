@@ -38,21 +38,20 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
 
   // 画面を閉じた後に報酬の通知が届いても渡せるよう、使うものを先に取っておく
   late final RewardedRewardFlow _rewardFlow = () {
-    final repo = ref.read(gameRepositoryProvider);
-    final inventory = ref.read(inventoryProvider.notifier);
+    final store = ref.read(gameStoreProvider);
     return RewardedRewardFlow(
-      limiter: ref.read(rewardedAdLimiterProvider),
-      showAd: () => _adService.showRewarded(onLateReward: _onLateReward),
-      grantFood: (foodId) async {
-        await repo.addFood(foodId);
-        inventory.refresh();
-      },
+      canWatch: () => ref.read(adRewardsRemainingProvider) > 0,
+      // 視聴ごとの ID を、後から届く報酬の通知にも渡す（同じ視聴の報酬は 1 回だけ）
+      showAd: (sessionId) => _adService.showRewarded(
+          onLateReward: () => _onLateReward(sessionId)),
+      grant: (sessionId, foodId) =>
+          store.grantAdReward(sessionId: sessionId, foodId: foodId),
     );
   }();
 
   /// 「途中で閉じた」と判断した後に、最後まで見た通知が届いたとき
-  Future<void> _onLateReward() async {
-    final result = await _rewardFlow.grantLateReward();
+  Future<void> _onLateReward(String sessionId) async {
+    final result = await _rewardFlow.grantLateReward(sessionId);
     if (!mounted) return;
     setState(() {});
     final message = rewardFlowMessage(result);
@@ -100,7 +99,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: RewardedAdButton(
-                remaining: ref.watch(rewardedAdLimiterProvider).remainingToday,
+                remaining: ref.watch(adRewardsRemainingProvider),
                 onPressed: _watchRewardedAd,
               ),
             ),
@@ -414,6 +413,7 @@ String? rewardFlowMessage(RewardFlowResult result) {
     case RewardFlowStatus.failed:
       return '動画を表示できませんでした（回数は減っていません）';
     case RewardFlowStatus.busy:
+    case RewardFlowStatus.alreadyGranted:
       return null;
   }
 }

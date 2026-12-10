@@ -256,7 +256,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   ) {
     // 許可済み → 歩数表示
     if (permissionStatus.canReadSteps) {
-      return StepSection(stepAsync: stepAsync, streak: streak, totalSteps: totalSteps);
+      return StepSection(
+        stepAsync: stepAsync,
+        streak: streak,
+        totalSteps: totalSteps,
+        totalSince: ref.watch(gameStateProvider.select((s) => s.stepsCountedSince)),
+      );
     }
 
     // 確認中

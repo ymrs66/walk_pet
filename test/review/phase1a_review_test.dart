@@ -15,6 +15,7 @@ import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/home_screen.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/legacy_reward_flow.dart';
 import '../helpers/fake_health_repository.dart';
 import '../helpers/test_harness.dart';
 
@@ -104,7 +105,7 @@ void main() {
       final prefs = await preparePrefs();
       final limiter = RewardedAdLimiter(prefs);
       final granted = <String>[];
-      final flow = RewardedRewardFlow(
+      final flow = legacyRewardFlow(
         limiter: limiter,
         showAd: () async => RewardedAdOutcome.closedWithoutReward,
         grantFood: (id) async => granted.add(id),
@@ -119,7 +120,7 @@ void main() {
       final prefs = await preparePrefs();
       final limiter = RewardedAdLimiter(prefs);
       final granted = <String>[];
-      final flow = RewardedRewardFlow(
+      final flow = legacyRewardFlow(
         limiter: limiter,
         showAd: () async => RewardedAdOutcome.earned,
         grantFood: (id) async => granted.add(id),
@@ -127,16 +128,32 @@ void main() {
       await flow.run();
       await flow.run();
       await flow.run();
-      // 3回目の後で遅れて届いた通知（別の広告ぶん）
-      await flow.grantLateReward();
+      // 3回目の後で遅れて届いた通知（別の広告ぶん）。
+      // Phase 1b：報酬の通知は広告の視聴ごとの ID と一緒に届く（同じ視聴の報酬は 1 回だけ）
+      await flow.grantLateReward('another-ad');
       expect(granted.length, 4);
       expect(limiter.remainingToday, 0);
+    });
+
+    test('Phase 1b：同じ視聴の報酬の通知が 2 回届いても、食材・回数は 1 回分だけ', () async {
+      final prefs = await preparePrefs();
+      final limiter = RewardedAdLimiter(prefs);
+      final granted = <String>[];
+      final flow = legacyRewardFlow(
+        limiter: limiter,
+        showAd: () async => RewardedAdOutcome.earned,
+        grantFood: (id) async => granted.add(id),
+      );
+      expect((await flow.run()).status, RewardFlowStatus.granted);
+      expect((await flow.grantLateReward()).status, RewardFlowStatus.alreadyGranted);
+      expect(granted.length, 1);
+      expect(limiter.remainingToday, 2);
     });
 
     test('視聴中に日付が変わった：渡した日（新しい日）の1回として数える', () async {
       final prefs = await preparePrefs();
       final limiter = RewardedAdLimiter(prefs);
-      final flow = RewardedRewardFlow(
+      final flow = legacyRewardFlow(
         limiter: limiter,
         showAd: () async {
           clock.setTo(DateTime(2026, 12, 10, 0, 1)); // 視聴中に日付が変わる

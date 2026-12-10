@@ -35,11 +35,15 @@ class StepSection extends ConsumerWidget {
   final StreakState streak;
   final int totalSteps;
 
+  /// 合計歩数を数え直した日（機種変更・復元、歩数の記録の削除の後。報告書61 H1）
+  final String? totalSince;
+
   const StepSection({
     super.key,
     required this.stepAsync,
     required this.streak,
     required this.totalSteps,
+    this.totalSince,
   });
 
   @override
@@ -226,9 +230,21 @@ class StepSection extends ConsumerWidget {
                 style: TextStyle(fontSize: 12, color: Colors.green.shade600),
               ),
             ],
+            // 機種変更などで数え直した場合は、いつから数えているかを書く（ペットは引き継がれている）
+            if (totalSince != null)
+              Text(
+                '（合計は ${sinceLabel(totalSince!)} から数えています）',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              ),
           ],
         ),
       ),
     );
   }
+}
+
+/// yyyy-MM-dd → 「12月10日」
+String sinceLabel(String date) {
+  final d = DateTime.tryParse(date);
+  return d == null ? date : '${d.month}月${d.day}日';
 }

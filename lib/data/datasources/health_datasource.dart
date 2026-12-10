@@ -287,6 +287,20 @@ class HealthDatasource {
     }
   }
 
+  /// [start]〜[end] の歩数合計（歩数台帳の取り直し用。Phase 1b）。
+  /// 取得に失敗したときは null（0 歩とは区別する）。データがない区間は 0。
+  Future<int?> getTotalStepsInRange(DateTime start, DateTime end) async {
+    try {
+      await configure();
+      final steps = await _health.getTotalStepsInInterval(start, end);
+      debugPrint('[HealthDatasource] getTotalStepsInRange($start, $end) → $steps 歩');
+      return steps;
+    } catch (e) {
+      debugPrint('[HealthDatasource] getTotalStepsInRange() error: $e');
+      return null;
+    }
+  }
+
   // =============================================================
   // Health Connect ヘルパー (Android 専用)
   // =============================================================

@@ -35,7 +35,8 @@ class GameDbReader {
 
   /// 食材 ID → 個数（0 個のものは含めない）
   static Future<Map<String, int>> readInventory(DatabaseExecutor db) async {
-    final rows = await db.query('inventory', where: 'count > 0', orderBy: 'item_id');
+    // 追加した順（旧データのリストの順番と同じ。0 個になって消えた食材は、次に入ったときに最後へ）
+    final rows = await db.query('inventory', where: 'count > 0', orderBy: 'rowid');
     return {for (final r in rows) r['item_id'] as String: r['count'] as int};
   }
 
@@ -43,7 +44,10 @@ class GameDbReader {
   static Future<Set<String>> readRewardClaims(
       DatabaseExecutor db, String date) async {
     final rows = await db.query('grants',
-        columns: ['item_id'], where: "kind = 'reward' AND local_date = ?", whereArgs: [date]);
+        columns: ['item_id'],
+        where: "kind = 'reward' AND local_date = ?",
+        whereArgs: [date],
+        orderBy: 'rowid');
     return {for (final r in rows) r['item_id'] as String};
   }
 

@@ -1,0 +1,126 @@
+import 'package:flutter/foundation.dart';
+
+import '../models/daily_reward_state.dart';
+import '../models/inventory_item.dart';
+import '../models/pet.dart';
+import '../models/step_state.dart';
+import '../models/streak_state.dart';
+import '../repositories/health_repository.dart';
+import '../../domain/services/streak_service.dart';
+
+/// 画面に出すゲームの状態（ある時点の DB の内容をまとめて読んだもの）。
+///
+/// [revision] はデータの版。新しい版の状態だけを画面に反映し、
+/// 古い状態で新しい状態を上書きしない（[GameStore] が守る）。
+@immutable
+class GameSnapshot {
+  const GameSnapshot({
+    required this.pet,
+    required this.lastFedAt,
+    required this.inventory,
+    required this.rewardState,
+    required this.streak,
+    required this.totalSteps,
+    required this.adRewardsToday,
+    required this.revision,
+    this.stepsCountedSince,
+  });
+
+  final Pet pet;
+  final DateTime? lastFedAt;
+  final List<InventoryItem> inventory;
+
+  /// 今日のおみやげの受け取り状態
+  final DailyRewardState rewardState;
+  final StreakState streak;
+
+  /// これまでの合計歩数（表示用）
+  final int totalSteps;
+
+  /// 今日、動画広告で食材を受け取った回数
+  final int adRewardsToday;
+  final int revision;
+
+  /// 合計歩数を数え直した日（機種変更・復元、健康データの削除の後）。ふだんは null
+  final String? stepsCountedSince;
+
+  GameSnapshot withRevision(int revision) => GameSnapshot(
+    pet: pet,
+    lastFedAt: lastFedAt,
+    inventory: inventory,
+    rewardState: rewardState,
+    streak: streak,
+    totalSteps: totalSteps,
+    adRewardsToday: adRewardsToday,
+    revision: revision,
+    stepsCountedSince: stepsCountedSince,
+  );
+}
+
+/// 動画広告の報酬を渡した結果
+enum AdGrantResult {
+  granted,
+
+  /// 同じ視聴の報酬はもう渡している（SDK の通知が 2 回届いた）
+  duplicate,
+}
+
+/// ゲームデータの読み書きの入口（Phase 1b）。
+///
+/// - [DbGameStore]：SQLite（通常はこちら）。1 つの操作が 1 つのトランザクション。
+/// - [LegacyGameStore]：旧データ（SharedPreferences）。移行がまだ成功していないときだけ使う。
+///
+/// どちらも、書き込みの後に新しい [snapshot] を [onChanged] で知らせる。
+abstract class GameStore {
+  GameSnapshot get snapshot;
+
+  /// 状態が変わったときに呼ばれる
+  void Function(GameSnapshot snapshot)? onChanged;
+
+  /// SQLite で動いているか
+  bool get usesDatabase;
+
+  /// 読み直す（日付が変わって「今日」の値が変わったときなど）
+  Future<void> reload();
+
+  /// 変身の期限が切れていれば元に戻す。戻したら true
+  Future<bool> expireFormIfNeeded();
+
+  /// ごはん（食材を 1 つ減らし、ペットが変わる。最後に食べた時刻も記録）
+  Future<bool> feed(String foodId);
+
+  /// おみやげを受け取る（[stepsDate] の歩数 [steps] が条件を満たし、今日まだ受け取っていない場合）
+  Future<bool> claimReward(String foodId, int steps, String stepsDate);
+
+  /// 名前を変える。保存した名前を返す
+  Future<String> rename(String input);
+
+  /// 取得した歩数を記録する（失敗も記録する）。今日以外の日付も受け付ける。
+  Future<void> recordSteps(StepState steps, HealthRepository health);
+
+  /// 取得できていない日・取得に失敗した日・まだ確定していない日の歩数を取り直す
+  Future<void> backfillSteps(HealthRepository health);
+
+  /// 今日の歩数で連続記録を更新し、ボーナスを付与する（1 回だけ）。付与したボーナスを返す
+  Future<List<StreakBonus>> updateStreak(int todaySteps, String date);
+
+  /// 動画広告の報酬。[sessionId] は広告の視聴ごとの ID（同じ視聴の報酬は 1 回だけ）。
+  /// 1 日の上限は広告を表示する前に確かめる（見始めた広告は、最後まで見れば渡す）。
+  Future<AdGrantResult> grantAdReward({
+    required String sessionId,
+    required String foodId,
+  });
+
+  /// データのリセット（ペット・もちもの・記録・歩数を初期状態に）
+  Future<void> resetGameData();
+
+  /// 健康データ（日別の歩数・累計）だけを削除する
+  Future<void> eraseHealthData();
+
+  // --- デバッグ用 ---
+  Future<void> debugAddExp(int amount);
+  Future<void> debugAddFood(String foodId);
+  Future<void> debugSetForm(PetForm form);
+  Future<void> debugClearForm();
+  Future<void> debugResetTodayRewards();
+}

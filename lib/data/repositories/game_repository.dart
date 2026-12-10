@@ -6,14 +6,8 @@ import '../models/pet.dart';
 import '../models/inventory_item.dart';
 import '../models/daily_reward_state.dart';
 import '../models/food.dart';
+import '../../domain/services/feed_rules.dart';
 import '../../domain/services/pet_name.dart';
-
-/// ランダム変身の候補
-const _transformableForms = [
-  PetForm.fairy,
-  PetForm.werewolf,
-  PetForm.dwarf,
-];
 
 /// ゲームデータ操作リポジトリ
 class GameRepository {
@@ -181,47 +175,9 @@ class GameRepository {
       return (pet: loadPet(), inventory: items, success: false);
     }
 
-    Pet updatedPet;
-
-    switch (food.kind) {
-      case FoodKind.normal:
-        // 通常食材: EXP加算 + Stage自動更新（従来通り）
-        final pet = loadPet();
-        updatedPet = pet.copyWith(exp: pet.exp + food.expValue);
-
-        // 変身中に通常食材を食べたら変身期限をリフレッシュ（現在から3日後）
-        if (updatedPet.isTransformed) {
-          final extendedUntil =
-              AppClock.now().add(const Duration(days: 3)).toIso8601String();
-          updatedPet = updatedPet.copyWith(formUntilDate: extendedUntil);
-        }
-        await savePet(updatedPet);
-        break;
-
-      case FoodKind.transformRandom:
-        // ランダム変身: EXPは加算しない
-        final selectedForm =
-            _transformableForms[_random.nextInt(_transformableForms.length)];
-        final until =
-            AppClock.now().add(const Duration(days: 3)).toIso8601String();
-        updatedPet = loadPet().copyWith(
-          form: selectedForm,
-          formUntilDate: until,
-        );
-        await savePet(updatedPet);
-        break;
-
-      case FoodKind.transformFixed:
-        // 確定変身: targetForm が指定されている場合のみ（上で確認済み）
-        final until =
-            AppClock.now().add(const Duration(days: 3)).toIso8601String();
-        updatedPet = loadPet().copyWith(
-          form: food.targetForm,
-          formUntilDate: until,
-        );
-        await savePet(updatedPet);
-        break;
-    }
+    // ペットの変化（規則は FeedRules。旧データと SQLite で共通）
+    final updatedPet = FeedRules.apply(loadPet(), food, AppClock.now(), _random)!;
+    await savePet(updatedPet);
 
     // 最後に食材を減らす
     final consumeResult = await consumeFood(foodId);

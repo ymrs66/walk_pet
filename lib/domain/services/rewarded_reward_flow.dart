@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'rewarded_ad_limiter.dart';
+import '../../data/store/game_store.dart';
 
 /// 動画広告を表示した結果（AdService から返る）
 enum RewardedAdOutcome {
@@ -73,6 +73,9 @@ enum RewardFlowStatus {
 
   /// すでに表示中（二重タップ）
   busy,
+
+  /// 同じ広告の報酬はもう渡している（通知が 2 回届いた）
+  alreadyGranted,
 }
 
 class RewardFlowResult {
@@ -84,36 +87,58 @@ class RewardFlowResult {
   const RewardFlowResult(this.status, [this.foodId]);
 }
 
-/// 動画で食材をもらう流れ（Phase 1a 手順12）
+/// 動画で食材をもらう流れ（Phase 1a 手順12、Phase 1b で視聴ごとの ID を追加）
 ///
-/// 広告SDKに依存する部分（[showAd]）と、食材を渡す部分（[grantFood]）を外から渡すため、
+/// 広告SDKに依存する部分（[showAd]）と、食材を渡す部分（[grant]）を外から渡すため、
 /// Windows の自動テストで成功・失敗・キャンセル・上限・日付変更を確かめられる。
+///
+/// - 広告を表示するたびに **視聴ごとの ID** を作る。報酬はその ID で 1 回だけ渡す
+///   （SDK の通知が 2 回届いても、保存先が二重に渡さない）。
+/// - 1 日の上限は、広告を表示する前に確かめる（見始めた広告は、最後まで見れば必ず渡す）。
 class RewardedRewardFlow {
   /// もらえる食材（変わらず、ふつうの食材3種からランダム）
   static const rewardFoods = ['kinomi', 'ninjin', 'osakana'];
 
-  final RewardedAdLimiter limiter;
-  final Future<RewardedAdOutcome> Function() showAd;
-  final Future<void> Function(String foodId) grantFood;
+  /// 今日まだ見られるか
+  final bool Function() canWatch;
+
+  /// 広告を表示する（[sessionId] はこの視聴の ID）
+  final Future<RewardedAdOutcome> Function(String sessionId) showAd;
+
+  /// 食材を渡し、回数を数える（同じ [sessionId] では 1 回だけ）
+  final Future<AdGrantResult> Function(String sessionId, String foodId) grant;
+
   final math.Random _random;
+  final String Function() _newSessionId;
 
   bool _running = false;
+  String? _lastSessionId;
 
   RewardedRewardFlow({
-    required this.limiter,
+    required this.canWatch,
     required this.showAd,
-    required this.grantFood,
+    required this.grant,
     math.Random? random,
-  }) : _random = random ?? math.Random();
+    String Function()? newSessionId,
+  })  : _random = random ?? math.Random(),
+        _newSessionId = newSessionId ?? _randomId;
+
+  static String _randomId() {
+    final r = math.Random.secure();
+    return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
 
   Future<RewardFlowResult> run() async {
     if (_running) return const RewardFlowResult(RewardFlowStatus.busy);
-    if (!limiter.canWatch) {
+    if (!canWatch()) {
       return const RewardFlowResult(RewardFlowStatus.limitReached);
     }
     _running = true;
     try {
-      final outcome = await showAd();
+      final sessionId = _newSessionId();
+      _lastSessionId = sessionId;
+      final outcome = await showAd(sessionId);
       switch (outcome) {
         case RewardedAdOutcome.notReady:
           return const RewardFlowResult(RewardFlowStatus.notReady);
@@ -122,7 +147,7 @@ class RewardedRewardFlow {
         case RewardedAdOutcome.closedWithoutReward:
           return const RewardFlowResult(RewardFlowStatus.cancelled);
         case RewardedAdOutcome.earned:
-          return await _grant();
+          return await _grant(sessionId);
       }
     } finally {
       _running = false;
@@ -131,13 +156,17 @@ class RewardedRewardFlow {
 
   /// 「途中で閉じた」と判断した後に、報酬の通知が届いたとき（その広告1回につき1回だけ呼ばれる）。
   /// 最後まで見ているので、上限にかかわらず渡す（見始めた時点では上限前だったため）。
-  Future<RewardFlowResult> grantLateReward() => _grant();
+  /// [sessionId] を省略すると、最後に表示した広告の視聴として扱う。
+  Future<RewardFlowResult> grantLateReward([String? sessionId]) =>
+      _grant(sessionId ?? _lastSessionId ?? _newSessionId());
 
-  Future<RewardFlowResult> _grant() async {
+  Future<RewardFlowResult> _grant(String sessionId) async {
     final foodId = rewardFoods[_random.nextInt(rewardFoods.length)];
-    // 食材を渡してから回数を数える（渡せなかったときは回数を減らさない）
-    await grantFood(foodId);
-    await limiter.recordRewardGranted();
-    return RewardFlowResult(RewardFlowStatus.granted, foodId);
+    switch (await grant(sessionId, foodId)) {
+      case AdGrantResult.granted:
+        return RewardFlowResult(RewardFlowStatus.granted, foodId);
+      case AdGrantResult.duplicate:
+        return const RewardFlowResult(RewardFlowStatus.alreadyGranted);
+    }
   }
 }

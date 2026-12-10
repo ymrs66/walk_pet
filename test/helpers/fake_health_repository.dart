@@ -48,6 +48,16 @@ class FakeHealthRepository implements HealthRepository {
   /// 1回だけ使う結果の予約（先頭から順に消費。空なら steps/outcome を使う）
   final List<({FakeStepOutcome outcome, int steps})> _queue = [];
 
+  /// 日付ごとの歩数（ヘルスケアに記録されている値）。今日の取得に成功すると、その日の値が更新される。
+  /// 過去の日を取り直す（[getStepsInRange]）と、ここの値を返す（なければ 0 歩）。
+  final Map<String, int> history = {};
+
+  /// 取り直しで失敗させる日付
+  final Set<String> failingDates = {};
+
+  /// 取り直しの呼び出しの記録（日付）
+  final List<String> rangeCalls = [];
+
   int getTodayStepsCalls = 0;
   int checkPermissionCalls = 0;
   int requestPermissionCalls = 0;
@@ -83,6 +93,7 @@ class FakeHealthRepository implements HealthRepository {
           : (outcome: outcome, steps: steps);
       switch (next.outcome) {
         case FakeStepOutcome.success:
+          history[date] = next.steps;
           return StepState(date: date, steps: next.steps);
         case FakeStepOutcome.failure:
           return StepState(date: date, steps: 0, loadFailed: true);
@@ -90,6 +101,14 @@ class FakeHealthRepository implements HealthRepository {
     } finally {
       inFlight--;
     }
+  }
+
+  @override
+  Future<int?> getStepsInRange(DateTime start, DateTime end) async {
+    final date = _ymd(start);
+    rangeCalls.add(date);
+    if (failingDates.contains(date)) return null;
+    return history[date] ?? 0;
   }
 
   @override

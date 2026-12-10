@@ -297,6 +297,17 @@ class GameDatabase {
     });
   }
 
+  /// 読む（書き込まない）。[body] は 1 つのトランザクションの中で実行するので、
+  /// 途中で別の書き込みが割り込まない（読んだ値どうしが食い違わない）。データの版も一緒に返す。
+  Future<WriteResult<T>> read<T>(Future<T> Function(Transaction t) body) {
+    return _db.transaction((txn) async {
+      final value = await body(txn);
+      final rev = (await txn.rawQuery('SELECT revision FROM meta WHERE id = 1'))
+          .first['revision'] as int;
+      return WriteResult(value, rev);
+    });
+  }
+
   static void _crashHook(String point) {
     if (debugCrashAt == point) throw SimulatedCrash(point);
   }
@@ -403,9 +414,11 @@ class SnapshotRevisionGate {
   int _current = -1;
   int get current => _current;
 
-  /// 受け入れてよければ true（版を進める）
-  bool accept(int revision) {
-    if (revision <= _current) return false;
+  /// 受け入れてよければ true（版を進める）。
+  ///
+  /// [allowSame]：同じ版の読み直し（日付が変わって「今日」の値が変わった場合など）も受け入れる。
+  bool accept(int revision, {bool allowSame = false}) {
+    if (revision < _current || (revision == _current && !allowSame)) return false;
     _current = revision;
     return true;
   }

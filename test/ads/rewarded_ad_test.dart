@@ -13,6 +13,7 @@ import 'package:walk_pet/domain/services/rewarded_reward_flow.dart';
 import 'package:walk_pet/presentation/screens/inventory_screen.dart';
 
 import '../helpers/fake_clock.dart';
+import '../helpers/legacy_reward_flow.dart';
 import '../helpers/test_harness.dart';
 
 void main() {
@@ -24,7 +25,7 @@ void main() {
   late int adShown;
 
   RewardedRewardFlow flow({Future<void> Function(String)? grant}) =>
-      RewardedRewardFlow(
+      legacyRewardFlow(
         limiter: limiter,
         showAd: () async {
           adShown++;
@@ -132,7 +133,7 @@ void main() {
 
   test('表示中にもう一度押しても、広告は1回だけ（二重タップ）', () async {
     final gate = Completer<RewardedAdOutcome>();
-    final f = RewardedRewardFlow(
+    final f = legacyRewardFlow(
       limiter: limiter,
       showAd: () {
         adShown++;

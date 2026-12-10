@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart';
+import 'app_startup.dart';
 import 'data/datasources/local_datasource.dart';
+import 'data/db/storage_bootstrap.dart';
+import 'data/db/storage_locations.dart';
 import 'presentation/providers/providers.dart';
 import 'presentation/screens/onboarding_screen.dart';
+import 'presentation/screens/recovery_screen.dart';
 import 'presentation/screens/title_screen.dart';
 
 void main() async {
@@ -25,14 +30,74 @@ void main() async {
     debugPrint('[main] 保存データの控えの作成に失敗: $e');
   }
 
-  runApp(
-    ProviderScope(
+  runApp(AppRoot(prefs: prefs, startup: await _startStorage(prefs)));
+}
+
+/// 保存先（SQLite）の準備。Phase 1b
+Future<StartupResult> _startStorage(SharedPreferences prefs) async {
+  final r = await AppStartup.run(
+    prefs: prefs,
+    factory: databaseFactory,
+    locate: PlatformStorageLocations.resolve,
+  );
+  debugPrint('[main] 保存先: ${r.mode}（${r.reason}）${r.elapsed.inMilliseconds}ms');
+  return r;
+}
+
+/// 保存先の準備の結果で、ゲームか復旧の画面を出す
+class AppRoot extends StatefulWidget {
+  const AppRoot({super.key, required this.prefs, required this.startup});
+
+  final SharedPreferences prefs;
+  final StartupResult startup;
+
+  @override
+  State<AppRoot> createState() => _AppRootState();
+}
+
+class _AppRootState extends State<AppRoot> {
+  late StartupResult _startup = widget.startup;
+  int _generation = 0;
+
+  Future<void> _retry() async {
+    final r = await _startStorage(widget.prefs);
+    if (mounted) {
+      setState(() {
+        _startup = r;
+        _generation++;
+      });
+    }
+  }
+
+  Future<void> _restartFromLegacy() async {
+    await StorageBootstrap.restartFromLegacy(
+        locations: _startup.locations!, prefs: widget.prefs);
+    await _retry();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_startup.mode == StorageMode.recovery) {
+      return MaterialApp(
+        title: 'あるくペット',
+        debugShowCheckedModeBanner: false,
+        home: RecoveryScreen(
+          onRetry: _retry,
+          onRestartFromLegacy:
+              _startup.canRestartFromLegacy ? _restartFromLegacy : null,
+        ),
+      );
+    }
+    return ProviderScope(
+      key: ValueKey(_generation),
       overrides: [
-        sharedPreferencesProvider.overrideWithValue(prefs),
+        sharedPreferencesProvider.overrideWithValue(widget.prefs),
+        if (_startup.store != null)
+          gameStoreProvider.overrideWithValue(_startup.store!),
       ],
       child: const WalkPetApp(),
-    ),
-  );
+    );
+  }
 }
 
 class WalkPetApp extends ConsumerWidget {

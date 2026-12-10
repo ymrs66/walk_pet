@@ -2,7 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/app_startup.dart';
+import 'package:walk_pet/data/db/storage_bootstrap.dart';
+import 'package:walk_pet/data/db/storage_locations.dart';
+import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
+
+import '../db/db_test_support.dart';
 
 import 'fake_health_repository.dart';
 
@@ -27,6 +33,44 @@ ProviderContainer createContainer({
   );
   addTearDown(container.dispose);
   return container;
+}
+
+/// SQLite で動くコンテナ（Phase 1b）。本番の起動処理（[AppStartup]）と同じく、
+/// 旧データ（[prefs]）からの移行も行う。[locations] を同じにして呼び直すと「再起動」になる
+/// （前のコンテナの DB は [closeDbContainer] で閉じておく）。
+Future<ProviderContainer> createDbContainer({
+  required SharedPreferences prefs,
+  required FakeHealthRepository health,
+  required StorageLocations locations,
+}) async {
+  final r = await AppStartup.run(
+    prefs: prefs,
+    factory: testDbFactory,
+    locate: () async => locations,
+  );
+  expect(r.mode, StorageMode.database, reason: r.reason);
+  final store = r.store! as DbGameStore;
+  addTearDown(() async {
+    try {
+      await store.db.close();
+    } catch (_) {}
+  });
+  final container = ProviderContainer(
+    overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
+      healthRepositoryProvider.overrideWithValue(health),
+      gameStoreProvider.overrideWithValue(store),
+    ],
+  );
+  addTearDown(container.dispose);
+  return container;
+}
+
+/// SQLite のコンテナを閉じる（アプリの終了・強制終了の後の再起動の前に）
+Future<void> closeDbContainer(ProviderContainer c) async {
+  final store = c.read(gameStoreProvider) as DbGameStore;
+  c.dispose();
+  await store.db.close();
 }
 
 /// 広告 SDK（google_mobile_ads）のプラットフォーム呼び出しを、

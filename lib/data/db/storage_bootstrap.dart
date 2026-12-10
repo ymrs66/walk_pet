@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
@@ -83,20 +85,18 @@ class BootstrapResult {
   final String reason;
 }
 
-/// 起動時に DB を開き、必要なら移行する。
-///
-/// **Phase 1b の 1b-3 時点では、アプリの起動処理（main）からはまだ呼ばない**
-/// （ゲームの処理が SharedPreferences を使っている間に移行すると、DB の内容がすぐ古くなるため。
-/// 1b-4 でゲームの処理を DB に切り替えるときに組み込む。報告書64）。
+/// SharedPreferences の「移行に成功した」補助の印があるか
+bool prefsSaysMigrated(SharedPreferences prefs) =>
+    (prefs.get(LegacyKeys.schemaVersion) is int) &&
+    (prefs.getInt(LegacyKeys.schemaVersion)! >= 2);
+
+/// 起動時に DB を開き、必要なら移行する（起動処理は `AppStartup`）。
 class StorageBootstrap {
   static Future<BootstrapResult> start({
     required DatabaseFactory factory,
     required StorageLocations locations,
     required SharedPreferences prefs,
   }) async {
-    final prefsSaysMigrated =
-        (prefs.get(LegacyKeys.schemaVersion) is int) &&
-            (prefs.getInt(LegacyKeys.schemaVersion)! >= 2);
 
     GameDatabase? db;
     DbProbe probe;
@@ -117,7 +117,7 @@ class StorageBootstrap {
     }
 
     final decision = decideStorage(
-        db: probe, dbMigrated: migrated, prefsSaysMigrated: prefsSaysMigrated);
+        db: probe, dbMigrated: migrated, prefsSaysMigrated: prefsSaysMigrated(prefs));
     debugPrint('[StorageBootstrap] ${decision.mode}: ${decision.reason}');
 
     if (decision.mode != StorageMode.database) {
@@ -141,5 +141,24 @@ class StorageBootstrap {
       return BootstrapResult(StorageMode.legacy,
           error: e, reason: '移行に失敗 → 旧データで起動し、次回やり直す');
     }
+  }
+
+  /// 復旧の画面の「移行した時点のデータで再開する」（報告書63 M1。利用者が確認した場合だけ）。
+  ///
+  /// 今の DB のファイル（2 つとも・補助ファイルも）は**消さずに別名で残し**、移行の印を外す。
+  /// 次に [start] を呼ぶと、旧データ（SharedPreferences）から移行し直す。
+  static Future<void> restartFromLegacy({
+    required StorageLocations locations,
+    required SharedPreferences prefs,
+  }) async {
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    for (final base in [locations.gameDbPath, locations.healthDbPath]) {
+      for (final suffix in ['', ...StorageLocations.sidecarSuffixes]) {
+        final f = File('$base$suffix');
+        if (await f.exists()) await f.rename('$base.recovery-$stamp$suffix');
+      }
+    }
+    await prefs.remove(LegacyKeys.schemaVersion);
+    await prefs.remove(LegacyKeys.migratedAt);
   }
 }
