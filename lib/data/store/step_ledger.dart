@@ -29,9 +29,12 @@ class StepLedger {
   /// 1 回の同期で取得する日数の上限（今日を含む。Q3）
   static const maxDaysPerSync = 31;
 
-  /// 過去の日は、その日が終わってから 1 日以上たって取得できたら確定する
-  /// （遅れて同期される歩数＝腕時計などを、それまでは取り直して反映する）
-  static const settleAfter = Duration(days: 1);
+  /// 過去の日は、その日が終わってから 7 日以上たって取得できたら確定する
+  /// （直近 7 日間は、遅れて同期される歩数＝腕時計などを取り直して反映する）
+  static const settleAfter = Duration(days: 7);
+
+  /// 取得できている直近の日を取り直す間隔（毎回すべての日を取得しない）
+  static const refetchInterval = Duration(hours: 6);
 
   /// 取得に失敗し続ける日をあきらめる条件（回数と、何日前か）
   static const giveUpAttempts = 10;
@@ -226,6 +229,8 @@ class StepLedger {
   ///
   /// - まだ取得していない日（新しい日から順）→ 取得に失敗した日・まだ確定していない日
   ///   （前回の取得が古い順）。1 回に `maxDaysPerSync - 1` 日まで。
+  /// - まだ確定していない日（直近 7 日間）のうち、取得できている日は
+  ///   前回の取得から [refetchInterval] たったものだけ。
   /// - 上限を超えた日は次の同期で続きから取る（永久に飛ばさない）。
   static Future<List<BackfillItem>> plan(
     DatabaseExecutor t,
@@ -251,7 +256,14 @@ class StepLedger {
       if (r == null) {
         missing.add(d);
       } else if (r['status'] != 'frozen') {
-        retry.add((d, (r['last_fetched_at'] as String?) ?? ''));
+        final last = (r['last_fetched_at'] as String?) ?? '';
+        // 取得できている日は、前回の取得から一定時間たった日だけ取り直す。
+        // 取得に失敗した日は毎回取り直す。
+        final recent =
+            r['steps'] != null &&
+            last.isNotEmpty &&
+            now.difference(DateTime.parse(last)) < refetchInterval;
+        if (!recent) retry.add((d, last));
       }
       d = _prevDate(d);
     }

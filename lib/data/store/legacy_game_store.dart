@@ -2,6 +2,7 @@ import '../../core/clock.dart';
 import '../../domain/services/rewarded_ad_limiter.dart';
 import '../../domain/services/streak_service.dart';
 import '../datasources/local_datasource.dart';
+import '../db/game_database.dart';
 import '../db/legacy_migrator.dart';
 import '../models/daily_reward_state.dart';
 import '../models/pet.dart';
@@ -14,11 +15,25 @@ import 'game_store.dart';
 ///
 /// **SQLite への移行がまだ成功していないときだけ**使う（移行に失敗した・未移行で DB が読めない）。
 /// 動きは Phase 1a と同じ（複数のキーへの保存。トランザクションはない）。次回の起動で移行をやり直す。
+///
+/// [storesStepHistory] が false のとき（アプリの通常の起動で旧データのまま動く場合）は、
+/// **新しい歩数を SharedPreferences に保存しない**（バックアップの対象になるため）。
+/// 今日の歩数はメモリの中だけで表示に使い、保存済みの旧データの値は移行のために触らない。
+/// true は Phase 1a と同じ保存（テストで Phase 1a の動作を確かめるため）。
 class LegacyGameStore extends GameStore {
-  LegacyGameStore(this._ds, this._limiter, {GameRepository? repository})
-    : _repo = repository ?? GameRepository(_ds) {
+  LegacyGameStore(
+    this._ds,
+    this._limiter, {
+    GameRepository? repository,
+    this.storesStepHistory = true,
+  }) : _repo = repository ?? GameRepository(_ds) {
     _snapshot = _read();
   }
+
+  final bool storesStepHistory;
+
+  /// [storesStepHistory] が false のときの今日の歩数（保存しない）
+  ({String date, int steps})? _memoryToday;
 
   final LocalDatasource _ds;
   final RewardedAdLimiter _limiter;
@@ -41,10 +56,18 @@ class LegacyGameStore extends GameStore {
     inventory: _repo.loadInventory(),
     rewardState: _todayRewardState(),
     streak: _ds.loadStreak(),
-    totalSteps: _repo.loadTotalSteps(_repo.todaySnapshotSteps()),
+    totalSteps: _repo.loadTotalSteps(_todaySteps()),
     adRewardsToday: _limiter.watchedToday(),
     revision: _revision,
   );
+
+  int _todaySteps() {
+    final saved = _repo.todaySnapshotSteps();
+    final m = _memoryToday;
+    if (storesStepHistory || m == null) return saved;
+    if (m.date != GameDatabase.dateString(AppClock.now())) return saved;
+    return m.steps > saved ? m.steps : saved;
+  }
 
   /// 保存されている受け取り状態が前の日のものなら、今日の空の状態として見せる（Phase 1a と同じ）
   DailyRewardState _todayRewardState() {
@@ -96,7 +119,11 @@ class LegacyGameStore extends GameStore {
   Future<void> recordSteps(StepState steps, HealthRepository health) async {
     // 取得に失敗した（R9）→ スナップショットは更新しない（前回取得できた値を残す）
     if (!steps.loadFailed) {
-      await _repo.updateStepSnapshot(steps.steps, date: steps.date);
+      if (storesStepHistory) {
+        await _repo.updateStepSnapshot(steps.steps, date: steps.date);
+      } else {
+        _memoryToday = (date: steps.date, steps: steps.steps);
+      }
     }
     _publish();
   }

@@ -157,6 +157,7 @@ void main() {
       expect(total(), 2700);
       // ヘルスケアの修正で減った
       health.history[day(1)] = 2400;
+      clock.advance(StepLedger.refetchInterval);
       await sync(SyncReason.manual);
       r = await row(day(1));
       expect(r!['steps'], 2400, reason: '実際の値は記録する');
@@ -165,21 +166,53 @@ void main() {
       expect(total(), 2700);
     });
 
-    test('その日が終わって 1 日たってから取得できたら確定し、それ以後は取り直さない', () async {
+    test('直近 7 日間は取り直す。その日が終わって 7 日たってから取得できたら確定し、それ以後は取り直さない', () async {
       health.setSuccess(2000);
       await sync();
-      clock.setTo(DateTime(2026, 12, 2, 23));
-      health.setSuccess(100);
-      await sync();
-      expect((await row(day(1)))!['status'], 'open', reason: '翌日の間はまだ確定しない');
-      clock.setTo(DateTime(2026, 12, 3, 9));
+      for (var d = 2; d <= 8; d++) {
+        clock.setTo(DateTime(2026, 12, d, 9));
+        health.history[day(1)] = 2000 + d * 100; // 遅れて届き続ける
+        health.setSuccess(10);
+        await sync();
+        expect(
+          (await row(day(1)))!['status'],
+          'open',
+          reason: '12/$d：まだ 7 日たっていない',
+        );
+      }
+      expect((await row(day(1)))!['counted_steps'], 2800);
+      clock.setTo(DateTime(2026, 12, 9, 9));
+      health.history[day(1)] = 2900;
       await sync(SyncReason.manual);
       expect((await row(day(1)))!['status'], 'frozen');
+      expect((await row(day(1)))!['counted_steps'], 2900);
       health.history[day(1)] = 9999;
       health.rangeCalls.clear();
+      clock.advance(const Duration(days: 1));
       await sync(SyncReason.manual);
       expect(health.rangeCalls, isNot(contains(day(1))));
-      expect((await row(day(1)))!['counted_steps'], 2000);
+      expect((await row(day(1)))!['counted_steps'], 2900);
+    });
+
+    test('取得できている直近の日は、前回の取得から 6 時間たつまで取り直さない（失敗した日は毎回取り直す）', () async {
+      health.setSuccess(2000);
+      await sync();
+      clock.setTo(DateTime(2026, 12, 2, 9));
+      health.failingDates.add(day(1));
+      health.setSuccess(10);
+      await sync(); // 12/1 の取り直しに失敗（前の値 2000 は残る）
+      clock.setTo(DateTime(2026, 12, 3, 9));
+      health.failingDates.clear();
+      health.history.addAll({day(1): 2100, day(2): 500});
+      await sync();
+      expect((await row(day(2)))!['counted_steps'], 500);
+      health.rangeCalls.clear();
+      clock.advance(const Duration(hours: 1));
+      await sync(SyncReason.manual);
+      expect(health.rangeCalls, isEmpty, reason: '1 時間後：取り直さない');
+      clock.advance(StepLedger.refetchInterval);
+      await sync(SyncReason.manual);
+      expect(health.rangeCalls.toSet(), {day(1), day(2)});
     });
   });
 

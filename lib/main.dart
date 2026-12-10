@@ -7,6 +7,7 @@ import 'app_startup.dart';
 import 'data/datasources/local_datasource.dart';
 import 'data/db/storage_bootstrap.dart';
 import 'data/db/storage_locations.dart';
+import 'data/store/legacy_game_store.dart';
 import 'presentation/providers/providers.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/recovery_screen.dart';
@@ -93,7 +94,17 @@ class _AppRootState extends State<AppRoot> {
       overrides: [
         sharedPreferencesProvider.overrideWithValue(widget.prefs),
         if (_startup.store != null)
-          gameStoreProvider.overrideWithValue(_startup.store!),
+          gameStoreProvider.overrideWithValue(_startup.store!)
+        else
+          // 旧データのまま動く：新しい歩数はバックアップ対象の場所に保存しない
+          gameStoreProvider.overrideWith(
+            (ref) => LegacyGameStore(
+              ref.watch(localDatasourceProvider),
+              ref.watch(rewardedAdLimiterProvider),
+              repository: ref.watch(gameRepositoryProvider),
+              storesStepHistory: false,
+            ),
+          ),
       ],
       child: const WalkPetApp(),
     );

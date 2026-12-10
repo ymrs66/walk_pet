@@ -370,6 +370,8 @@ class DbGameStore extends GameStore {
         now: AppClock.now().toIso8601String(),
       ),
     );
+    // 歩数の記録もリセットする：健康データ用 DB の古い控えも残さない
+    await GameDatabase.deleteOldHealthCopies(db.locations);
     await reload();
   }
 

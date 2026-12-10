@@ -356,6 +356,22 @@ class GameDatabase {
     });
   }
 
+  /// 健康データ用 DB の古い控え（壊れていて脇に置いたもの `.setaside-*`、
+  /// 復旧の画面で残したもの `.recovery-*`。補助ファイルも）を消す。
+  static Future<void> deleteOldHealthCopies(StorageLocations locations) async {
+    final dir = Directory(p.dirname(locations.healthDbPath));
+    if (!await dir.exists()) return;
+    final base = p.basename(locations.healthDbPath);
+    await for (final e in dir.list()) {
+      final name = p.basename(e.path);
+      if (e is File &&
+          (name.startsWith('$base.setaside-') ||
+              name.startsWith('$base.recovery-'))) {
+        await e.delete();
+      }
+    }
+  }
+
   /// 健康データの完全な削除（プライバシーのための削除）。
   ///
   /// 健康データ用 DB のファイルと補助ファイルを削除して作り直す（行の削除だけでは
@@ -368,16 +384,7 @@ class GameDatabase {
       final f = File('${locations.healthDbPath}$suffix');
       if (await f.exists()) await f.delete();
     }
-    // 脇に置いた古い健康データ用 DB も消す
-    final dir = Directory(p.dirname(locations.healthDbPath));
-    if (await dir.exists()) {
-      final base = p.basename(locations.healthDbPath);
-      await for (final e in dir.list()) {
-        if (e is File && p.basename(e.path).startsWith('$base.setaside-')) {
-          await e.delete();
-        }
-      }
-    }
+    await deleteOldHealthCopies(locations);
     await _configure(_db, locations);
     await _createHealthSchema(_db, pairId);
     await write('eraseHealthData', (w) async {
