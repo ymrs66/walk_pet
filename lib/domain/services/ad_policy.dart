@@ -15,6 +15,7 @@ class AdPolicyConfig {
     this.sessionResetAfter = const Duration(minutes: 30),
     this.minSinceResume = const Duration(seconds: 10),
     this.adExpiry = const Duration(hours: 1),
+    this.maxShowDelay = const Duration(seconds: 1),
     this.retryBackoff = const [
       Duration(minutes: 1),
       Duration(minutes: 2),
@@ -49,6 +50,9 @@ class AdPolicyConfig {
 
   /// 読み込んだ全画面広告を捨てて読み直すまでの時間
   final Duration adExpiry;
+
+  /// 画面の切り替えから表示まで、これより遅れたら出さない（遅れて突然出ないように）
+  final Duration maxShowDelay;
 
   /// 読み込みに失敗したときの再読み込みの間隔（1 回の利用でこの回数まで）
   final List<Duration> retryBackoff;
@@ -107,6 +111,9 @@ enum AdBlock {
   otherFullScreenAd,
   busyScreen,
   notLoaded,
+
+  /// 判定に時間がかかった・アプリが前面にない（画面の切り替えの後に遅れて出さない）
+  tooLate,
 }
 
 /// 「今、インタースティシャルを出してよいか」（広告 SDK に依存しない判定）

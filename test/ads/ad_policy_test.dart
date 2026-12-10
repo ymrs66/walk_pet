@@ -371,6 +371,16 @@ void main() {
       expect(await first, isNull);
     });
 
+    test('画面の切り替えの後、アプリが前面にない → 遅れて突然出さない', () async {
+      expect(
+        await controller().maybeShow(placement: 'p', canStillShow: () => false),
+        AdBlock.tooLate,
+      );
+      expect(ad.shows, 0);
+      expect(gate.busy, isFalse);
+      expect(await controller().maybeShow(placement: 'p'), isNull);
+    });
+
     test('データを初期化しても 1 日の回数は戻らない', () async {
       final ctl = controller();
       for (var i = 0; i < 3; i++) {
@@ -553,6 +563,14 @@ void main() {
     });
   });
 
+  test('同意を変えた後：読み込み済みの広告を捨て、要求してよいときだけ読み直す', () {
+    final r = FakeRewarded();
+    refreshAdsAfterConsentChange(r, null, false);
+    expect((r.discards, r.loads), (1, 0));
+    refreshAdsAfterConsentChange(r, null, true);
+    expect((r.discards, r.loads), (2, 1));
+  });
+
   group('健康データ・本番 ID', () {
     test('広告の要求に健康データ（キーワード・URL など）を入れない', () {
       expect(AdConfig.request.keywords, isNull);
@@ -622,8 +640,13 @@ class FakeRewarded implements RewardedShower {
   VoidCallback? lastLateReward;
   VoidCallback? onShow;
 
+  int discards = 0;
+
   @override
   void loadRewarded() => loads++;
+
+  @override
+  void discardRewarded() => discards++;
 
   @override
   Future<RewardedAdOutcome> showRewarded({

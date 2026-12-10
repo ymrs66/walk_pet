@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../domain/services/ads_bootstrap_service.dart';
 import '../../../domain/services/pet_name.dart';
 import '../../../domain/services/streak_service.dart';
+import '../../providers/ad_providers.dart';
 import '../../providers/providers.dart';
 import '../food_helpers.dart';
 
@@ -202,9 +203,12 @@ void showSettingsDialog(BuildContext context, WidgetRef ref) {
                 color: Colors.blue.shade400,
               ),
               title: const Text('広告のプライバシー設定'),
-              onTap: () {
+              onTap: () async {
                 Navigator.of(context).pop();
-                AdsBootstrapService.showPrivacyOptions();
+                final rewarded = ref.read(rewardedShowerProvider);
+                final interstitial = ref.read(interstitialShowerProvider);
+                final allowed = await AdsBootstrapService.showPrivacyOptions();
+                refreshAdsAfterConsentChange(rewarded, interstitial, allowed);
               },
             ),
           ],

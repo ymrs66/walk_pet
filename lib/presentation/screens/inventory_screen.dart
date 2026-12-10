@@ -51,6 +51,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     controller.maybeShow(
       placement: 'inventory_to_home',
       screenBusy: _celebrated,
+      canStillShow: () =>
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
     );
   }
 

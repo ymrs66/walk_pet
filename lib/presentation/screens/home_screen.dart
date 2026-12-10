@@ -269,7 +269,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         ),
       ),
       // バナー広告：画面の下に固定（スクロールの中には置かない。Phase 1b-Ads）
-      bottomNavigationBar: AnchoredBannerAd(enabled: _adsReady),
+      // ホームが他の画面に隠れている間は破棄し、戻ったら読み直す。
+      // 同意を変えたら（要求してよい場合だけ）読み直す。
+      bottomNavigationBar: ValueListenableBuilder<int>(
+        valueListenable: AdsBootstrapService.consentRevision,
+        builder: (context, revision, _) => ValueListenableBuilder<bool>(
+          valueListenable: AdsBootstrapService.adsAllowed,
+          builder: (context, allowed, _) => AnchoredBannerAd(
+            key: ValueKey(revision),
+            enabled: _adsReady &&
+                allowed &&
+                (ModalRoute.of(context)?.isCurrent ?? true),
+          ),
+        ),
+      ),
     );
   }
 

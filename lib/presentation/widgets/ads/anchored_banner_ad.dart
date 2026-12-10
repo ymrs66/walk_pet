@@ -37,6 +37,14 @@ class _AnchoredBannerAdState extends State<AnchoredBannerAd> {
   @override
   void didUpdateWidget(AnchoredBannerAd oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.enabled) {
+      // 他の画面に隠れた・広告を要求できなくなった → 破棄（戻ったら読み直す）
+      _ad?.dispose();
+      _ad = null;
+      _loaded = false;
+      _requestedWidth = null;
+      return;
+    }
     _loadIfNeeded();
   }
 

@@ -108,13 +108,14 @@ class AdsBootstrapService {
         }
       },
       initSdk: () async {
-        await MobileAds.instance.initialize();
+        // 広告の内容の上限は、初期化より前・どの広告の要求よりも前に設定する
         await MobileAds.instance.updateRequestConfiguration(
           RequestConfiguration(maxAdContentRating: AdConfig.maxAdContentRating),
         );
+        await MobileAds.instance.initialize();
       },
     );
-    _canRequestAds = can;
+    _setCanRequestAds(can);
     try {
       _privacyOptionsRequired = await consent.privacyOptionsRequired();
     } catch (_) {
@@ -158,13 +159,36 @@ class AdsBootstrapService {
     return true;
   }
 
-  /// 設定の「広告のプライバシー設定」
-  static Future<void> showPrivacyOptions() => consent.showPrivacyOptions();
+  /// 広告を要求してよいか（画面が変化を受け取る。同意を変えたときに値が変わる）
+  static final ValueNotifier<bool> adsAllowed = ValueNotifier(false);
+
+  /// 同意を変えた回数（読み込み済みの広告を捨てて読み直すため）
+  static final ValueNotifier<int> consentRevision = ValueNotifier(0);
+
+  static void _setCanRequestAds(bool can) {
+    _canRequestAds = can;
+    adsAllowed.value = can;
+  }
+
+  /// 設定の「広告のプライバシー設定」。閉じた後の「広告を要求してよいか」を返す。
+  /// 同意を変えた場合に備え、読み込み済みの広告は呼ぶ側で捨てて読み直す。
+  static Future<bool> showPrivacyOptions() async {
+    await consent.showPrivacyOptions();
+    bool can;
+    try {
+      can = await consent.canRequestAds();
+    } catch (_) {
+      can = false;
+    }
+    _setCanRequestAds(can && _running != null);
+    consentRevision.value++;
+    return _canRequestAds;
+  }
 
   /// テスト用
   static void debugReset() {
     _running = null;
-    _canRequestAds = false;
+    _setCanRequestAds(false);
     _privacyOptionsRequired = false;
     consent = const UmpAdConsent();
   }

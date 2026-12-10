@@ -54,10 +54,14 @@ class InterstitialController {
   Future<void> recordAction() => tracker.recordAction();
 
   /// 出してよければ出す。出さなかった理由（出したら null）を返す。
+  ///
+  /// [canStillShow] は表示の直前に確かめる（アプリが前面にあるかなど）。
   Future<AdBlock?> maybeShow({
     required String placement,
     bool screenBusy = false,
+    bool Function()? canStillShow,
   }) async {
+    final elapsed = Stopwatch()..start();
     final s = shower;
     if (s == null || !store.usesDatabase) return AdBlock.disabled;
     final now = AppClock.now();
@@ -80,6 +84,12 @@ class InterstitialController {
     if (block != null) {
       debugPrint('[Interstitial] 出さない: ${block.name}');
       return block;
+    }
+    // 画面の切り替えから時間がたった・アプリが前面にない → 遅れて突然出さない
+    if (elapsed.elapsed > policy.config.maxShowDelay ||
+        !(canStillShow?.call() ?? true)) {
+      debugPrint('[Interstitial] 出さない: tooLate');
+      return AdBlock.tooLate;
     }
     if (!gate.tryAcquire()) return AdBlock.otherFullScreenAd;
     final sessionId = _newSessionId();

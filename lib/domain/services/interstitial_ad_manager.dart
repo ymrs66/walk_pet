@@ -93,6 +93,13 @@ class InterstitialAdManager implements InterstitialShower {
     return done.future;
   }
 
+  /// 読み込み済みの広告を捨てる（同意を変えたとき）
+  void discard() {
+    _retryTimer?.cancel();
+    _retries = 0;
+    _discard();
+  }
+
   void _discard() {
     _ad?.dispose();
     _ad = null;

@@ -10,6 +10,9 @@ import 'rewarded_reward_flow.dart';
 abstract class RewardedShower {
   void loadRewarded();
 
+  /// 読み込み済みの広告を捨てる（同意を変えたとき）
+  void discardRewarded();
+
   Future<RewardedAdOutcome> showRewarded({
     VoidCallback? onLateReward,
     VoidCallback? onShowed,

@@ -106,6 +106,13 @@ class AdService implements RewardedShower {
     return session.result;
   }
 
+  /// 読み込み済みの広告を捨てる（同意を変えたとき）
+  @override
+  void discardRewarded() {
+    _rewardedAd?.dispose();
+    _rewardedAd = null;
+  }
+
   /// リワード広告が表示可能か
   bool get isRewardedReady => _rewardedAd != null;
 

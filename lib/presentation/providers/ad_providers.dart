@@ -48,6 +48,20 @@ final interstitialShowerProvider = Provider<InterstitialShower?>((ref) {
   return manager;
 });
 
+/// 同意を変えた後：読み込み済みの広告（前の同意で要求したもの）を捨て、
+/// 広告を要求してよければ読み直す（バナーは画面が読み直す）
+void refreshAdsAfterConsentChange(
+  RewardedShower rewarded,
+  InterstitialShower? interstitial,
+  bool allowed,
+) {
+  rewarded.discardRewarded();
+  if (interstitial is InterstitialAdManager) interstitial.discard();
+  if (!allowed) return;
+  rewarded.loadRewarded();
+  if (interstitial is InterstitialAdManager) interstitial.load();
+}
+
 final interstitialControllerProvider = Provider<InterstitialController>(
   (ref) => InterstitialController(
     store: ref.watch(gameStoreProvider),
