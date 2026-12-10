@@ -83,3 +83,15 @@ flutter_launcher_icons:
   # Web favicon
   web:
     generate: false
+
+# ----- SQLite（Phase 1b）-----
+# sqlite3 パッケージはテスト用（sqflite_common_ffi）の依存。何も指定しないと、
+# アプリ（Android・iOS）にも SQLite のライブラリ（約1.7MB／CPUの種類ごと）が入ってしまう。
+# アプリの sqflite は OS の SQLite を使うので、Android・iOS では入れない（Windows のテストは従来どおり）。
+hooks:
+  user_defines:
+    sqlite3:
+      source:
+        android: system
+        ios: system
+        default: sqlite3
