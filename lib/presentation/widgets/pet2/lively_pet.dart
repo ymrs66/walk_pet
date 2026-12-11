@@ -369,7 +369,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
 
   @override
   void dispose() {
-    widget.controller?._state = null;
+    // ペットを切り替えると、新しいペットが先につながってから古いほうが消える。
+    // 自分がつながっているときだけ外す（新しいペットの操作を消さない）
+    if (widget.controller?._state == this) widget.controller?._state = null;
     WidgetsBinding.instance.removeObserver(this);
     _ambient?.cancel();
     _boostEnd?.cancel();

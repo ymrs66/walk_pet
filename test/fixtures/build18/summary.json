@@ -1,0 +1,74 @@
+{
+  "note": "Build 18 (ab04223) で 2026-12-01〜12-06 に遊んだデータ（テスト用の作り物。報告書 91）",
+  "pets": [
+    {
+      "id": "pet_001",
+      "species": "sanpodori",
+      "name": "ぴよすけ",
+      "stage": "adult",
+      "branch": "genki",
+      "energy": 141000,
+      "affinity": 30,
+      "partner": true
+    },
+    {
+      "id": "pet_a8084ed7d6abdf4175876641ce9caaf3",
+      "species": "arukinoko",
+      "name": "しめじろう",
+      "stage": "egg",
+      "branch": null,
+      "energy": 0,
+      "affinity": 0,
+      "partner": false
+    },
+    {
+      "id": "pet_2b7ac3f288154e4ade63d05b718434ba",
+      "species": "ashipo",
+      "name": "てくた",
+      "stage": "adult",
+      "branch": "kake",
+      "energy": 120000,
+      "affinity": 0,
+      "partner": false
+    }
+  ],
+  "inventory": {
+    "ninjin": 2,
+    "osakana": 6,
+    "kinomi": 6,
+    "mystery_berry": 4
+  },
+  "islandItems": {
+    "kinomi_s": 13,
+    "clover4": 3,
+    "hane": 3,
+    "tane": 9,
+    "kinoko": 1,
+    "yakusou": 3,
+    "happa": 3
+  },
+  "finds": 27,
+  "claimed": 27,
+  "discoveries": [
+    "arukinoko/egg/base",
+    "ashipo/adult/kake",
+    "ashipo/baby/base",
+    "ashipo/child/base",
+    "ashipo/egg/base",
+    "material:clover4",
+    "material:hane",
+    "material:happa",
+    "material:kinoko",
+    "material:kinomi_s",
+    "material:tane",
+    "material:yakusou",
+    "sanpodori/adult/genki",
+    "sanpodori/baby/base",
+    "sanpodori/child/base",
+    "sanpodori/egg/base",
+    "species/arukinoko",
+    "species/ashipo",
+    "species/sanpodori"
+  ],
+  "totalSteps": 71000
+}

@@ -10,6 +10,7 @@ import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/domain/pets/idle_talk.dart';
 import 'package:walk_pet/domain/pets/personality.dart';
+import 'package:walk_pet/domain/pets/pet_assets.dart';
 import 'package:walk_pet/domain/pets/profile.dart';
 import 'package:walk_pet/domain/pets/species.dart';
 import 'package:walk_pet/presentation/providers/ad_providers.dart';
@@ -567,6 +568,42 @@ void main() {
       expect(find.byKey(const Key('achievements')), findsOneWidget);
       await close(tester);
     });
+
+    // Phase 4 総合確認（報告書 91）
+    testWidgets('入口には「目標」の文字も出す', (tester) async {
+      await pumpHome(tester);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('home-achievements')),
+          matching: find.text('目標'),
+        ),
+        findsOneWidget,
+      );
+      await close(tester);
+    });
+  });
+
+  testWidgets('ペットの見た目を作り直しても、操作は新しいほうに届く（古いほうが外さない）', (tester) async {
+    final ctl = LivelyPetController();
+    Widget host(String id) => ProviderScope(
+      child: MaterialApp(
+        home: Center(
+          child: LivelyPet(
+            key: ValueKey(id),
+            pet: pet(id, 'sanpodori', stage: GrowthStage.child),
+            expression: PetExpression.normal,
+            controller: ctl,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(host('a'));
+    await tester.pumpWidget(host('b'));
+    ctl.idle(IdleMotion.nap);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(ctl.napping, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
   });
 
   group('Phase 4h：プロフィール', () {
@@ -625,8 +662,10 @@ void main() {
       required Set<String> found,
       required Set<String> areas,
       List<PetGrowth> pets = const [],
+      Size size = const Size(390, 1400),
+      double textScale = 1,
     }) async {
-      await tester.binding.setSurfaceSize(const Size(390, 1400));
+      await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         ProviderScope(
@@ -635,7 +674,15 @@ void main() {
             islandProvider.overrideWithValue(IslandState(unlocked: areas)),
             petsProvider.overrideWithValue(pets),
           ],
-          child: MaterialApp(home: screen),
+          child: MaterialApp(
+            builder: (c, child) => MediaQuery(
+              data: MediaQuery.of(
+                c,
+              ).copyWith(textScaler: TextScaler.linear(textScale)),
+              child: child!,
+            ),
+            home: screen,
+          ),
         ),
       );
       await tester.pump(const Duration(milliseconds: 100));
@@ -715,6 +762,38 @@ void main() {
       expect(row(tester, 'ability'), contains('まだ わからない'));
       expect(row(tester, 'area'), contains('まだ わからない'));
       expect(row(tester, 'intro'), contains('花の妖精'));
+    });
+
+    testWidgets('小さい画面・文字 2 倍でもはみ出さない（なかま・図鑑）', (tester) async {
+      final p = pet(
+        'x',
+        'sanpodori',
+        name: 'とても ながい なまえの ぴよすけ',
+        affinity: 60,
+        stage: GrowthStage.adult,
+      );
+      for (final screen in [
+        const ProfileScreen(speciesId: 'sanpodori', petId: 'x'),
+        const ProfileScreen(speciesId: 'arukinoko'),
+      ]) {
+        await pumpProfile(
+          tester,
+          screen,
+          found: {
+            DiscoveryKey.species('sanpodori'),
+            DiscoveryKey.species('ashipo'),
+            DiscoveryKey.species('arukinoko'),
+          },
+          areas: const {'meadow', 'forest'},
+          pets: [p],
+          size: const Size(320, 568),
+          textScale: 2,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+      }
     });
   });
 }

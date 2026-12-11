@@ -66,6 +66,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
   final _pet = LivelyPetController();
   String? _line;
   String? _lineKey;
+  Object? _linePetId;
   bool _evolving = false;
 
   /// 再生済みの大よろこび（[petJoyProvider]）。作った時点のものは再生しない
@@ -454,6 +455,14 @@ class _HomeTabState extends ConsumerState<HomeTab>
     // 吹き出し：状況が変わったら言い直す
     final key =
         '${g.id}/${g.stage}/${g.hearts}/$emotion/$sleeping/${g.branchPending}/${widget.hasSouvenirs}';
+    // ペットを切り替えた：前のペットのひとこと・話題の記憶は持ち越さない
+    final switched = _linePetId != null && _linePetId != g.id;
+    _linePetId = g.id;
+    if (switched) {
+      _saidAt = null;
+      _recentLines.clear();
+      _lastTopic = null;
+    }
     final justSaid =
         _saidAt != null &&
         DateTime.now().difference(_saidAt!) < const Duration(seconds: 4);
@@ -946,6 +955,14 @@ class _StatusCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       const Text('🏆', style: TextStyle(fontSize: 16)),
+                      // トロフィーだけでは何の入口か分かりにくいので短い文字を添える
+                      const Text(
+                        '目標',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                       Text(
                         '$achieved/${Achievements.all.length}',
                         style: const TextStyle(fontSize: 10),
