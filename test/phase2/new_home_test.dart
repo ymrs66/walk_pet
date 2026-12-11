@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:walk_pet/presentation/providers/growth_providers.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
+import 'package:walk_pet/presentation/screens/game/asset_gallery_screen.dart';
 import 'package:walk_pet/presentation/screens/home_screen.dart';
 import 'package:walk_pet/presentation/widgets/pet2/day_background.dart';
 import 'package:walk_pet/presentation/widgets/pet2/lively_pet.dart';
@@ -131,6 +132,21 @@ void main() {
       if (tab == '図鑑') expect(find.textContaining('図鑑  '), findsOneWidget);
     });
   }
+
+  testWidgets('開発用の素材の一覧：狭い画面でもはみ出さない（48・128・200 は横にスクロール）', (
+    tester,
+  ) async {
+    // エミュレーター（幅 412）で右がはみ出していた
+    await pumpHome(tester, size: const Size(360, 740));
+    tester
+        .state<NavigatorState>(find.byType(Navigator).first)
+        .push(MaterialPageRoute(builder: (_) => const AssetGalleryScreen()));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('素材の一覧'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('動きを減らす設定：待機の動きを止めても表示できる', (tester) async {
     await pumpHome(tester, reduceMotion: true);

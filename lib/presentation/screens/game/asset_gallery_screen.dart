@@ -154,28 +154,32 @@ class _Row extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 4),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              for (final size in const [48.0, 128.0, 200.0])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: Colors.red.withValues(alpha: 0.3),
+          // 実際の大きさで見るため縮めない（狭い画面では横にスクロール）
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                for (final size in const [48.0, 128.0, 200.0])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: Colors.red.withValues(alpha: 0.3),
+                        ),
+                      ),
+                      child: PetSprite(
+                        speciesId: species.id,
+                        stage: stage,
+                        branch: branch,
+                        expression: expression,
+                        size: size,
                       ),
                     ),
-                    child: PetSprite(
-                      speciesId: species.id,
-                      stage: stage,
-                      branch: branch,
-                      expression: expression,
-                      size: size,
-                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

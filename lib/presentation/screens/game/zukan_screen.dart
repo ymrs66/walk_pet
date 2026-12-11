@@ -54,6 +54,15 @@ class ZukanScreen extends ConsumerWidget {
                   _SpeciesCard(
                     species: s,
                     known: reveal || found.contains(DiscoveryKey.species(s.id)),
+                    // 見たことのある、いちばん先の段階（こどもまで）。まだ見ていない姿は出さない
+                    stage: reveal
+                        ? GrowthStage.child
+                        : [GrowthStage.child, GrowthStage.baby].firstWhere(
+                            (g) => found.contains(
+                              DiscoveryKey.stage(s.id, g, null),
+                            ),
+                            orElse: () => GrowthStage.egg,
+                          ),
                   ),
               ],
             ),
@@ -114,9 +123,14 @@ class ZukanScreen extends ConsumerWidget {
 }
 
 class _SpeciesCard extends StatelessWidget {
-  const _SpeciesCard({required this.species, required this.known});
+  const _SpeciesCard({
+    required this.species,
+    required this.known,
+    required this.stage,
+  });
   final SpeciesDef species;
   final bool known;
+  final GrowthStage stage;
 
   @override
   Widget build(BuildContext context) => InkWell(
@@ -141,7 +155,8 @@ class _SpeciesCard extends StatelessWidget {
             child: LayoutBuilder(
               builder: (context, c) => PetSprite(
                 speciesId: species.id,
-                stage: GrowthStage.child,
+                // 未発見はこどもの影だけ（何が出るかのヒント）
+                stage: known ? stage : GrowthStage.child,
                 branch: null,
                 size: c.maxHeight,
                 silhouette: !known,
