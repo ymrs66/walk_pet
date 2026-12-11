@@ -9,9 +9,11 @@ import '../../../data/store/game_store.dart';
 import '../../../domain/services/ads_bootstrap_service.dart';
 import '../../../domain/services/pet_name.dart';
 import '../../../domain/services/streak_service.dart';
+import '../../../domain/services/walk_streak.dart';
 import '../../providers/ad_providers.dart';
 import '../../providers/providers.dart';
 import '../food_helpers.dart';
+import '../pet2/joy_pet.dart';
 
 /// 初回導入ダイアログ (1回のみ)
 void showIntroIfNeeded(
@@ -89,6 +91,7 @@ Future<void> showSouvenirDialog(
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          const JoyPet(),
           Text(lead, style: const TextStyle(fontSize: 14)),
           const SizedBox(height: 12),
           Container(
@@ -489,4 +492,138 @@ class _RenamePetDialogState extends State<_RenamePetDialog> {
       ],
     );
   }
+}
+
+/// 動画で食材をもらったとき（Phase 4）：パートナーが喜ぶ小さなダイアログ
+Future<void> showFoodRewardDialog(BuildContext context, String foodId) {
+  final name = findFoodById(foodId)?.name ?? foodId;
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const JoyPet(),
+          const SizedBox(height: 4),
+          Text(
+            '${foodEmoji(foodId)} $name をもらったよ！',
+            style: TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: Colors.brown.shade700,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'もちものに入れておいたよ',
+            style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('やったー！', style: TextStyle(fontSize: 16)),
+        ),
+      ],
+    ),
+  );
+}
+
+/// 動画広告を見る前の確認（Phase 4）。「動画を見る」を押したときだけ true
+Future<bool> confirmRewardedAd(
+  BuildContext context, {
+  required int remaining,
+  required String description,
+}) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('動画を見て食材をもらう？'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('動画広告を最後まで見ると、食材を1つもらえます。'),
+          const SizedBox(height: 6),
+          Text(
+            // 説明の頭（「最後まで見ると」）は上の文と重なるので省く
+            description.replaceFirst(RegExp(r'^最後まで見ると\s*'), 'もらえるもの：'),
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'きょうの残り：$remaining回',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '途中で閉じたときは、回数は減りません',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const Key('rewarded-cancel'),
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('キャンセル'),
+        ),
+        FilledButton(
+          key: const Key('rewarded-watch'),
+          onPressed: () => Navigator.of(context).pop(true),
+          child: const Text('動画を見る'),
+        ),
+      ],
+    ),
+  );
+  return ok ?? false;
+}
+
+/// おやすみ券の説明（Phase 4）。ホームの連続記録・きろくの「おやすみ券」から開く
+Future<void> showRestTicketHelp(BuildContext context, {required int tickets}) {
+  const c = WalkStreakConfig();
+  return showDialog<void>(
+    context: context,
+    builder: (context) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Row(
+        children: [
+          Text('🎫', style: TextStyle(fontSize: 26)),
+          SizedBox(width: 8),
+          Expanded(child: Text('おやすみ券')),
+        ],
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '歩けなかった日でも、連続記録（🔥）を1日だけ守ってくれる券です。',
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 10),
+          Text('・${c.successSteps}歩に届かなかった日に、自動で1枚使います（操作はいりません）'),
+          const SizedBox(height: 4),
+          Text('・${c.ticketEvery}日続けて歩くと1枚もらえます（${c.maxTickets}枚まで持てます）'),
+          const SizedBox(height: 4),
+          const Text('・おみやげ（食材）や育成エネルギーは増えません。守るのは連続記録だけです'),
+          const SizedBox(height: 12),
+          Text(
+            'いま持っている券：$tickets枚',
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('わかった'),
+        ),
+      ],
+    ),
+  );
 }

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/clock.dart';
+import '../../domain/pets/food_taste.dart';
 import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/species.dart';
@@ -204,11 +205,24 @@ class DbGameStore extends GameStore {
       final updated = FeedRules.apply(before, food, now, _random);
       if (updated == null) return false;
       await _savePet(t, updated, now.toIso8601String(), lastFedAt: now);
-      // なかよし度（歩数の成長とは別。ごはんでは育成エネルギーは増えない）
+      // なかよし度（歩数の成長とは別。ごはんでは育成エネルギーは増えない）。
+      // 種族ごとの好みで小さく増減する（最低 +1。Phase 4）
+      final species = await t.query(
+        'pets',
+        columns: ['species_id'],
+        where: 'id = ?',
+        whereArgs: [updated.id],
+      );
+      final base = food.kind == FoodKind.normal ? food.expValue : 1;
       await GrowthOps.addAffinity(
         t,
         updated.id,
-        food.kind == FoodKind.normal ? food.expValue : 1,
+        food.kind == FoodKind.normal && species.isNotEmpty
+            ? FoodTastes.affinityGain(
+                base,
+                FoodTastes.of(species.first['species_id'] as String, foodId),
+              )
+            : base,
       );
       if (updated.isTransformed && updated.form != before.form) {
         await GrowthOps.discover(

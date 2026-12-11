@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -95,7 +97,9 @@ class _AppRootState extends State<AppRoot> {
       final store = await DevSandbox.open(databaseFactory, loc);
       // 開発用データ（仮想の歩数など）もバックアップしない。内部テスト版では
       // 親のフォルダごと対象外になっているが、ここでも確かめ、できなければ使わない
-      if (BuildFlags.internalTest) {
+      // iOS だけ（Android にはこの属性がない。exclude は常に false を返すため、
+      // ここで確かめると Android の内部テスト版で開発用データが開けなくなる）
+      if (BuildFlags.internalTest && Platform.isIOS) {
         final ok = await InternalTestBackup.exclude([
           p.dirname(DevSandbox.locationsFor(loc).gameDbPath),
         ]);

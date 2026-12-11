@@ -114,6 +114,7 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
                     ),
                   ),
                 ),
+                if (residents.isEmpty) const _ResidentHint(),
                 Expanded(
                   child: Center(
                     child: AspectRatio(
@@ -508,7 +509,12 @@ class _AreaDetail extends StatelessWidget {
       const SizedBox(height: 8),
       const Text('すんでいる子', style: TextStyle(fontWeight: FontWeight.bold)),
       if (residents.isEmpty)
-        Text('まだだれもいません', style: TextStyle(color: Colors.grey.shade600))
+        Text(
+          'まだ住人はいません。\n'
+          '島の住人は自動で増えます（配置の操作はいりません）。'
+          'ここが好きな子が、これから暮らすようになります。',
+          style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+        )
       else
         for (final p in residents)
           Text(
@@ -643,3 +649,69 @@ class _RevealOverlay extends StatelessWidget {
     );
   }
 }
+
+/// 住人がまだいないときの案内（Phase 4）：住人は自動で増えることを伝える
+class _ResidentHint extends StatelessWidget {
+  const _ResidentHint();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+    child: Material(
+      color: Colors.white.withValues(alpha: 0.85),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        key: const Key('resident-hint'),
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => showResidentHelp(context),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              Text('🏠', style: TextStyle(fontSize: 18)),
+              SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'まだ住人はいません\n'
+                  'おとなになったペットが、これから島で暮らすようになります',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+              Icon(Icons.info_outline, size: 18),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// 島の住人のしくみ（必要最小限）
+Future<void> showResidentHelp(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (context) => AlertDialog(
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    title: const Text('島の住人'),
+    content: const Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('・ペットがおとなになると、新しいたまごを迎えられます'),
+        SizedBox(height: 4),
+        Text('・新しいたまごを迎えると、それまでの子は島の住人になります'),
+        SizedBox(height: 4),
+        Text('・住む場所は、その子の好きな場所に自動で決まります（配置の操作はいりません。まだ霧の中なら草原で待っています）'),
+        SizedBox(height: 4),
+        Text('・住人をタップすると、おしゃべり・なでる・おくりものができます'),
+        SizedBox(height: 4),
+        Text('・パートナーは「なかま」からいつでも交代できます'),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('わかった'),
+      ),
+    ],
+  ),
+);

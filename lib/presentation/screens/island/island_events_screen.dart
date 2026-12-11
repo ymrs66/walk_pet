@@ -6,6 +6,7 @@ import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
+import '../../widgets/pet2/joy_pet.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 
 /// 受け取りの表示中（この間は全画面広告を出さない）
@@ -43,6 +44,9 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
         context: context,
         builder: (c) => _ClaimDialog(claim: claim),
       );
+      if (mounted) {
+        cheerPet(ref.read(petJoyProvider.notifier), '島のおみやげ、たのしみ！');
+      }
     } finally {
       islandRewardShowing.value = false;
       if (mounted) setState(() => _claiming = false);
@@ -246,6 +250,7 @@ class _ClaimDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const Center(child: JoyPet(size: 84)),
           for (final e in claim.items.entries)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),

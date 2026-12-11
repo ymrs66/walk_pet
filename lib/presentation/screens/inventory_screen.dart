@@ -12,6 +12,7 @@ import 'island/island_items.dart';
 import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
 import '../../data/models/food.dart';
+import '../widgets/home/home_dialogs.dart';
 
 /// インベントリ画面
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -30,6 +31,14 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
 
   /// 動画を見て食材をもらう（最後まで見たときだけ受け取れる・1日3回まで。ホームと共有）
   Future<void> _watchRewardedAd() async {
+    // 見る前に確認する（Phase 4。押してすぐ広告が流れないように）
+    final remaining = ref.read(adRewardsRemainingProvider);
+    final go = await confirmRewardedAd(
+      context,
+      remaining: remaining,
+      description: rewardedRewardDescription(),
+    );
+    if (!go || !mounted) return;
     final controller = ref.read(adRewardControllerProvider);
     controller.onLateResult = _showRewardMessage;
     final result = await controller.watch('inventory');
@@ -38,6 +47,18 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
 
   void _showRewardMessage(RewardFlowResult result) {
     if (!mounted) return;
+    // もらえたときは、パートナーが喜ぶダイアログ（ホームに戻るとホームのペットも喜ぶ）
+    if (result.status == RewardFlowStatus.granted && result.foodId != null) {
+      final id = result.foodId!;
+      showFoodRewardDialog(context, id).then((_) {
+        if (!mounted) return;
+        cheerPet(
+          ref.read(petJoyProvider.notifier),
+          '${findFoodById(id)?.name ?? '食材'}をもらった！ やったー！',
+        );
+      });
+      return;
+    }
     final message = rewardFlowMessage(result);
     if (message == null) return;
     ScaffoldMessenger.of(context).showSnackBar(

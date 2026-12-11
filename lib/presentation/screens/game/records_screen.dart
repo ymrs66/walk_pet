@@ -7,6 +7,7 @@ import '../../../core/clock.dart';
 import '../../../data/store/game_store.dart';
 import '../../../domain/services/step_sync_coordinator.dart';
 import '../../../domain/services/streak_service.dart';
+import '../../widgets/home/home_dialogs.dart';
 import '../../providers/providers.dart';
 
 /// きろく（Phase 2b）：きょうの歩数・日ごとの歩数・カレンダー・かんたんなグラフ・連続記録。
@@ -59,7 +60,13 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
               ),
               _Stat(label: '連続', value: '${streak.currentStreak}', unit: '日'),
               _Stat(label: 'さいこう', value: '${streak.bestStreak}', unit: '日'),
-              _Stat(label: 'おやすみ券', value: '${streak.restTickets}', unit: '枚'),
+              _Stat(
+                label: 'おやすみ券 ⓘ',
+                value: '${streak.restTickets}',
+                unit: '枚',
+                onTap: () =>
+                    showRestTicketHelp(context, tickets: streak.restTickets),
+              ),
             ],
           ),
           const SizedBox(height: 4),
@@ -120,30 +127,40 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
 }
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.label, required this.value, required this.unit});
+  const _Stat({
+    required this.label,
+    required this.value,
+    required this.unit,
+    this.onTap,
+  });
   final String label;
   final String value;
   final String unit;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Expanded(
     child: Card(
       margin: const EdgeInsets.all(3),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Column(
-          children: [
-            Text(label, style: const TextStyle(fontSize: 11)),
-            FittedBox(
-              child: Text(
-                '$value$unit',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w800,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            children: [
+              Text(label, style: const TextStyle(fontSize: 11)),
+              FittedBox(
+                child: Text(
+                  '$value$unit',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

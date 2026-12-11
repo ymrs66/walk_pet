@@ -43,6 +43,10 @@ class LivelyPet extends ConsumerStatefulWidget {
 class LivelyPetController {
   _LivelyPetState? _state;
   void celebrate() => _state?._celebrate();
+
+  /// ごほうび（食材・おみやげ）をもらったときの大よろこび：
+  /// うれしい顔を長めに・2 回ジャンプ・ハートとキラキラを多め・うしろが光る
+  void cheer() => _state?._cheer();
   void hop() => _state?._jump(hearts: true);
 }
 
@@ -77,6 +81,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   Timer? _ambient;
   bool _blink = false;
   bool _happyBoost = false;
+
+  /// 大よろこびの光（[_fx] の進み具合で消える）
+  bool _glow = false;
   double _tiltDir = 1;
   int _pendingJumps = 0;
 
@@ -87,6 +94,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     super.initState();
     widget.controller?._state = this;
     WidgetsBinding.instance.addObserver(this);
+    _fx.addStatusListener((s) {
+      if (s == AnimationStatus.completed) _glow = false;
+    });
     _jumpC.addStatusListener((s) {
       if (s == AnimationStatus.completed && _pendingJumps > 0) {
         _pendingJumps--;
@@ -160,11 +170,32 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
 
   void _celebrate() {
     setState(() => _happyBoost = true);
-    Future.delayed(const Duration(milliseconds: 2200), () {
-      if (mounted) setState(() => _happyBoost = false);
-    });
+    _boostFor(const Duration(milliseconds: 2200));
     _emit('♥', 4, Colors.pinkAccent);
     _emit('✦', 4, const Color(0xFFFFC94D));
+    if (_reduced) return;
+    _pendingJumps = 1;
+    _jumpC.forward(from: 0);
+  }
+
+  /// よろこび顔を [d] のあいだ続ける（続けて呼ばれたら延長。破棄時に止める）
+  Timer? _boostEnd;
+  void _boostFor(Duration d) {
+    _boostEnd?.cancel();
+    _boostEnd = Timer(d, () {
+      if (mounted) setState(() => _happyBoost = false);
+    });
+  }
+
+  void _cheer() {
+    setState(() {
+      _happyBoost = true;
+      _glow = true;
+    });
+    _boostFor(const Duration(milliseconds: 3200));
+    _emit('♥', 5, Colors.pinkAccent);
+    _emit('✦', 6, const Color(0xFFFFC94D));
+    _emit('♪', 2, const Color(0xFF6FB7E9));
     if (_reduced) return;
     _pendingJumps = 1;
     _jumpC.forward(from: 0);
@@ -188,6 +219,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     widget.controller?._state = null;
     WidgetsBinding.instance.removeObserver(this);
     _ambient?.cancel();
+    _boostEnd?.cancel();
     _idle.dispose();
     _jumpC.dispose();
     _fx.dispose();
@@ -279,6 +311,24 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
               clipBehavior: Clip.none,
               alignment: Alignment.bottomCenter,
               children: [
+                // 大よろこびの光（うしろでふわっと広がって消える）
+                if (_glow && _fx.isAnimating)
+                  Positioned(
+                    bottom: size * 0.05,
+                    child: Opacity(
+                      opacity: (1 - _fx.value).clamp(0.0, 1.0) * 0.85,
+                      child: Container(
+                        width: size * (0.9 + 0.3 * _fx.value),
+                        height: size * (0.9 + 0.3 * _fx.value),
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [Color(0xCCFFF3B0), Color(0x00FFF3B0)],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 // 影（ジャンプで小さくなる）
                 Positioned(
                   bottom: size * 0.08,

@@ -63,3 +63,19 @@ final dayPhaseOverrideProvider = StateProvider<DayPhase?>((ref) => null);
 
 /// 開発用：表情を固定する（null = ふだんの表情）
 final expressionOverrideProvider = StateProvider<PetExpression?>((ref) => null);
+
+/// ペットの大よろこび（Phase 4）：食材・おみやげをもらったときに、ホームのペットが喜ぶ。
+/// [seq] が変わるたびに 1 回。ホームが前面にないとき（もちもの・島）は、ホームに戻ったときに 1 回
+class PetJoy {
+  const PetJoy(this.seq, this.line);
+  final int seq;
+
+  /// 吹き出しのひとこと
+  final String line;
+}
+
+final petJoyProvider = StateProvider<PetJoy?>((ref) => null);
+
+/// ペットを喜ばせる（どの画面からでも）
+void cheerPet(StateController<PetJoy?> joy, String line) =>
+    joy.update((j) => PetJoy((j?.seq ?? 0) + 1, line));

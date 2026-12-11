@@ -7,6 +7,7 @@ import '../../../core/clock.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../data/models/food.dart';
 import '../../../data/models/pet_emotion.dart';
+import '../../../domain/pets/food_taste.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/pet_lines.dart';
@@ -56,10 +57,26 @@ class _HomeTabState extends ConsumerState<HomeTab> {
   String? _lineKey;
   bool _evolving = false;
 
+  /// 再生済みの大よろこび（[petJoyProvider]）。作った時点のものは再生しない
+  int _joySeen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _joySeen = ref.read(petJoyProvider)?.seq ?? 0;
+  }
+
   DayPhase get _phase =>
       ref.watch(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
 
-  void _say(String line) => setState(() => _line = line);
+  /// ひとことを言った時刻。直後に状態が変わっても（ごはんで機嫌が変わる等）、
+  /// しばらくはそのひとことを残す
+  DateTime? _saidAt;
+
+  void _say(String line) => setState(() {
+    _line = line;
+    _saidAt = DateTime.now();
+  });
 
   Future<void> _maybeShowEvolution(PetGrowth g) async {
     if (_evolving || !g.evolutionPending || !widget.active) return;
@@ -87,11 +104,40 @@ class _HomeTabState extends ConsumerState<HomeTab> {
       builder: (c) => const _FeedSheet(),
     );
     if (foodId == null || !mounted) return;
+    final g = ref.read(growthProvider);
+    final food = findFoodById(foodId);
     final ok = await ref.read(gameActionsProvider).feedPet(foodId);
     if (!mounted) return;
     if (ok) {
-      _pet.celebrate();
-      _say(getFeedingReaction(foodId));
+      // 好み（Phase 4）：だいすきは大よろこび。にがてでも食べる（なかよし度は必ず増える）
+      final normalFood = food != null && food.kind == FoodKind.normal;
+      final taste = normalFood
+          ? FoodTastes.of(g.speciesId, foodId)
+          : FoodTaste.normal;
+      if (taste == FoodTaste.love) {
+        _pet.cheer();
+      } else {
+        _pet.celebrate();
+      }
+      _say(
+        FoodTastes.reaction(taste, food?.name ?? '') ??
+            getFeedingReaction(foodId),
+      );
+      if (normalFood) {
+        final gain = FoodTastes.affinityGain(food.expValue, taste);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              content: Text(
+                taste == FoodTaste.normal
+                    ? 'なかよし度 +$gain'
+                    : 'なかよし度 +$gain（${taste.label}）',
+              ),
+            ),
+          );
+      }
     } else {
       ScaffoldMessenger.of(
         context,
@@ -116,6 +162,16 @@ class _HomeTabState extends ConsumerState<HomeTab> {
           PetEmotion.hungry => PetExpression.hungry,
           PetEmotion.normal => PetExpression.normal,
         };
+    // 大よろこび（食材・おみやげをもらった。ホームが前面のときに 1 回）
+    final joy = ref.watch(petJoyProvider);
+    if (joy != null && joy.seq != _joySeen && widget.active && !_evolving) {
+      _joySeen = joy.seq;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _pet.cheer();
+        _say(joy.line);
+      });
+    }
     // 進化の演出（エネルギーで段階が進んでいたら、ホームが前面のときに 1 回）
     if (g.evolutionPending && !_evolving && widget.active) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -125,7 +181,10 @@ class _HomeTabState extends ConsumerState<HomeTab> {
     // 吹き出し：状況が変わったら言い直す
     final key =
         '${g.id}/${g.stage}/${g.hearts}/$emotion/$sleeping/${g.branchPending}/${widget.hasSouvenirs}';
-    if (key != _lineKey) {
+    final justSaid =
+        _saidAt != null &&
+        DateTime.now().difference(_saidAt!) < const Duration(seconds: 4);
+    if (key != _lineKey && !justSaid) {
       _lineKey = key;
       _line = PetLines.forPet(
         g,
@@ -336,25 +395,42 @@ class _TopBar extends ConsumerWidget {
           const SizedBox(width: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 110),
-            child: _Glass(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '🔥 ${streak.currentStreak}日',
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
+            child: InkWell(
+              key: const Key('rest-ticket-help'),
+              borderRadius: BorderRadius.circular(16),
+              onTap: () =>
+                  showRestTicketHelp(context, tickets: streak.restTickets),
+              child: _Glass(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '🔥 ${streak.currentStreak}日',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '🎫 おやすみ券 ${streak.restTickets}',
-                      style: const TextStyle(fontSize: 11),
-                    ),
-                  ],
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '🎫 おやすみ券 ${streak.restTickets}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.info_outline,
+                            size: 12,
+                            color: Colors.grey.shade700,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -784,6 +860,7 @@ class _FeedSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final inv = ref.watch(inventoryProvider);
+    final speciesId = ref.watch(growthProvider.select((g) => g.speciesId));
     if (inv.isEmpty) {
       return const Padding(
         padding: EdgeInsets.fromLTRB(24, 8, 24, 40),
@@ -806,6 +883,16 @@ class _FeedSheet extends ConsumerWidget {
               style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
               textAlign: TextAlign.center,
             ),
+            if (FoodTastes.favorite(speciesId) case final fav?)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  '♥ ${SpeciesCatalog.byId(speciesId).name}は '
+                  '${findFoodById(fav)?.name ?? fav}が だいすき（なかよし度が少し多く上がる）',
+                  style: TextStyle(fontSize: 11, color: Colors.pink.shade400),
+                  textAlign: TextAlign.center,
+                ),
+              ),
             const SizedBox(height: 8),
             Wrap(
               spacing: 10,
@@ -815,7 +902,8 @@ class _FeedSheet extends ConsumerWidget {
                   ActionChip(
                     avatar: Text(foodEmoji(item.foodId)),
                     label: Text(
-                      '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}',
+                      '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}'
+                      '${_tasteMark(FoodTastes.of(speciesId, item.foodId))}',
                     ),
                     onPressed: () => Navigator.pop(context, item.foodId),
                   ),
@@ -827,3 +915,10 @@ class _FeedSheet extends ConsumerWidget {
     );
   }
 }
+
+/// 食材の好みの目印（ふつうは何も付けない）
+String _tasteMark(FoodTaste t) => switch (t) {
+  FoodTaste.love => '  ♥だいすき',
+  FoodTaste.meh => '  ちょっとにがて',
+  FoodTaste.normal => '',
+};

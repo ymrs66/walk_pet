@@ -8,6 +8,7 @@ import '../../core/config/ad_config.dart';
 import '../../domain/services/ads_bootstrap_service.dart';
 import '../../domain/services/step_sync_coordinator.dart';
 import '../../domain/services/reward_service.dart';
+import '../../data/models/food.dart';
 import '../providers/ad_providers.dart';
 import '../providers/providers.dart';
 import '../widgets/ads/anchored_banner_ad.dart';
@@ -109,6 +110,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     try {
       await showSouvenirDialog(context, souvenirs, ref.read(streakProvider));
       await actions.markSouvenirsSeen(souvenirs.upTo);
+      if (mounted) {
+        cheerPet(ref.read(petJoyProvider.notifier), 'おみやげ、やったー！ いっぱい歩いたね！');
+      }
     } finally {
       _showingSouvenirs = false;
     }
@@ -116,6 +120,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   /// 動画を見て食材をもらう（視聴は任意。最後まで見たときだけ受け取れる）
   Future<void> _watchRewardedAd() async {
+    // 見る前に確認する（Phase 4。押してすぐ広告が流れないように）
+    final remaining = ref.read(adRewardsRemainingProvider);
+    final go = await confirmRewardedAd(
+      context,
+      remaining: remaining,
+      description: rewardedRewardDescription(),
+    );
+    if (!go || !mounted) return;
     final controller = ref.read(adRewardControllerProvider);
     controller.onLateResult = _showRewardMessage;
     final result = await controller.watch('home');
@@ -124,6 +136,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   void _showRewardMessage(RewardFlowResult result) {
     if (!mounted) return;
+    // もらえたときは、パートナーが喜ぶダイアログ（ホームに戻るとホームのペットも喜ぶ）
+    if (result.status == RewardFlowStatus.granted && result.foodId != null) {
+      final id = result.foodId!;
+      showFoodRewardDialog(context, id).then((_) {
+        if (!mounted) return;
+        cheerPet(
+          ref.read(petJoyProvider.notifier),
+          '${findFoodById(id)?.name ?? '食材'}をもらった！ やったー！',
+        );
+      });
+      return;
+    }
     final message = rewardFlowMessage(result);
     if (message == null) return;
     ScaffoldMessenger.of(context).showSnackBar(

@@ -259,6 +259,22 @@ void main() {
       expect(growth().energy, 0);
     });
 
+    test('食材の好み（Phase 4）：だいすきは +1、ちょっとにがては -1（最低 +1）。下がらない', () async {
+      await launch({});
+      // 最初の子はさんぽどり：きのみ＝だいすき、にんじん＝ちょっとにがて、おさかな＝ふつう
+      expect(growth().speciesId, 'sanpodori');
+      await store().debugAddFood('kinomi');
+      await store().debugAddFood('ninjin');
+      await store().debugAddFood('osakana');
+      await store().feed('kinomi');
+      expect(growth().affinity, 2, reason: 'きのみ 1 + だいすき 1');
+      await store().feed('ninjin');
+      expect(growth().affinity, 4, reason: 'にんじん 3 - にがて 1');
+      await store().feed('osakana');
+      expect(growth().affinity, 9, reason: 'おさかな 5（ふつう）');
+      expect(growth().energy, 0, reason: '好みでも育成エネルギーは増えない');
+    });
+
     test('ごはんで変身したら図鑑の「ゆめのすがた」に記録', () async {
       await launch({});
       await store().debugAddFood('mystery_berry');
