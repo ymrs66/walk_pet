@@ -1,0 +1,402 @@
+import 'package:flutter/foundation.dart';
+
+import 'growth.dart';
+import 'pet_assets.dart';
+
+/// キャラクターの性格（Phase 4e・暫定）。
+///
+/// 性格ごとの違いは、すべてこのファイルのマスターデータ（[PersonalityProfile]）で決める。
+/// 画面は [PatRules.react] の結果（反応・表情・セリフ・なかよし度の増減）を表示するだけにして、
+/// 性格による条件分岐を各画面に書かない。
+enum Personality {
+  friendly('人懐っこい'),
+  clingy('甘えん坊'),
+  easygoing('マイペース'),
+  shy('恥ずかしがり屋'),
+  wary('警戒心が強い'),
+  cool('クール'),
+  fickle('きまぐれ');
+
+  const Personality(this.label);
+  final String label;
+}
+
+/// なかよしの段階（ハートの数から決める）
+enum Closeness {
+  /// 出会ったばかり（ハート 0）
+  stranger('出会ったばかり'),
+
+  /// 少し慣れた（ハート 1〜2）
+  warming('少し慣れた'),
+
+  /// 仲良し（ハート 3〜4）
+  friend('仲良し'),
+
+  /// とても仲良し（ハート 5）
+  bestFriend('とても仲良し');
+
+  const Closeness(this.label);
+  final String label;
+
+  static Closeness of(int affinity) => switch (Affinity.hearts(affinity)) {
+    0 => stranger,
+    1 || 2 => warming,
+    3 || 4 => friend,
+    _ => bestFriend,
+  };
+}
+
+/// なでたときの反応
+enum PatReaction {
+  /// 警戒する・そっけない
+  wary,
+
+  /// いつもどおり
+  calm,
+
+  /// 照れ・戸惑いながら受け入れる
+  shy,
+
+  /// 喜ぶ
+  happy,
+
+  /// 甘える・大喜び
+  delighted,
+
+  /// 困る（なですぎ）
+  troubled,
+
+  /// 怒る（嫌がっているのにさらに続けた）
+  angry;
+
+  /// 表情（素材の表情 ID）
+  PetExpression get expression => switch (this) {
+    wary || calm => PetExpression.normal,
+    shy => PetExpression.shy,
+    happy => PetExpression.happy,
+    delighted => PetExpression.delighted,
+    troubled => PetExpression.troubled,
+    angry => PetExpression.angry,
+  };
+
+  /// 嫌がっている（なかよし度は増えない）
+  bool get negative => this == troubled || this == angry;
+}
+
+/// 性格 1 つ分のマスターデータ
+@immutable
+class PersonalityProfile {
+  const PersonalityProfile({
+    required this.base,
+    required this.tolerance,
+    this.angerMargin,
+    this.canSulk = false,
+    this.lines = const {},
+  });
+
+  /// なかよしの段階ごとの、ふつうになでたときの反応（[Closeness] の順に 4 つ）
+  final List<PatReaction> base;
+
+  /// 続けてなでても平気な回数（[Closeness] の順に 4 つ）。超えると困る。
+  /// 1 日の加算（3 回）をじゃましないよう、どれも [PatRules.minTolerance] 以上
+  final List<int> tolerance;
+
+  /// 困ってから、さらに何回なでると怒るか（null は怒らない）
+  final int? angerMargin;
+
+  /// 怒ったとき、なかよし度が少し下がることがある（1 日 1 回・−1・0 未満にはならない）
+  final bool canSulk;
+
+  /// この性格だけのセリフ（なければ [PatLines.common]）
+  final Map<PatReaction, List<String>> lines;
+}
+
+/// 性格のマスターデータ（値は暫定。調整はここだけ）
+class Personalities {
+  static const profiles = <Personality, PersonalityProfile>{
+    Personality.friendly: PersonalityProfile(
+      base: [
+        PatReaction.happy,
+        PatReaction.happy,
+        PatReaction.delighted,
+        PatReaction.delighted,
+      ],
+      tolerance: [4, 5, 7, 10],
+      lines: {
+        PatReaction.happy: ['えへへ、うれしい！', 'もっとあそぼ！', 'なでなで、だいすき！'],
+        PatReaction.troubled: ['ちょ、ちょっとまって〜', 'くすぐったすぎるよ〜'],
+      },
+    ),
+    Personality.clingy: PersonalityProfile(
+      base: [
+        PatReaction.shy,
+        PatReaction.happy,
+        PatReaction.delighted,
+        PatReaction.delighted,
+      ],
+      tolerance: [5, 8, 12, 20],
+      lines: {
+        PatReaction.happy: ['もっと、もっと〜', 'ずっと なでてて〜'],
+        PatReaction.delighted: ['だいすき！ はなれないで〜', 'すりすり……しあわせ〜'],
+        PatReaction.troubled: ['ちょっとだけ、きゅうけい……', 'あとで また なでてね'],
+      },
+    ),
+    Personality.easygoing: PersonalityProfile(
+      base: [
+        PatReaction.calm,
+        PatReaction.calm,
+        PatReaction.happy,
+        PatReaction.happy,
+      ],
+      tolerance: [4, 4, 4, 4],
+      lines: {
+        PatReaction.calm: ['……ん〜？', 'のんびり〜', 'ふわぁ……'],
+        PatReaction.happy: ['……きもちいい〜', 'ぽかぽか〜'],
+        PatReaction.troubled: ['いまは、ぼーっとしたいの……', 'ちょっと、ひとりの じかん〜'],
+      },
+    ),
+    Personality.shy: PersonalityProfile(
+      base: [
+        PatReaction.shy,
+        PatReaction.shy,
+        PatReaction.happy,
+        PatReaction.delighted,
+      ],
+      tolerance: [3, 4, 6, 9],
+      lines: {
+        PatReaction.shy: ['あ、あの……', 'て、てれるよぅ……', '……（もじもじ）'],
+        PatReaction.troubled: ['は、はずかしい……！', 'み、みないで〜'],
+      },
+    ),
+    Personality.wary: PersonalityProfile(
+      base: [
+        PatReaction.wary,
+        PatReaction.shy,
+        PatReaction.happy,
+        PatReaction.delighted,
+      ],
+      tolerance: [3, 3, 4, 6],
+      angerMargin: 2,
+      canSulk: true,
+      lines: {
+        PatReaction.wary: ['……だれ？', '……（じっと みている）', '……ちかい'],
+        PatReaction.shy: ['……すこしだけなら', '……べつに、いやじゃない'],
+        PatReaction.troubled: ['……もう いい', '……やめて'],
+        PatReaction.angry: ['もう！ しらない！', 'しつこい！'],
+      },
+    ),
+    Personality.cool: PersonalityProfile(
+      base: [
+        PatReaction.wary,
+        PatReaction.calm,
+        PatReaction.calm,
+        PatReaction.happy,
+      ],
+      tolerance: [3, 4, 5, 7],
+      angerMargin: 3,
+      canSulk: true,
+      lines: {
+        PatReaction.wary: ['……ふん', '……なに？'],
+        PatReaction.calm: ['……まあ、わるくない', '……すきにすれば'],
+        PatReaction.happy: ['……ありがと', '……きみなら、いいよ'],
+        PatReaction.troubled: ['……そのくらいで', '……しつこいのは、きらい'],
+        PatReaction.angry: ['いいかげんにして', 'もう おしまい！'],
+      },
+    ),
+    Personality.fickle: PersonalityProfile(
+      base: [
+        PatReaction.calm,
+        PatReaction.happy,
+        PatReaction.happy,
+        PatReaction.delighted,
+      ],
+      tolerance: [3, 5, 6, 8],
+      angerMargin: 3,
+      canSulk: true,
+      lines: {
+        PatReaction.calm: ['きょうは そういう きぶんじゃ……あ、やっぱりいいよ', 'ふーん'],
+        PatReaction.happy: ['いまは なでて いいよ！', 'きぶん いいかも！'],
+        PatReaction.troubled: ['あきちゃった〜', 'もう べつの きぶん〜'],
+        PatReaction.angry: ['ぷいっ！', 'もう しらない〜！'],
+      },
+    ),
+  };
+
+  /// 種族ごとの性格（暫定）。初期 3 種族は指示どおり、残りは仮の割り当て
+  static const bySpecies = <String, Personality>{
+    'sanpodori': Personality.friendly,
+    'ashipo': Personality.clingy,
+    'arukinoko': Personality.easygoing,
+    // ここから下は暫定（あとで決めなおす）
+    'pokke': Personality.shy,
+    'koromichi': Personality.fickle,
+    'mofuashi': Personality.clingy,
+    'yomichiboshi': Personality.cool,
+    'chizurin': Personality.wary,
+    'fairy': Personality.fickle,
+    'werewolf': Personality.wary,
+    'dwarf': Personality.cool,
+  };
+
+  /// 書いていない種族は「人懐っこい」
+  static Personality of(String speciesId) =>
+      bySpecies[speciesId] ?? Personality.friendly;
+
+  static PersonalityProfile profile(Personality p) => profiles[p]!;
+}
+
+/// どの性格にもあるセリフ
+class PatLines {
+  static const common = <PatReaction, List<String>>{
+    PatReaction.wary: ['……', '……（すこし はなれた）'],
+    PatReaction.calm: ['ん？', 'なあに？'],
+    PatReaction.shy: ['え、えへへ……', 'てれるなぁ'],
+    PatReaction.happy: ['くすぐったい！', 'えへへ', 'もっとなでて〜'],
+    PatReaction.delighted: ['だいすき！', 'しあわせ〜！'],
+    PatReaction.troubled: ['ちょっと つかれちゃった……', 'すこし やすませて〜'],
+    PatReaction.angry: ['もう！', 'ぷんぷん！'],
+  };
+
+  /// たまごのとき
+  static const egg = ['……（ことこと ゆれた）', '……（あったかい）'];
+
+  /// 機嫌がなおったとき
+  static const recovered = ['……もう、おこってないよ', 'きげん なおったよ'];
+
+  /// なかよし度が下がったとき（表示用）
+  static const sulked = 'すねちゃった……（なかよし度 −1）';
+
+  static List<String> of(Personality p, PatReaction r) =>
+      Personalities.profile(p).lines[r] ?? common[r]!;
+}
+
+/// なでた結果
+@immutable
+class PatOutcome {
+  const PatOutcome({
+    required this.reaction,
+    required this.personality,
+    required this.closeness,
+    required this.streak,
+    this.gained = false,
+    this.sulked = false,
+    this.recovered = false,
+    this.line = '',
+  });
+
+  final PatReaction reaction;
+  final Personality personality;
+  final Closeness closeness;
+
+  /// 続けてなでた回数（今回を含む）
+  final int streak;
+
+  /// なかよし度 +1（1 日 3 回まで）
+  final bool gained;
+
+  /// なかよし度 −1（1 日 1 回まで）
+  final bool sulked;
+
+  /// しばらく時間をあけたので、困っていた・怒っていた機嫌がなおった
+  final bool recovered;
+  final String line;
+
+  PetExpression get expression => reaction.expression;
+}
+
+/// なでたときの決まり（純粋な関数。保存は data 層）
+class PatRules {
+  /// この時間なでなければ、続けてなでた回数が 0 にもどる（機嫌がなおる）
+  static const calmAfter = Duration(seconds: 60);
+
+  /// どの性格も、続けて 3 回までは困らない（1 日 3 回の加算を守る）
+  static const minTolerance = 3;
+
+  /// 1 日に下がるなかよし度の上限（1 匹ごと）
+  static const dailySulkLimit = 1;
+
+  /// 前になでたときから [calmAfter] 以上あいていたら、続けて数えない
+  static int nextStreak(int streak, DateTime? lastAt, DateTime now) {
+    if (lastAt == null || now.difference(lastAt) >= calmAfter) return 1;
+    return streak + 1;
+  }
+
+  /// 困る・怒るまでの回数
+  static int tolerance(Personality p, Closeness c) {
+    final t = Personalities.profile(p).tolerance[c.index];
+    return t < minTolerance ? minTolerance : t;
+  }
+
+  /// その回の反応を決める。
+  ///
+  /// - [streak]：今回を含めた、続けてなでた回数
+  /// - [prevStreak]・[lastAt]：前の状態（機嫌がなおったかの表示用）
+  /// - [touchesToday]：きょう、なかよし度が増えた回数
+  /// - [sulkedToday]：きょう、もう下がったか
+  /// - [seed]：セリフを選ぶ（同じ状態なら同じセリフ）
+  static PatOutcome react({
+    required Personality personality,
+    required int affinity,
+    required int streak,
+    required int touchesToday,
+    required bool sulkedToday,
+    int prevStreak = 0,
+    bool wasReset = false,
+    int dailyLimit = 3,
+    int seed = 0,
+    bool egg = false,
+  }) {
+    final profile = Personalities.profile(personality);
+    final closeness = Closeness.of(affinity);
+    if (egg) {
+      // たまご：まだ性格は出さない（困る・怒るもない）
+      return PatOutcome(
+        reaction: PatReaction.calm,
+        personality: personality,
+        closeness: closeness,
+        streak: streak,
+        gained: touchesToday < dailyLimit,
+        line: PatLines.egg[seed % PatLines.egg.length],
+      );
+    }
+    final tol = tolerance(personality, closeness);
+    final margin = profile.angerMargin;
+    final PatReaction reaction;
+    if (margin != null && streak > tol + margin) {
+      reaction = PatReaction.angry;
+    } else if (streak > tol) {
+      reaction = PatReaction.troubled;
+    } else if (personality == Personality.fickle && streak.isEven) {
+      // きまぐれ：なでるたびに、きぶんがころころ変わる
+      reaction = profile.base[closeness.index] == PatReaction.calm
+          ? PatReaction.happy
+          : PatReaction.calm;
+    } else {
+      reaction = profile.base[closeness.index];
+    }
+    final gained = !reaction.negative && touchesToday < dailyLimit;
+    final sulked =
+        reaction == PatReaction.angry &&
+        profile.canSulk &&
+        !sulkedToday &&
+        affinity > 0;
+    // 困っていた・怒っていたあと、時間をあけてなでたら機嫌がなおる
+    final recovered =
+        wasReset && !reaction.negative && prevStreak > tol && streak == 1;
+    final lines = PatLines.of(personality, reaction);
+    var line = recovered
+        ? PatLines.recovered[seed % PatLines.recovered.length]
+        : lines[seed % lines.length];
+    if (sulked) line = '$line\n${PatLines.sulked}';
+    return PatOutcome(
+      reaction: reaction,
+      personality: personality,
+      closeness: closeness,
+      streak: streak,
+      gained: gained,
+      sulked: sulked,
+      recovered: recovered,
+      line: line,
+    );
+  }
+}

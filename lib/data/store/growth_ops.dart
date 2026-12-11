@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/personality.dart';
 import '../db/db_schema.dart';
 import 'island_ops.dart';
 import 'item_ops.dart';
@@ -253,32 +254,91 @@ class GrowthOps {
       );
 
   /// ふれあい（タップ）。1 日 [GrowthConfig.touchDailyLimit] 回まで、なかよし度 +1。
-  /// 増えたら true
+  /// 増えたら true（中身は [pat]。ホームと島で同じ回数・同じ機嫌を使う）
   static Future<bool> touch(
     Transaction t,
     String petId,
     String today, {
     GrowthConfig config = GrowthConfig.current,
+    DateTime? now,
+  }) async =>
+      (await pat(t, petId, today: today, now: now, config: config))?.gained ??
+      false;
+
+  /// なでる（Phase 4e）。性格・なかよし度・続けてなでた回数で反応を決めて保存する。
+  ///
+  /// - なかよし度 +1 は 1 日 [GrowthConfig.touchDailyLimit] 回まで（困っている・怒っているときは増えない）
+  /// - 怒ったとき、一部の性格だけ −1（1 匹 1 日 1 回まで・0 未満にはしない）。
+  ///   下がった日は `sulk_date` に残すので、再起動・パートナー交代では元に戻らない
+  /// - 育成エネルギー・成長段階は変えない
+  /// - [personality] は開発用の上書き（ふだんは種族のマスターデータ）
+  static Future<PatOutcome?> pat(
+    Transaction t,
+    String petId, {
+    required String today,
+    DateTime? now,
+    Personality? personality,
+    GrowthConfig config = GrowthConfig.current,
   }) async {
     final rows = await t.query(
       'pets',
-      columns: ['touch_date', 'touch_count'],
+      columns: [
+        'species_id',
+        'growth_stage',
+        'affinity',
+        'touch_date',
+        'touch_count',
+        'pat_streak',
+        'pat_at',
+        'sulk_date',
+      ],
       where: 'id = ?',
       whereArgs: [petId],
     );
-    if (rows.isEmpty) return false;
+    if (rows.isEmpty) return null;
     final r = rows.first;
+    final at = now ?? DateTime.now();
     final count = r['touch_date'] == today ? r['touch_count'] as int : 0;
-    if (count >= config.touchDailyLimit) return false;
+    final prev = (r['pat_streak'] as int?) ?? 0;
+    final lastAt = DateTime.tryParse((r['pat_at'] as String?) ?? '');
+    final streak = PatRules.nextStreak(prev, lastAt, at);
+    final egg = r['growth_stage'] == GrowthStage.egg.name;
+    final outcome = PatRules.react(
+      personality:
+          personality ?? Personalities.of(r['species_id'] as String),
+      affinity: r['affinity'] as int,
+      streak: streak,
+      prevStreak: prev,
+      wasReset: streak == 1 && prev > 0,
+      touchesToday: count,
+      sulkedToday: r['sulk_date'] == today,
+      dailyLimit: config.touchDailyLimit,
+      seed: streak + count + petId.hashCode.abs(),
+      egg: egg,
+    );
     await t.update(
       'pets',
-      {'touch_date': today, 'touch_count': count + 1},
+      {
+        'pat_streak': streak,
+        'pat_at': at.toIso8601String(),
+        if (outcome.gained) ...{'touch_date': today, 'touch_count': count + 1},
+        if (outcome.sulked) 'sulk_date': today,
+      },
       where: 'id = ?',
       whereArgs: [petId],
     );
-    await addAffinity(t, petId, 1);
-    return true;
+    if (outcome.gained) await addAffinity(t, petId, 1);
+    if (outcome.sulked) await addAffinity(t, petId, -1);
+    return outcome;
   }
+
+  /// 開発用：機嫌をもどす（続けてなでた回数を 0 に）
+  static Future<void> calmDown(Transaction t, String petId) => t.update(
+    'pets',
+    {'pat_streak': 0, 'pat_at': null},
+    where: 'id = ?',
+    whereArgs: [petId],
+  );
 
   // ---------------------------------------------------------------------------
   // 図鑑
@@ -398,6 +458,9 @@ class GrowthOps {
       form: r['form'] as String,
       createdAt: r['created_at'] as String,
       touchesToday: r['touch_date'] == today ? r['touch_count'] as int : 0,
+      patStreak: (r['pat_streak'] as int?) ?? 0,
+      patAt: r['pat_at'] as String?,
+      sulkedToday: r['sulk_date'] == today,
     );
   }
 

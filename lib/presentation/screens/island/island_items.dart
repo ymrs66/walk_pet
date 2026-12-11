@@ -5,6 +5,7 @@ import '../../../core/clock.dart';
 import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
+import '../../../domain/pets/personality.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
@@ -207,7 +208,8 @@ Future<PetGrowth?> pickGiftTarget(
   );
 }
 
-/// 島の住人とのふれあい（Phase 3-4）：おしゃべり・なでる・おくりもの。なかよし度は下がらない
+/// 島の住人とのふれあい（Phase 3-4）：おしゃべり・なでる・おくりもの。
+/// なでたときの反応は、ホームと同じ性格・機嫌の決まり（Phase 4e。回数・下がる上限も共通）
 Future<void> showResidentSheet(
   BuildContext context,
   WidgetRef ref,
@@ -228,7 +230,10 @@ class _ResidentSheet extends ConsumerStatefulWidget {
 }
 
 class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
-  bool _happy = false;
+  PatOutcome? _pat;
+
+  /// おくりものをもらったときの表情
+  PetExpression? _giftX;
   String? _reply;
 
   @override
@@ -260,16 +265,29 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
               speciesId: pet.speciesId,
               stage: pet.stage,
               branch: pet.branch,
-              expression: _happy ? PetExpression.happy : PetExpression.normal,
+              expression: _pat?.expression ?? _giftX ?? PetExpression.normal,
               size: 120,
               showBadge: false,
             ),
+            if (_pat != null)
+              Text(
+                switch (_pat!.reaction) {
+                  PatReaction.troubled => '💦',
+                  PatReaction.angry => '💢',
+                  PatReaction.shy => '♡ ///',
+                  PatReaction.wary => '…',
+                  PatReaction.happy || PatReaction.delighted => '♥',
+                  PatReaction.calm => '♪',
+                },
+                key: const Key('resident-mood'),
+                style: const TextStyle(fontSize: 18),
+              ),
             Text(
               pet.name,
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             Text(
-              'なかよし ${pet.affinity}　住んでいる場所：'
+              'なかよし ${pet.affinity}　せいかく：${Personalities.of(pet.speciesId).label}\n住んでいる場所：'
               '${IslandCatalog.area(IslandRules.homeArea(pet.speciesId, ref.watch(islandProvider).unlocked)).name}',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
@@ -304,15 +322,15 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                   child: FilledButton.tonal(
                     key: const Key('resident-pet'),
                     onPressed: () async {
-                      final ok = await ref
+                      final o = await ref
                           .read(gameActionsProvider)
-                          .touchResident(pet.id);
-                      if (!mounted) return;
+                          .pat(pet.id);
+                      if (!mounted || o == null) return;
                       setState(() {
-                        _happy = true;
-                        _reply = ok
-                            ? '${pet.name}はうれしそうに目をほそめた。　なかよし +1'
-                            : '${pet.name}はきょうはもう、たくさんなでてもらって満足そう';
+                        _pat = o;
+                        _reply =
+                            '「${o.line}」'
+                            '${o.gained ? '　なかよし +1' : ''}';
                       });
                     },
                     child: const Text('なでる'),
@@ -370,7 +388,8 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
     final r = await ref.read(gameActionsProvider).useIslandItem(m.id, pet.id);
     if (!mounted || r == null) return;
     setState(() {
-      _happy = true;
+      _pat = null;
+      _giftX = r.liked ? PetExpression.delighted : PetExpression.happy;
       _reply = r.liked
           ? '${pet.name}は大よろこび！「${m.name}、だいすき！」　なかよし +${r.gained}'
           : '${pet.name}は${m.name}をうれしそうに受け取った。　なかよし +${r.gained}';

@@ -98,11 +98,28 @@ class _HomeTabState extends ConsumerState<HomeTab> {
     }
   }
 
+  /// なでる（Phase 4e）：性格・なかよし度・続けてなでた回数で反応が変わる
   Future<void> _touch() async {
     playSe(ref, SoundEffect.pet);
-    final grew = await ref.read(gameActionsProvider).touchPet();
+    final o = await ref.read(gameActionsProvider).pat();
     if (!mounted) return;
-    _say(PetLines.pick(grew ? PetLines.touched : PetLines.touchedLimit));
+    if (o == null) {
+      _pet.hop();
+      _say(PetLines.pick(PetLines.touched));
+      return;
+    }
+    _pet.react(o.reaction);
+    _say(o.line);
+    if (o.sulked) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            duration: Duration(seconds: 2),
+            content: Text('すねちゃった……　なかよし度 −1（時間をあけると、きげんがなおるよ）'),
+          ),
+        );
+    }
   }
 
   Future<void> _openFeed() async {
@@ -125,6 +142,10 @@ class _HomeTabState extends ConsumerState<HomeTab> {
       if (taste == FoodTaste.love) {
         _pet.cheer();
         playSe(ref, SoundEffect.love);
+      } else if (taste == FoodTaste.meh) {
+        // ちょっとにがて：困り顔（それでも ぜんぶ食べる）
+        _pet.showExpression(PetExpression.troubled, symbol: '💦');
+        playSe(ref, SoundEffect.feed);
       } else {
         _pet.celebrate();
         playSe(ref, SoundEffect.feed);
@@ -292,6 +313,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                                       sleeping: sleeping,
                                       onTap: _touch,
                                       controller: _pet,
+                                      tapHearts: false,
                                     ),
                                   ),
                                 ),

@@ -140,6 +140,9 @@ class PetGrowth {
     required this.form,
     required this.createdAt,
     this.touchesToday = 0,
+    this.patStreak = 0,
+    this.patAt,
+    this.sulkedToday = false,
   });
 
   final String id;
@@ -162,6 +165,13 @@ class PetGrowth {
   final String form;
   final String createdAt;
   final int touchesToday;
+
+  /// 続けてなでた回数・最後になでた時刻（Phase 4e。時間をあけると機嫌がなおる）
+  final int patStreak;
+  final String? patAt;
+
+  /// きょう、なですぎでなかよし度が下がった（1 日 1 回まで）
+  final bool sulkedToday;
 
   bool get evolutionPending => stageSeen != stage;
   bool get branchPending => GrowthRules.branchPending(stage, energy, branch);

@@ -99,7 +99,7 @@ void main() {
           throwsA(isA<DbConfigurationError>()));
     });
 
-    test('版 5 の DB を上書き更新：表と列が足され、育成・島のデータはそのまま（Phase 4d）', () async {
+    test('版 5 の DB を上書き更新：表と列が足され、育成・島のデータはそのまま（Phase 4d・4e）', () async {
       await Directory(p.dirname(loc.gameDbPath)).create(recursive: true);
       final old = await testDbFactory.openDatabase(
         loc.gameDbPath,
@@ -160,6 +160,10 @@ void main() {
       final pet = (await r.query('pets')).single;
       expect(pet['energy'], 40000);
       expect(pet['affinity'], 77);
+      // 版 7（Phase 4e）：なでたときの機嫌の列。最初は 0・なし
+      expect(pet['pat_streak'], 0);
+      expect(pet['pat_at'], isNull);
+      expect(pet['sulk_date'], isNull);
       expect((await r.query('meta')).single['island_points'], 12345);
       final find = (await r.query('island_finds')).single;
       expect(find['story'], 'むかしの探索');

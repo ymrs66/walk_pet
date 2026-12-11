@@ -406,6 +406,10 @@ void main() {
         'stage_seen',
         'touch_date',
         'touch_count',
+        // 版 7（Phase 4e・なでたときの機嫌）の列も消す（版 7 を足したので）
+        'pat_streak',
+        'pat_at',
+        'sulk_date',
       ]) {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }

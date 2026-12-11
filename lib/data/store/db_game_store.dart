@@ -6,6 +6,7 @@ import '../../core/clock.dart';
 import '../../domain/pets/food_taste.dart';
 import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/personality.dart';
 import '../../domain/pets/species.dart';
 import '../../domain/services/feed_rules.dart';
 import '../../domain/services/pet_name.dart';
@@ -702,17 +703,30 @@ class DbGameStore extends GameStore {
       _write('evolutionSeen', (w) => GrowthOps.markEvolutionSeen(w.txn, petId));
 
   @override
-  Future<bool> touchPet() async {
-    final today = GameDatabase.dateString(AppClock.now());
-    // 上限に届いていたら書き込まない（タップのたびに版を進めない）
-    if (_snapshot.growth.touchesToday >= GrowthConfig.current.touchDailyLimit) {
-      return false;
-    }
-    return _write('touch', (w) async {
-      final id = await GrowthOps.partnerId(w.txn);
-      return id != null && await GrowthOps.touch(w.txn, id, today);
+  Future<bool> touchPet() async => (await pat(null))?.gained ?? false;
+
+  @override
+  Future<PatOutcome?> pat(String? petId, {Personality? personality}) {
+    final now = AppClock.now();
+    // 上限に届いたあとも書き込む（続けてなでた回数・機嫌を残すため）
+    return _write('pat', (w) async {
+      final id = petId ?? await GrowthOps.partnerId(w.txn);
+      if (id == null) return null;
+      return GrowthOps.pat(
+        w.txn,
+        id,
+        today: GameDatabase.dateString(now),
+        now: now,
+        personality: personality,
+      );
     });
   }
+
+  @override
+  Future<void> debugCalmPet(String? petId) => _write('debugCalm', (w) async {
+    final id = petId ?? await GrowthOps.partnerId(w.txn);
+    if (id != null) await GrowthOps.calmDown(w.txn, id);
+  });
 
   @override
   Future<String?> adoptEgg(String speciesId, String name) => _write(
@@ -856,11 +870,8 @@ class DbGameStore extends GameStore {
   );
 
   @override
-  Future<bool> touchResident(String petId) => _write(
-    'islandTouch',
-    (w) =>
-        GrowthOps.touch(w.txn, petId, GameDatabase.dateString(AppClock.now())),
-  );
+  Future<bool> touchResident(String petId) async =>
+      (await pat(petId))?.gained ?? false;
 
   @override
   Future<int> debugExploreDays(int days, int steps, {bool events = false}) =>

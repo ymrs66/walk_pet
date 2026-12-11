@@ -6,7 +6,32 @@ import 'package:flutter/services.dart';
 import 'growth.dart';
 
 /// 表情（素材のファイル名の 4 番目）
-enum PetExpression { normal, happy, hungry, sleep, surprised, blink, eat }
+///
+/// Phase 4e で delighted（大喜び）・troubled（困り）・angry（怒り）・shy（照れ・戸惑い）を追加。
+/// 命名はこれまでと同じ `種族__段階__分岐__表情.webp`。画像がないあいだは
+/// [fallbacks] の表情 → normal の順で代わりに出し、記号・動きで気持ちを補う
+enum PetExpression {
+  normal,
+  happy,
+  hungry,
+  sleep,
+  surprised,
+  blink,
+  eat,
+  delighted,
+  troubled,
+  angry,
+  shy;
+
+  /// 画像がないときに代わりに使う表情（近い気持ちの順）
+  List<PetExpression> get fallbacks => switch (this) {
+    delighted => const [happy],
+    // いまの「おなかすいた」顔は、眉の下がった困り顔
+    troubled => const [hungry],
+    shy => const [happy],
+    _ => const [],
+  };
+}
 
 /// 画像がどのくらい合っているか
 enum PetImageMatch {
@@ -137,6 +162,10 @@ class PetAssetCatalog {
     final b = branchKey(stage, branch);
     final exact = _byKey['$species/${stage.name}/$b/${expression.name}'];
     if (exact != null) return _img(exact, PetImageMatch.exact);
+    for (final f in expression.fallbacks) {
+      final e = _byKey['$species/${stage.name}/$b/${f.name}'];
+      if (e != null) return _img(e, PetImageMatch.otherExpression);
+    }
     final normal = _byKey['$species/${stage.name}/$b/normal'];
     if (normal != null) return _img(normal, PetImageMatch.otherExpression);
     // たまごは図形で描く（別の段階の絵をたまごに使わない）
@@ -168,6 +197,10 @@ class PetAssetCatalog {
   PetImage resolveForm(String form, PetExpression expression) {
     final e = _forms['$form/${expression.name}'];
     if (e != null) return _img(e, PetImageMatch.exact);
+    for (final f in expression.fallbacks) {
+      final x = _forms['$form/${f.name}'];
+      if (x != null) return _img(x, PetImageMatch.otherExpression);
+    }
     final n = _forms['$form/normal'];
     if (n != null) return _img(n, PetImageMatch.otherExpression);
     return const PetImage.none();

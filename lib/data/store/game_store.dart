@@ -9,6 +9,7 @@ import '../repositories/health_repository.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/personality.dart';
 import '../../domain/services/ad_policy.dart';
 import '../../domain/services/streak_service.dart';
 
@@ -246,6 +247,14 @@ abstract class GameStore {
 
   /// ふれあい（1 日の上限まで、なかよし度 +1）。増えたら true
   Future<bool> touchPet() async => false;
+
+  /// なでる（Phase 4e）。[petId] が null ならパートナー。ホームと島で同じ回数・機嫌を使う。
+  /// [personality] は開発用の上書き
+  Future<PatOutcome?> pat(String? petId, {Personality? personality}) async =>
+      null;
+
+  /// 機嫌をもどす（開発用データ）
+  Future<void> debugCalmPet(String? petId) async {}
 
   /// 新しいたまごを迎える（今のパートナーがおとな以上のときだけ）。新しいペットの ID
   Future<String?> adoptEgg(String speciesId, String name) async => null;

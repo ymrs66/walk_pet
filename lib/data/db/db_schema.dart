@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 6;
+  static const gameVersion = 7;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -200,6 +200,15 @@ CREATE TABLE boost_grants (
   created_at TEXT NOT NULL
 )''',
     'ALTER TABLE island_finds ADD COLUMN boost TEXT',
+  ];
+
+  /// ゲーム用 DB（版 7、Phase 4e）：なでたときの機嫌。pets に列を足すだけ。
+  /// - `pat_streak`・`pat_at`：続けてなでた回数と、最後になでた時刻（時間をあけると機嫌がなおる）
+  /// - `sulk_date`：なかよし度が下がった日（1 日 1 回まで。再起動・パートナー交代では消えない）
+  static const gameV7 = <String>[
+    'ALTER TABLE pets ADD COLUMN pat_streak INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE pets ADD COLUMN pat_at TEXT',
+    'ALTER TABLE pets ADD COLUMN sulk_date TEXT',
   ];
 
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。

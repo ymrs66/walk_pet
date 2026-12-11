@@ -11,6 +11,7 @@ import 'package:walk_pet/data/models/streak_state.dart';
 import 'package:walk_pet/data/store/game_store.dart';
 import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
+import 'package:walk_pet/domain/pets/personality.dart';
 import 'package:walk_pet/presentation/providers/growth_providers.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/island/island_events_screen.dart';
@@ -58,6 +59,20 @@ class _FakeStore extends GameStore {
   Future<bool> touchResident(String petId) async {
     touched.add(petId);
     return true;
+  }
+
+  // Phase 4e：住人のシートは pat を使う（性格・機嫌はホームと共通）
+  @override
+  Future<PatOutcome?> pat(String? petId, {Personality? personality}) async {
+    touched.add(petId!);
+    return const PatOutcome(
+      reaction: PatReaction.happy,
+      personality: Personality.friendly,
+      closeness: Closeness.warming,
+      streak: 1,
+      gained: true,
+      line: 'えへへ',
+    );
   }
 
   @override

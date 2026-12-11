@@ -16,6 +16,7 @@ import '../../data/db/dev_sandbox.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/personality.dart';
 import '../../data/store/legacy_game_store.dart';
 import '../../core/config/debug_config.dart';
 import '../../core/pet_dialogue_resolver.dart';
@@ -390,6 +391,9 @@ class HomeSyncResult {
   });
 }
 
+/// 開発メニュー：なでたときの性格を上書きする（null は種族のマスターデータ。開発用データのときだけ効く）
+final devPersonalityProvider = StateProvider<Personality?>((ref) => null);
+
 class GameActions {
   final Ref _ref;
 
@@ -524,6 +528,18 @@ class GameActions {
 
   /// ふれあい。なかよし度が増えたら true（1 日の上限の後はリアクションだけ）
   Future<bool> touchPet() => _store.touchPet();
+
+  /// なでる（Phase 4e）。[petId] が null ならパートナー。
+  /// 開発用データのときだけ、開発メニューで選んだ性格で反応させられる
+  Future<PatOutcome?> pat([String? petId]) => _store.pat(
+    petId,
+    personality: _devEditable ? _ref.read(devPersonalityProvider) : null,
+  );
+
+  /// 機嫌をもどす（開発用データのときだけ）
+  Future<void> devCalmPet([String? petId]) async {
+    if (_devEditable) await _store.debugCalmPet(petId);
+  }
 
   /// パートナーの交代・新しいたまごの前に歩数を読む。
   /// 読めなかった（取得の失敗）ときだけ false。歩数を使っていないときは数える歩数がないので true。

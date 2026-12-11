@@ -7,12 +7,14 @@ import '../../../domain/island/island.dart';
 import '../../../domain/items/special_items.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
+import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
 import '../../../domain/audio/audio_catalog.dart';
 import '../../providers/audio_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/day_background.dart';
+import '../../widgets/pet2/pet_sprite.dart';
 import '../island/island_explore_dev_screen.dart';
 import 'asset_gallery_screen.dart';
 
@@ -147,6 +149,7 @@ class DevMenuScreen extends ConsumerWidget {
                     ),
                 ],
               ),
+              _PatSection(canEdit: canEdit),
               _Section('種族を替える（パートナー）'),
               Wrap(
                 spacing: 6,
@@ -412,6 +415,125 @@ List<Widget> _specialItemsSection(
 }
 
 /// BGM・SE の確認（Phase 4c）。設定（オン・オフ・音量）はふだんの設定と同じ（育成データではない）
+/// 性格・なでたときの反応（Phase 4e）。開発用データのときだけ動かせる
+class _PatSection extends ConsumerStatefulWidget {
+  const _PatSection({required this.canEdit});
+  final bool canEdit;
+
+  @override
+  ConsumerState<_PatSection> createState() => _PatSectionState();
+}
+
+class _PatSectionState extends ConsumerState<_PatSection> {
+  PatOutcome? _last;
+  final _log = <String>[];
+
+  Future<void> _pat(int times) async {
+    final actions = ref.read(gameActionsProvider);
+    for (var i = 0; i < times; i++) {
+      final o = await actions.pat();
+      if (o == null || !mounted) return;
+      setState(() {
+        _last = o;
+        _log.insert(
+          0,
+          '#${o.streak} ${o.reaction.name}'
+          '${o.gained ? ' +1' : ''}${o.sulked ? ' −1' : ''}'
+          '${o.recovered ? '（きげん回復）' : ''}「${o.line.split('\n').first}」',
+        );
+        if (_log.length > 6) _log.removeLast();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = ref.watch(growthProvider);
+    final override = ref.watch(devPersonalityProvider);
+    final p = override ?? Personalities.of(g.speciesId);
+    final c = Closeness.of(g.affinity);
+    final actions = ref.read(gameActionsProvider);
+    final can = widget.canEdit;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Section('性格・なでたときの反応'),
+        Text(
+          '性格：${p.label}${override == null ? '（種族のまま）' : '（上書き中）'}　'
+          '段階：${c.label}　困るまで：${PatRules.tolerance(p, c)} 回\n'
+          'きょう増えた：${g.touchesToday}/${GrowthConfig.current.touchDailyLimit}　'
+          '続けてなでた：${g.patStreak}　'
+          'きょう下がった：${g.sulkedToday ? 'あり' : 'なし'}\n'
+          '最後になでた：${g.patAt ?? 'なし'}'
+          '（${PatRules.calmAfter.inSeconds} 秒あけると機嫌がなおる）',
+          style: const TextStyle(fontSize: 12),
+        ),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            ChoiceChip(
+              label: const Text('種族のまま'),
+              selected: override == null,
+              onSelected: (_) =>
+                  ref.read(devPersonalityProvider.notifier).state = null,
+            ),
+            for (final x in Personality.values)
+              ChoiceChip(
+                key: Key('dev-personality-${x.name}'),
+                label: Text(x.label),
+                selected: override == x,
+                onSelected: (_) =>
+                    ref.read(devPersonalityProvider.notifier).state = x,
+              ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            FilledButton.tonal(
+              key: const Key('dev-pat-1'),
+              onPressed: can ? () => _pat(1) : null,
+              child: const Text('なでる'),
+            ),
+            FilledButton.tonal(
+              key: const Key('dev-pat-5'),
+              onPressed: can ? () => _pat(5) : null,
+              child: const Text('続けて 5 回'),
+            ),
+            OutlinedButton(
+              key: const Key('dev-calm'),
+              onPressed: can ? () => actions.devCalmPet() : null,
+              child: const Text('機嫌をもどす'),
+            ),
+          ],
+        ),
+        if (_last != null)
+          Row(
+            children: [
+              PetSprite(
+                speciesId: g.speciesId,
+                stage: g.stage,
+                branch: g.branch,
+                expression: _last!.expression,
+                size: 72,
+                showBadge: false,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _log.join('\n'),
+                  style: const TextStyle(fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 class _SoundSection extends ConsumerStatefulWidget {
   const _SoundSection();
 

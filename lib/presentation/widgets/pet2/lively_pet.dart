@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
+import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
 import 'pet_sprite.dart';
 
@@ -26,6 +27,7 @@ class LivelyPet extends ConsumerStatefulWidget {
     this.sleeping = false,
     this.onTap,
     this.controller,
+    this.tapHearts = true,
   });
 
   final PetGrowth pet;
@@ -34,6 +36,10 @@ class LivelyPet extends ConsumerStatefulWidget {
   final bool sleeping;
   final VoidCallback? onTap;
   final LivelyPetController? controller;
+
+  /// タップしたらすぐ跳ねてハートを出す。false なら [onTap] の側で
+  /// [LivelyPetController.react] を呼んで反応させる（Phase 4e：性格で反応が変わる）
+  final bool tapHearts;
 
   @override
   ConsumerState<LivelyPet> createState() => _LivelyPetState();
@@ -48,6 +54,13 @@ class LivelyPetController {
   /// うれしい顔を長めに・2 回ジャンプ・ハートとキラキラを多め・うしろが光る
   void cheer() => _state?._cheer();
   void hop() => _state?._jump(hearts: true);
+
+  /// なでたときの反応（Phase 4e）。表情・記号・動きを反応ごとに変える
+  void react(PatReaction r) => _state?._react(r);
+
+  /// しばらく表情を変える（苦手な食材の困り顔など）
+  void showExpression(PetExpression x, {String? symbol}) =>
+      _state?._mood(x, const Duration(milliseconds: 2400), symbol: symbol);
 }
 
 class _Particle {
@@ -76,6 +89,16 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     vsync: this,
     duration: const Duration(milliseconds: 900),
   );
+
+  /// いやいや（困り・怒りで左右にふるえる）
+  late final AnimationController _shake = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 560),
+  );
+
+  /// しばらく出す表情（なでたときの反応）
+  PetExpression? _moodX;
+  Timer? _moodEnd;
   final _particles = <_Particle>[];
   final _rand = math.Random();
   Timer? _ambient;
@@ -201,6 +224,51 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _jumpC.forward(from: 0);
   }
 
+  void _mood(PetExpression x, Duration d, {String? symbol}) {
+    setState(() {
+      _moodX = x;
+      _happyBoost = false;
+    });
+    _moodEnd?.cancel();
+    _moodEnd = Timer(d, () {
+      if (mounted) setState(() => _moodX = null);
+    });
+    if (symbol != null) _emit(symbol, 2, const Color(0xFF6FA8DC));
+  }
+
+  void _react(PatReaction r) {
+    const d = Duration(milliseconds: 2400);
+    switch (r) {
+      case PatReaction.wary:
+        // すこし身を引く
+        _mood(PetExpression.normal, d);
+        _tiltDir = -1;
+        if (!_reduced) _tilt.forward(from: 0);
+        _emit('…', 1, const Color(0xFF8A8F99));
+      case PatReaction.calm:
+        _mood(PetExpression.normal, d);
+        _emit('♪', 1, const Color(0xFF6FB7E9));
+      case PatReaction.shy:
+        _mood(PetExpression.shy, d);
+        _emit('♡', 2, const Color(0xFFF48FB1));
+        _emit('///', 1, const Color(0xFFE57373));
+      case PatReaction.happy:
+        _mood(PetExpression.happy, d);
+        _jump(hearts: true);
+      case PatReaction.delighted:
+        _mood(PetExpression.delighted, const Duration(milliseconds: 3200));
+        _cheer();
+      case PatReaction.troubled:
+        _mood(PetExpression.troubled, d);
+        _emit('💦', 2, const Color(0xFF6FA8DC));
+        if (!_reduced) _shake.forward(from: 0);
+      case PatReaction.angry:
+        _mood(PetExpression.angry, const Duration(milliseconds: 3200));
+        _emit('💢', 2, const Color(0xFFE53935));
+        if (!_reduced) _shake.forward(from: 0);
+    }
+  }
+
   void _emit(String symbol, int n, Color color) {
     final now = _fx.lastElapsedDuration ?? Duration.zero;
     setState(() {
@@ -220,6 +288,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     WidgetsBinding.instance.removeObserver(this);
     _ambient?.cancel();
     _boostEnd?.cancel();
+    _moodEnd?.cancel();
+    _shake.dispose();
     _idle.dispose();
     _jumpC.dispose();
     _fx.dispose();
@@ -233,6 +303,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     bool has(PetExpression x) =>
         catalog?.has(p.speciesId, p.stage, p.branch, x) ?? false;
     if (widget.sleeping && has(PetExpression.sleep)) return PetExpression.sleep;
+    if (_moodX != null) return _moodX!;
     if (_blink) return PetExpression.blink;
     if (_happyBoost) return PetExpression.happy;
     return widget.expression;
@@ -255,14 +326,14 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
-        _jump(hearts: true);
+        if (widget.tapHearts) _jump(hearts: true);
         widget.onTap?.call();
       },
       child: SizedBox(
         width: size * 1.2,
         height: size * 1.25,
         child: AnimatedBuilder(
-          animation: Listenable.merge([_idle, _jumpC, _fx, _tilt]),
+          animation: Listenable.merge([_idle, _jumpC, _fx, _tilt, _shake]),
           builder: (context, _) {
             final t = _idle.value * 2 * math.pi;
             final slow = widget.sleeping ? 0.4 : 1.0;
@@ -307,6 +378,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
               }
             }
             rot += _tiltDir * 0.09 * math.sin(math.pi * _tilt.value);
+            if (_shake.isAnimating) {
+              dx += math.sin(_shake.value * math.pi * 6) * 7 * (1 - _shake.value);
+            }
             return Stack(
               clipBehavior: Clip.none,
               alignment: Alignment.bottomCenter,
