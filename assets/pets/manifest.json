@@ -1,0 +1,279 @@
+{
+ "version": 1,
+ "canvas": 512,
+ "foot": 0.12,
+ "images": [
+  {
+   "species": "sanpodori",
+   "stage": "adult",
+   "branch": "tabi",
+   "expression": "normal",
+   "file": "assets/pets/sanpodori/sanpodori__adult__tabi__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/sanpodori__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "pokke",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/pokke/pokke__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/pokke__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "arukinoko",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/arukinoko/arukinoko__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/arukinoko__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "ashipo",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/ashipo/ashipo__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/ashipo__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "koromichi",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/koromichi/koromichi__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/koromichi__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "mofuashi",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/mofuashi/mofuashi__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/mofuashi__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "yomichiboshi",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/yomichiboshi/yomichiboshi__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/yomichiboshi__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "chizurin",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/chizurin/chizurin__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/chizurin__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "fairy",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/fairy/fairy__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/fairy__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "werewolf",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/werewolf/werewolf__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/werewolf__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "dwarf",
+   "stage": "child",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/dwarf/dwarf__child__base__normal.webp",
+   "status": "prototype",
+   "source": "02_character_prototypes/dwarf__concept__normal.png",
+   "note": "比較シートからの切り出し（飾りの記号が残る）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "egg",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/sanpodori/sanpodori__egg__base__normal.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage1_normal.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "egg",
+   "branch": "base",
+   "expression": "happy",
+   "file": "assets/pets/sanpodori/sanpodori__egg__base__happy.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage1_happy.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "egg",
+   "branch": "base",
+   "expression": "hungry",
+   "file": "assets/pets/sanpodori/sanpodori__egg__base__hungry.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage1_hungry.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "baby",
+   "branch": "base",
+   "expression": "normal",
+   "file": "assets/pets/sanpodori/sanpodori__baby__base__normal.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage2_normal.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "baby",
+   "branch": "base",
+   "expression": "happy",
+   "file": "assets/pets/sanpodori/sanpodori__baby__base__happy.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage2_happy.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "baby",
+   "branch": "base",
+   "expression": "hungry",
+   "file": "assets/pets/sanpodori/sanpodori__baby__base__hungry.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage2_hungry.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "adult",
+   "branch": "genki",
+   "expression": "normal",
+   "file": "assets/pets/sanpodori/sanpodori__adult__genki__normal.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage3_normal.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "adult",
+   "branch": "genki",
+   "expression": "happy",
+   "file": "assets/pets/sanpodori/sanpodori__adult__genki__happy.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage3_happy.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "adult",
+   "branch": "genki",
+   "expression": "hungry",
+   "file": "assets/pets/sanpodori/sanpodori__adult__genki__hungry.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/stage3_hungry.webp",
+   "note": "既存原画の透過版（市松模様を除去）"
+  },
+  {
+   "form": "fairy",
+   "expression": "normal",
+   "file": "assets/pets/_forms/fairy__normal.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/fairy_normal.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "fairy",
+   "expression": "happy",
+   "file": "assets/pets/_forms/fairy__happy.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/fairy_happy.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "fairy",
+   "expression": "hungry",
+   "file": "assets/pets/_forms/fairy__hungry.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/fairy_hungry.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "werewolf",
+   "expression": "normal",
+   "file": "assets/pets/_forms/werewolf__normal.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/werewolf_normal.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "werewolf",
+   "expression": "happy",
+   "file": "assets/pets/_forms/werewolf__happy.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/werewolf_happy.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "werewolf",
+   "expression": "hungry",
+   "file": "assets/pets/_forms/werewolf__hungry.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/werewolf_hungry.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "dwarf",
+   "expression": "normal",
+   "file": "assets/pets/_forms/dwarf__normal.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/dwarf_normal.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "dwarf",
+   "expression": "happy",
+   "file": "assets/pets/_forms/dwarf__happy.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/dwarf_happy.png",
+   "note": "既存の変身の透過版"
+  },
+  {
+   "form": "dwarf",
+   "expression": "hungry",
+   "file": "assets/pets/_forms/dwarf__hungry.webp",
+   "status": "prototype",
+   "source": "03_legacy_originals/dwarf_hungry.png",
+   "note": "既存の変身の透過版"
+  }
+ ]
+}

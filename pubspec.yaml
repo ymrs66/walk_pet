@@ -43,6 +43,20 @@ flutter:
   assets:
     - assets/images/pet/
     - assets/images/pet/forms/
+    # Phase 2a：種族ごとの仮素材（manifest.json に一覧。正式素材は同じ名前で差し替える）
+    - assets/pets/
+    - assets/pets/sanpodori/
+    - assets/pets/ashipo/
+    - assets/pets/arukinoko/
+    - assets/pets/pokke/
+    - assets/pets/koromichi/
+    - assets/pets/mofuashi/
+    - assets/pets/yomichiboshi/
+    - assets/pets/chizurin/
+    - assets/pets/fairy/
+    - assets/pets/werewolf/
+    - assets/pets/dwarf/
+    - assets/pets/_forms/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
