@@ -98,7 +98,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               ),
                               SizedBox(height: 8),
                               Text(
-                                '歩いた分だけ食材がもらえます。\n食材をペットにあげると\nペットが成長します。\n\nこのあと健康データへの\nアクセス許可をお願いする\n場合があります。',
+                                '歩いた歩数でペットが育ちます。\n食材も見つかります。\nごはんをあげると、なかよしに。\n\nこのあと健康データへの\nアクセス許可をお願いする\n場合があります。',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 14),
                               ),

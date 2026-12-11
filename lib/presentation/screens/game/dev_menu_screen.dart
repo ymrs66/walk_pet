@@ -89,7 +89,11 @@ class DevMenuScreen extends ConsumerWidget {
                           onPressed: canEdit
                               ? () => actions.devSetGrowth(s, b.id)
                               : null,
-                          child: Text(species.formName(s, b.id)),
+                          child: Text(
+                            s == GrowthStage.light
+                                ? '${species.formName(s, b.id)}（${b.name}）'
+                                : species.formName(s, b.id),
+                          ),
                         ),
                   OutlinedButton(
                     onPressed: canEdit

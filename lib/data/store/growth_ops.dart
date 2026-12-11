@@ -74,7 +74,9 @@ class GrowthOps {
       if (form != 'normal') await discover(t, DiscoveryKey.form(form), nowIso);
     }
     if (rows.isNotEmpty) {
-      await t.rawUpdate('UPDATE meta SET rules_version = MAX(rules_version, 2)');
+      await t.rawUpdate(
+        'UPDATE meta SET rules_version = MAX(rules_version, 2)',
+      );
     }
     return rows.length;
   }
@@ -112,7 +114,9 @@ class GrowthOps {
         ifAbsent: () => p['n'] as int,
       );
     }
-    await t.rawUpdate('UPDATE $_h.energy_grants SET applied = 1 WHERE applied = 0');
+    await t.rawUpdate(
+      'UPDATE $_h.energy_grants SET applied = 1 WHERE applied = 0',
+    );
     final advanced = <String>[];
     for (final e in add.entries) {
       if (await addEnergy(t, e.key, e.value, nowIso, config: config)) {
@@ -215,10 +219,9 @@ class GrowthOps {
   }
 
   static Future<void> markEvolutionSeen(Transaction t, String petId) =>
-      t.rawUpdate(
-        'UPDATE pets SET stage_seen = growth_stage WHERE id = ?',
-        [petId],
-      );
+      t.rawUpdate('UPDATE pets SET stage_seen = growth_stage WHERE id = ?', [
+        petId,
+      ]);
 
   /// なかよし度を足す（0 未満にはしない）
   static Future<void> addAffinity(Transaction t, String petId, int n) =>
@@ -272,6 +275,7 @@ class GrowthOps {
     String? branch,
     String nowIso,
   ) async {
+    await discover(t, DiscoveryKey.species(species), nowIso);
     for (final s in GrowthStage.values) {
       if (s.index > stage.index) break;
       final b = s.index >= GrowthStage.adult.index ? branch : null;
@@ -379,11 +383,39 @@ class GrowthOps {
     DatabaseExecutor t, {
     required String today,
   }) async {
+    final rows = await t.query('pets', orderBy: 'is_partner DESC, created_at');
+    return [for (final r in rows) fromRow(r, today: today)];
+  }
+
+  /// 図鑑に、いまいるペットの種族と今までの段階が入っていなければ足す。
+  /// 新しく作ったペット（リセット直後・開発用データ）は移行を通らないため。
+  /// 何度呼んでも同じ（すでにある記録はそのまま）。足したら true。
+  static Future<bool> discoverExistingPets(Transaction t, String nowIso) async {
+    final found = await readDiscoveries(t);
     final rows = await t.query(
       'pets',
-      orderBy: 'is_partner DESC, created_at',
+      columns: ['species_id', 'growth_stage', 'branch'],
+      where: 'growth_stage IS NOT NULL',
     );
-    return [for (final r in rows) fromRow(r, today: today)];
+    var added = false;
+    for (final r in rows) {
+      final species = r['species_id'] as String;
+      final stage = GrowthStage.values.byName(r['growth_stage'] as String);
+      final branch = r['branch'] as String?;
+      if (found.contains(DiscoveryKey.species(species)) &&
+          found.contains(
+            DiscoveryKey.stage(
+              species,
+              stage,
+              stage.index >= GrowthStage.adult.index ? branch : null,
+            ),
+          )) {
+        continue;
+      }
+      await _discoverPath(t, species, stage, branch, nowIso);
+      added = true;
+    }
+    return added;
   }
 
   static Future<Set<String>> readDiscoveries(DatabaseExecutor t) async {

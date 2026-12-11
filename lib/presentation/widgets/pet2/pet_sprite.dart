@@ -142,9 +142,23 @@ class EggView extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    size: Size(size * 0.8, size),
-    painter: _EggPainter(species.eggColor, species.eggPattern, species.id),
+  // 画像の素材と同じ置き方：足もとを下から 12%、高さは 3/4 ほど
+  Widget build(BuildContext context) => SizedBox(
+    width: size,
+    height: size,
+    child: Padding(
+      padding: EdgeInsets.only(top: size * 0.14, bottom: size * 0.10),
+      child: Center(
+        child: CustomPaint(
+          size: Size(size * 0.76 * 0.8, size * 0.76),
+          painter: _EggPainter(
+            species.eggColor,
+            species.eggPattern,
+            species.id,
+          ),
+        ),
+      ),
+    ),
   );
 }
 

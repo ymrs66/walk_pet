@@ -46,7 +46,7 @@ void showIntroIfNeeded(
             ),
             SizedBox(height: 12),
             Text(
-              '🚶 歩くと食材がみつかります\n🍽️ 食材をあげると成長します\n🐣 たくさん歩いて育てよう！',
+              '🚶 歩いた歩数で育ちます\n🍽️ 食材をあげると、なかよしに\n🐣 たくさん歩いて育てよう！',
               style: TextStyle(fontSize: 14, height: 1.6),
             ),
           ],

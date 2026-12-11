@@ -134,6 +134,31 @@ void main() {
       expect(growth().energy, 4000, reason: '再起動しても二重に足さない');
     });
 
+    test('図鑑：新しく始めた最初のたまご・リセット後のたまごも種族が「発見」になる', () async {
+      // 開発用データで、育てたさんぽどりが図鑑で「？？？」のままだった不具合の確認
+      await launch({});
+      final species = growth().speciesId;
+      expect(
+        store().snapshot.discoveries,
+        containsAll([
+          DiscoveryKey.species(species),
+          DiscoveryKey.stage(species, GrowthStage.egg, null),
+        ]),
+      );
+      await store().resetGameData();
+      expect(
+        store().snapshot.discoveries,
+        contains(DiscoveryKey.species(growth().speciesId)),
+        reason: 'リセットで図鑑も消えるが、いまのたまごは入る',
+      );
+      health.setSuccess(3500);
+      await sync();
+      expect(
+        store().snapshot.discoveries,
+        contains(DiscoveryKey.stage(species, GrowthStage.baby, null)),
+      );
+    });
+
     test('旧データ（stage3・累計 50,000 歩）からの移行：おとな・げんきどり、足りない分は補填。'
         '何度開いても増えない', () async {
       await launch({

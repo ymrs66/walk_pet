@@ -49,6 +49,7 @@ class DbGameStore extends GameStore {
         (w) => GrowthOps.migratePets(w.txn, AppClock.now().toIso8601String()),
       );
     }
+    await store._discoverExistingPets();
     final r = await db.read(store._readSnapshot);
     store._gate.accept(r.revision);
     store._snapshot = r.value.withRevision(r.revision);
@@ -607,6 +608,30 @@ class DbGameStore extends GameStore {
   // ---------------------------------------------------------------------------
   // リセット・削除
 
+  /// 図鑑に入っていないペット（新しく作った最初のたまごなど）を入れる。
+  /// 足すものがなければ書き込まない。
+  Future<void> _discoverExistingPets() async {
+    final missing = await db.read((t) async {
+      final found = await GrowthOps.readDiscoveries(t);
+      final rows = await t.query(
+        'pets',
+        columns: ['species_id'],
+        where: 'growth_stage IS NOT NULL',
+      );
+      return rows.any(
+        (r) => !found.contains(DiscoveryKey.species(r['species_id'] as String)),
+      );
+    });
+    if (!missing.value) return;
+    await db.write(
+      'discoverPets',
+      (w) => GrowthOps.discoverExistingPets(
+        w.txn,
+        AppClock.now().toIso8601String(),
+      ),
+    );
+  }
+
   @override
   Future<void> resetGameData() async {
     await db.resetGameData(
@@ -616,6 +641,7 @@ class DbGameStore extends GameStore {
         fresh: true,
       ),
     );
+    await _discoverExistingPets();
     // 歩数の記録もリセットする：健康データ用 DB の古い控えも残さない
     await GameDatabase.deleteOldHealthCopies(db.locations);
     await reload();
@@ -642,10 +668,8 @@ class DbGameStore extends GameStore {
   );
 
   @override
-  Future<void> markEvolutionSeen(String petId) => _write(
-    'evolutionSeen',
-    (w) => GrowthOps.markEvolutionSeen(w.txn, petId),
-  );
+  Future<void> markEvolutionSeen(String petId) =>
+      _write('evolutionSeen', (w) => GrowthOps.markEvolutionSeen(w.txn, petId));
 
   @override
   Future<bool> touchPet() async {

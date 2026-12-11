@@ -19,6 +19,8 @@ import '../../widgets/food_helpers.dart';
 import '../../widgets/home/home_dialogs.dart';
 import '../../widgets/pet2/day_background.dart';
 import '../../widgets/pet2/lively_pet.dart';
+import '../../../data/db/dev_sandbox.dart';
+import '../../widgets/pet2/pet_sprite.dart';
 import 'branch_select_screen.dart';
 import 'dev_menu_screen.dart';
 import 'egg_select_screen.dart';
@@ -105,8 +107,10 @@ class _HomeTabState extends ConsumerState<HomeTab> {
     final sleeping = phase == DayPhase.night && emotion != PetEmotion.happy;
     final species = SpeciesCatalog.byId(g.speciesId);
     final override = ref.watch(expressionOverrideProvider);
+    // ねむっているときは、ねむりの画像がなければ normal（おなかすいた顔で寝かせない）
     final expression =
         override ??
+        (sleeping ? PetExpression.normal : null) ??
         switch (emotion) {
           PetEmotion.happy => PetExpression.happy,
           PetEmotion.hungry => PetExpression.hungry,
@@ -141,9 +145,14 @@ class _HomeTabState extends ConsumerState<HomeTab> {
           bottom: false,
           child: LayoutBuilder(
             builder: (context, box) {
+              // 進化・たまごの案内が出ている間は、その分ペットを少し小さく
+              final hasCta = g.branchPending || g.grownUp;
               final petSize = math.max(
                 110.0,
-                math.min(box.maxWidth * 0.58, box.maxHeight * 0.32),
+                math.min(
+                  box.maxWidth * 0.58,
+                  box.maxHeight * (hasCta ? 0.27 : 0.32),
+                ),
               );
               // ふつうは 1 画面に収まる。小さい画面・大きい文字で収まらないときだけスクロールする
               return CustomScrollView(
@@ -156,6 +165,11 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                           onRequestPermission: widget.onRequestPermission,
                           dark: dark,
                         ),
+                        if (DevSandbox.active.value)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 4),
+                            child: PreparingBadge(label: '開発用データで動いています'),
+                          ),
                         // 吹き出しとペット
                         Expanded(
                           child: Column(
@@ -269,7 +283,7 @@ class _TopBar extends ConsumerWidget {
               children: [
                 const Text('きょう ', style: TextStyle(fontSize: 12)),
                 Text(
-                  known ? _fmt(step.steps) : '？',
+                  known ? fmtNumber(step.steps) : '？',
                   style: const TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w800,
@@ -294,7 +308,7 @@ class _TopBar extends ConsumerWidget {
                 ? (step == null ? '歩数を確認しています' : '歩数を取得できませんでした')
                 : locked.isEmpty
                 ? 'きょうのおみやげ ぜんぶ見つけた！'
-                : 'つぎのおみやげまで ${_fmt(goal - step.steps)} 歩',
+                : 'つぎのおみやげまで ${fmtNumber(goal - step.steps)} 歩',
             style: const TextStyle(fontSize: 11),
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
@@ -359,7 +373,7 @@ class _TopBar extends ConsumerWidget {
   }
 }
 
-String _fmt(int n) {
+String fmtNumber(int n) {
   final s = n.toString();
   final b = StringBuffer();
   for (var i = 0; i < s.length; i++) {
@@ -518,7 +532,7 @@ class _StatusCard extends StatelessWidget {
                         child: Text(
                           waiting
                               ? '進化を待っています'
-                              : '${_fmt(pet.energy)} / ${_fmt(hi)}',
+                              : '${fmtNumber(pet.energy)} / ${fmtNumber(hi)}',
                           textAlign: TextAlign.right,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

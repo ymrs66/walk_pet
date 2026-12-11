@@ -6,6 +6,7 @@ import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import 'egg_select_screen.dart';
+import 'home_tab.dart' show fmtNumber;
 
 /// なかま（Phase 2b）：育てたペットの一覧。どの子もパートナーに戻せる。
 /// パートナーは 1 体だけ。替える前に同期して、それまでの歩数は今のパートナーに入れる。
@@ -65,7 +66,7 @@ class PetsScreen extends ConsumerWidget {
                                   style: TextStyle(color: Colors.grey.shade700),
                                 ),
                                 Text(
-                                  'なかよし ${'♥' * p.hearts}${'♡' * (5 - p.hearts)}　そだち ${p.energy}',
+                                  'なかよし ${'♥' * p.hearts}${'♡' * (5 - p.hearts)}　そだち ${fmtNumber(p.energy)}',
                                   style: const TextStyle(fontSize: 12),
                                 ),
                               ],
