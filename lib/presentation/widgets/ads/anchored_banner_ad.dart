@@ -8,7 +8,9 @@ import '../../../core/config/ad_config.dart';
 /// - 画面の幅に合わせた大きさを SDK から取得して読み込む。
 /// - 下の安全領域（ホームインジケーター等）の上に置く。
 /// - 上の内容との間に余白と区切り線を入れ、ボタンの押し間違いを防ぐ。
-/// - 読み込むまで・失敗したときは**何も表示せず場所も取らない**（空白の枠を出さない）。
+/// - 広告を要求してよい間は、読み込む前・失敗したときも**同じ高さの場所を取っておく**
+///   （Phase 2：読み込んだ瞬間に上のボタンがずれて、広告を押し間違えないように）。
+///   同意がない・広告が無効のときは場所を取らない（この状態は途中で変わらない）。
 /// - この部品が画面から外れるときに広告を破棄する。
 class AnchoredBannerAd extends StatefulWidget {
   const AnchoredBannerAd({super.key, required this.enabled});
@@ -26,6 +28,9 @@ class AnchoredBannerAd extends StatefulWidget {
 class _AnchoredBannerAdState extends State<AnchoredBannerAd> {
   BannerAd? _ad;
   bool _loaded = false;
+
+  /// 読み込む大きさ（幅に合わせて SDK が決める）。決まるまではふつうのバナーの高さ
+  AdSize? _size;
   int? _requestedWidth;
 
   @override
@@ -61,6 +66,7 @@ class _AnchoredBannerAdState extends State<AnchoredBannerAd> {
     setState(() {
       _ad = null;
       _loaded = false;
+      _size = size;
     });
     final ad = BannerAd(
       adUnitId: AdConfig.bannerAdUnitId,
@@ -98,7 +104,8 @@ class _AnchoredBannerAdState extends State<AnchoredBannerAd> {
   @override
   Widget build(BuildContext context) {
     final ad = _ad;
-    if (!_loaded || ad == null) return const SizedBox.shrink();
+    if (!widget.enabled || !AdConfig.adsEnabled) return const SizedBox.shrink();
+    final height = (_size?.height ?? AdSize.banner.height).toDouble();
     return Material(
       color: Theme.of(context).colorScheme.surface,
       child: SafeArea(
@@ -109,9 +116,11 @@ class _AnchoredBannerAdState extends State<AnchoredBannerAd> {
             const Divider(height: 1),
             const SizedBox(height: AnchoredBannerAd.gap),
             SizedBox(
-              width: ad.size.width.toDouble(),
-              height: ad.size.height.toDouble(),
-              child: AdWidget(ad: ad),
+              width: _loaded && ad != null ? ad.size.width.toDouble() : null,
+              height: _loaded && ad != null
+                  ? ad.size.height.toDouble()
+                  : height,
+              child: _loaded && ad != null ? AdWidget(ad: ad) : null,
             ),
           ],
         ),

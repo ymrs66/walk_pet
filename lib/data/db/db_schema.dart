@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 3;
+  static const gameVersion = 4;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -113,6 +113,19 @@ CREATE TABLE discoveries (
 )''',
   ];
 
+  /// ゲーム用 DB（版 4、Phase 3 簡易版）：あしあと島。
+  /// 探索ポイントは島全体で 1 つ（ペットの育成エネルギーとは別）。実際に歩いた分だけで増える。
+  /// 開いたエリアは行を消さない（一度開いたら隠れない）。最初のエリア（0 ポイント）は行を持たない。
+  static const gameV4 = <String>[
+    'ALTER TABLE meta ADD COLUMN island_points INTEGER NOT NULL DEFAULT 0',
+    '''
+CREATE TABLE island_areas (
+  area_id TEXT PRIMARY KEY,
+  unlocked_at TEXT NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0
+)''',
+  ];
+
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[
     '''
@@ -168,5 +181,6 @@ CREATE TABLE health.energy_grants (
     'grants',
     'streak',
     'discoveries',
+    'island_areas',
   ];
 }

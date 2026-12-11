@@ -16,7 +16,11 @@ class PetsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pets = ref.watch(petsProvider);
-    final partner = ref.watch(growthProvider);
+    // 育成途中の子（いれば 1 匹。その子がおとなになるまで新しいたまごは迎えない）
+    final growing = ref
+        .watch(petsProvider)
+        .where((p) => !p.grownUp)
+        .firstOrNull;
     final supported = ref.watch(growthSupportedProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('なかま')),
@@ -75,6 +79,9 @@ class PetsScreen extends ConsumerWidget {
                           if (!p.isPartner)
                             TextButton(
                               onPressed: () async {
+                                if (!await confirmPartnerChange(context, ref)) {
+                                  return;
+                                }
                                 final ok = await ref
                                     .read(gameActionsProvider)
                                     .setPartner(p.id);
@@ -97,7 +104,7 @@ class PetsScreen extends ConsumerWidget {
                   ),
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  onPressed: partner.grownUp
+                  onPressed: growing == null
                       ? () => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => const EggSelectScreen(),
@@ -106,13 +113,42 @@ class PetsScreen extends ConsumerWidget {
                       : null,
                   icon: const Icon(Icons.egg_alt_outlined),
                   label: Text(
-                    partner.grownUp
+                    growing == null
                         ? '新しいたまごをむかえる'
-                        : 'パートナーがおとなになると、新しいたまごをむかえられます',
+                        : '${growing.name}（${stageLabel(growing)}）がおとなになると、新しいたまごをむかえられます',
                   ),
                 ),
               ],
             ),
     );
   }
+}
+
+/// パートナーを替える前（新しいたまごも）：歩数を読み、読めなかったら替えてよいか聞く。
+/// 替えてよければ true。
+Future<bool> confirmPartnerChange(BuildContext context, WidgetRef ref) async {
+  final synced = await ref.read(gameActionsProvider).syncBeforePartnerChange();
+  if (synced || !context.mounted) return synced;
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('歩数を読みこめませんでした'),
+      content: const Text(
+        'いま替えると、まだ読みこめていない歩数は、'
+        '次に読みこめたときに新しいパートナーに届きます。\n'
+        '少し待ってから替えると、今のパートナーに届きます。',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('あとにする'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('替える'),
+        ),
+      ],
+    ),
+  );
+  return go ?? false;
 }

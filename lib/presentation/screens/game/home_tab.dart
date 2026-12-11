@@ -145,90 +145,101 @@ class _HomeTabState extends ConsumerState<HomeTab> {
           bottom: false,
           child: LayoutBuilder(
             builder: (context, box) {
-              // 進化・たまごの案内が出ている間は、その分ペットを少し小さく
-              final hasCta = g.branchPending || g.grownUp;
-              final petSize = math.max(
-                110.0,
-                math.min(
-                  box.maxWidth * 0.58,
-                  box.maxHeight * (hasCta ? 0.27 : 0.32),
-                ),
+              final canAdopt = GrowthRules.canAdoptEgg(
+                ref.watch(petsProvider).map((p) => p.stage),
               );
-              // ふつうは 1 画面に収まる。小さい画面・大きい文字で収まらないときだけスクロールする
-              return CustomScrollView(
-                slivers: [
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Column(
-                      children: [
-                        _TopBar(
-                          onRequestPermission: widget.onRequestPermission,
-                          dark: dark,
+              // ペットの大きさは残った場所で決める（案内カード・バナー・大きい文字の分だけ小さく）。
+              // ボタンがバナーの下に隠れてスクロールしないと押せない、を防ぐ
+              final maxPet = math.min(
+                box.maxWidth * 0.58,
+                box.maxHeight * 0.36,
+              );
+              return SingleChildScrollView(
+                // ふつうは 1 画面に収まる。極端に狭いときだけスクロールする
+                child: SizedBox(
+                  height: math.max(box.maxHeight, _minHomeHeight),
+                  child: Column(
+                    children: [
+                      _TopBar(
+                        onRequestPermission: widget.onRequestPermission,
+                        dark: dark,
+                      ),
+                      if (DevSandbox.active.value)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 4),
+                          child: PreparingBadge(label: '開発用データで動いています'),
                         ),
-                        if (DevSandbox.active.value)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 4),
-                            child: PreparingBadge(label: '開発用データで動いています'),
-                          ),
-                        // 吹き出しとペット
-                        Expanded(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              if (_line != null) _SpeechBubble(text: _line!),
-                              const SizedBox(height: 4),
-                              LivelyPet(
-                                key: ValueKey(g.id),
-                                pet: g,
-                                expression: expression,
-                                size: petSize,
-                                sleeping: sleeping,
-                                onTap: _touch,
-                                controller: _pet,
-                              ),
-                            ],
-                          ),
+                      // 吹き出しとペット
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, area) {
+                            // 狭いときは吹き出しを出さずにペットを優先
+                            final bubble =
+                                _line != null && area.maxHeight >= 150;
+                            return Column(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                if (bubble) _SpeechBubble(text: _line!),
+                                if (bubble) const SizedBox(height: 4),
+                                Flexible(
+                                  child: LayoutBuilder(
+                                    builder: (context, c) => LivelyPet(
+                                      key: ValueKey(g.id),
+                                      pet: g,
+                                      expression: expression,
+                                      size: math.max(
+                                        0.0,
+                                        math.min(maxPet, c.maxHeight),
+                                      ),
+                                      sleeping: sleeping,
+                                      onTap: _touch,
+                                      controller: _pet,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            );
+                          },
                         ),
-                        _NamePlate(
-                          pet: g,
-                          species: species,
-                          color: onBg,
-                          onRename: () => showRenamePetDialog(context, ref),
-                        ),
-                        const SizedBox(height: 6),
-                        _StatusCard(pet: g),
-                        if (g.branchPending)
-                          _CallToAction(
-                            icon: Icons.auto_awesome,
-                            text: '進化のときが来たよ！ どちらに育てる？',
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const BranchSelectScreen(),
-                              ),
+                      ),
+                      _NamePlate(
+                        pet: g,
+                        species: species,
+                        color: onBg,
+                        onRename: () => showRenamePetDialog(context, ref),
+                      ),
+                      const SizedBox(height: 6),
+                      _StatusCard(pet: g),
+                      if (g.branchPending)
+                        _CallToAction(
+                          icon: Icons.auto_awesome,
+                          text: '進化のときが来たよ！ どちらに育てる？',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const BranchSelectScreen(),
                             ),
-                          )
-                        else if (g.grownUp)
-                          _CallToAction(
-                            icon: Icons.egg_alt_outlined,
-                            text: '新しいたまごをむかえられるよ',
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute(
-                                builder: (_) => const EggSelectScreen(),
-                              ),
+                          ),
+                        )
+                      else if (g.grownUp && canAdopt)
+                        _CallToAction(
+                          icon: Icons.egg_alt_outlined,
+                          text: '新しいたまごをむかえられるよ',
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => const EggSelectScreen(),
                             ),
                           ),
-                        _ActionRow(
-                          onFeed: _openFeed,
-                          onSouvenir: widget.onShowSouvenirs,
-                          hasSouvenirs: widget.hasSouvenirs,
-                          onWatchRewarded: widget.onWatchRewarded,
                         ),
-                        const SizedBox(height: 8),
-                      ],
-                    ),
+                      _ActionRow(
+                        onFeed: _openFeed,
+                        onSouvenir: widget.onShowSouvenirs,
+                        hasSouvenirs: widget.hasSouvenirs,
+                        onWatchRewarded: widget.onWatchRewarded,
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                   ),
-                ],
+                ),
               );
             },
           ),
@@ -373,6 +384,9 @@ class _TopBar extends ConsumerWidget {
   }
 }
 
+/// これより低い画面（極端に狭い・文字がとても大きい）では、縦にスクロールして全部を見せる
+const _minHomeHeight = 420.0;
+
 String fmtNumber(int n) {
   final s = n.toString();
   final b = StringBuffer();
@@ -474,7 +488,11 @@ class _NamePlate extends StatelessWidget {
               ],
             ),
             Text(
-              '${species.name}・$form${pet.stars > 0 ? '  ${'★' * math.min(pet.stars, 5)}' : ''}',
+              '${species.name}・$form${pet.stars == 0
+                  ? ''
+                  : pet.stars <= 5
+                  ? '  ${'★' * pet.stars}'
+                  : '  ★×${pet.stars}'}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),

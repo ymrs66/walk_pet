@@ -304,6 +304,65 @@ void main() {
       );
     });
 
+    test('新しいたまご：育成途中の子が 1 匹でもいれば迎えられない。'
+        'おとなへのパートナー交代は自由', () async {
+      await launch({});
+      final first = growth().id;
+      await store().debugSetGrowth(GrowthStage.adult, 'genki');
+      final egg = await store().adoptEgg('ashipo', 'てくた');
+      expect(egg, isNotNull);
+      // おとなのぴよすけをパートナーに戻しても、たまごのてくたがいる間は迎えない
+      expect(await store().setPartner(first), isTrue);
+      expect(growth().grownUp, isTrue);
+      expect(await store().adoptEgg('arukinoko', 'きのた'), isNull);
+      expect(store().snapshot.pets, hasLength(2));
+      // てくたがおとなになったら迎えられる
+      expect(await store().setPartner(egg!), isTrue);
+      await store().debugSetGrowth(GrowthStage.adult, 'kake');
+      expect(await store().setPartner(first), isTrue, reason: 'おとな同士は自由に交代');
+      expect(await store().adoptEgg('arukinoko', 'きのた'), isNotNull);
+      expect(store().snapshot.pets, hasLength(3));
+    });
+
+    test('パートナー交代の前：歩数を読めなければ false（画面で確認してから替える）', () async {
+      await launch({});
+      health.setSuccess(1000);
+      await sync();
+      expect(await c.read(gameActionsProvider).syncBeforePartnerChange(), isTrue);
+      health.setFailure();
+      clock.advance(const Duration(minutes: 1)); // 30 秒の省略を越える
+      expect(
+        await c.read(gameActionsProvider).syncBeforePartnerChange(),
+        isFalse,
+      );
+    });
+
+    test('ひかりと ★：おとなから 300,000 でひかり（演出あり）、その後 100,000 ごとに ★', () async {
+      await launch({});
+      await store().debugSetGrowth(GrowthStage.adult, 'genki');
+      await store().markEvolutionSeen(growth().id);
+      final base = growth().energy;
+      await store().debugAddEnergy(300000 - base - 1);
+      expect(growth().stage, GrowthStage.adult);
+      expect(growth().nextThreshold(), 300000);
+      await store().debugAddEnergy(1);
+      expect(growth().stage, GrowthStage.light);
+      expect(growth().evolutionPending, isTrue, reason: 'ひかりの演出を出す');
+      expect(growth().branch, 'genki', reason: '分岐は引き継ぐ');
+      await store().markEvolutionSeen(growth().id);
+      expect(growth().stars, 0);
+      expect(growth().nextThreshold(), 400000);
+      await store().debugAddEnergy(100000);
+      expect(growth().stars, 1);
+      expect(growth().stage, GrowthStage.light);
+      expect(growth().evolutionPending, isFalse, reason: '★ は段階ではない');
+      expect(growth().nextThreshold(), 500000);
+      expect(
+        store().snapshot.discoveries,
+        contains(DiscoveryKey.stage('sanpodori', GrowthStage.light, 'genki')),
+      );
+    });
+
     test('段階は下がらない：設定で段階が先に進んでいてもエネルギーの反映で戻らない', () async {
       await launch({});
       await store().debugSetGrowth(GrowthStage.light, 'genki');
@@ -335,6 +394,9 @@ void main() {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }
       await raw.execute('DROP TABLE discoveries');
+      // 版 4（島）の分も消して、版 2 の DB にそろえる（版 4 を足したので）
+      await raw.execute('DROP TABLE island_areas');
+      await raw.execute('ALTER TABLE meta DROP COLUMN island_points');
       await raw.execute('ALTER TABLE health.energy_grants DROP COLUMN applied');
       await raw.execute('PRAGMA health.user_version = 1');
       await raw.execute('PRAGMA main.user_version = 2');

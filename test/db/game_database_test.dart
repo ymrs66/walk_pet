@@ -48,7 +48,8 @@ void main() {
                 "SELECT name FROM $schema.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"))
               row['name'] as String
           };
-      // Phase 2a（DB 版 3）で図鑑の発見の記録 discoveries が増えた
+      // Phase 2a（DB 版 3）で図鑑の発見の記録 discoveries が増えた。
+      // Phase 3 簡易版（DB 版 4）で島の開いたエリア island_areas が増えた
       expect(await tables('main'), {
         'meta',
         'pets',
@@ -57,6 +58,7 @@ void main() {
         'streak',
         'ad_events',
         'discoveries',
+        'island_areas',
       });
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});
@@ -285,6 +287,28 @@ void main() {
           .where((e) => p.basename(e.path).contains('.setaside-'));
       expect(aside, isNotEmpty);
       await Directory(p.dirname(p.dirname(other.healthDbPath))).delete(recursive: true);
+    });
+
+    test('開き直したとき前の接続が残っていた（Android で戻るで閉じた後）：'
+        '健康データ用 DB を脇に置かずにそのまま使う', () async {
+      // 実機（エミュレーター）で見つけた不具合：前の接続は ATTACH 済みで「使用中」のエラーになり、
+      // 壊れたとみなして健康データ用 DB を脇に置いていた
+      final db = await open();
+      await db.write('t', (w) async {
+        await w.txn.insert('inventory', {'item_id': 'kinomi', 'count': 1});
+        await w.txn.update('health.health_meta', {'legacy_lifetime_steps': 1234});
+      });
+      final setAside = await GameDatabase.configureForTest(db.rawDatabase, loc);
+      expect(setAside, isFalse);
+      final aside = Directory(p.dirname(loc.healthDbPath))
+          .listSync()
+          .where((e) => p.basename(e.path).contains('.setaside-'));
+      expect(aside, isEmpty, reason: '健康データ用 DB は脇に置かない');
+      expect(
+        (await GameDbReader.readHealthMeta(db.reader))['legacy_lifetime_steps'],
+        1234,
+      );
+      expect(await GameDbReader.readInventory(db.reader), {'kinomi': 1});
     });
 
     test('健康データ用 DB が壊れている → ゲームデータには触れず、健康データ用だけ作り直す', () async {

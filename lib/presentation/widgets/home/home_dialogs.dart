@@ -370,9 +370,10 @@ void _showEraseStepsConfirmation(BuildContext context, WidgetRef ref) {
       title: const Text('歩数の記録を削除しますか？'),
       content: const Text(
         'このアプリに保存した日ごとの歩数と「これまでの合計」を削除します。\n'
-        'ペット・もちもの・連続記録はそのまま残ります。\n\n'
-        'ヘルスケア／ヘルスコネクトの歩数は消えません。'
-        '今日からまた数え直します。',
+        'ペットの成長（そだち）・もちもの・連続記録はそのまま残ります。\n\n'
+        'ヘルスケア／ヘルスコネクトの歩数は消えません。\n'
+        '今日の歩数がもうペットに届いているときは、同じ歩数を二重に数えないよう、'
+        '明日の歩数から数え直します。',
         style: TextStyle(fontSize: 14, height: 1.6),
       ),
       actions: [

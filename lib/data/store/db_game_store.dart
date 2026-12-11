@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/clock.dart';
+import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/species.dart';
 import '../../domain/services/feed_rules.dart';
@@ -22,6 +23,7 @@ import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
 import 'game_store.dart';
 import 'growth_ops.dart';
+import 'island_ops.dart';
 import 'step_ledger.dart';
 
 /// SQLite で動く [GameStore]（Phase 1b 1b-4・1b-5）。
@@ -118,6 +120,7 @@ class DbGameStore extends GameStore {
           : null,
       pets: await GrowthOps.readPets(t, today: today),
       discoveries: await GrowthOps.readDiscoveries(t),
+      island: await IslandOps.read(t),
     );
   }
 
@@ -763,6 +766,32 @@ class DbGameStore extends GameStore {
           [max(0, affinity)],
         );
       });
+
+  @override
+  Future<void> markIslandSeen() =>
+      _write('islandSeen', (w) => IslandOps.markSeen(w.txn));
+
+  @override
+  Future<void> debugAddIslandPoints(int n) => _write(
+    'debugIslandPoints',
+    (w) => IslandOps.addPoints(w.txn, n, _nowIso),
+  );
+
+  @override
+  Future<void> debugUnlockArea(String? areaId) =>
+      _write('debugIslandUnlock', (w) async {
+        for (final a in IslandCatalog.areas) {
+          if (a.points > 0 && (areaId == null || a.id == areaId)) {
+            await IslandOps.unlock(w.txn, a.id, _nowIso);
+          }
+        }
+      });
+
+  @override
+  Future<void> debugResetIsland() => _write('debugIslandReset', (w) async {
+    await w.txn.delete('island_areas');
+    await w.txn.update('meta', {'island_points': 0});
+  });
 
   @override
   Future<void> debugSetSpecies(String speciesId) =>

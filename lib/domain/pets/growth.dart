@@ -67,6 +67,12 @@ class Affinity {
 
 /// 育成の決まり（純粋な関数）
 class GrowthRules {
+  /// 新しいたまごを迎えられるか：育成途中（たまご・ベビー・こども）の子が 1 匹もいないこと。
+  /// （おとな以上へのパートナーの交代は自由。歩数は 1 匹ずつ育てる）
+  static bool canAdoptEgg(Iterable<GrowthStage> stages) =>
+      stages.isNotEmpty &&
+      stages.every((s) => s.index >= GrowthStage.adult.index);
+
   /// エネルギーが増えた後の段階。
   /// - 下がらない（[current] より前には戻らない）
   /// - おとなは分岐を選ぶまで待つ（エネルギーは失われない。こどものまま貯まる）

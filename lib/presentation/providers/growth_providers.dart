@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_assets.dart';
 import '../widgets/pet2/day_background.dart';
@@ -19,6 +20,11 @@ final petsProvider = Provider<List<PetGrowth>>(
 /// 図鑑の発見の記録
 final discoveriesProvider = Provider<Set<String>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.discoveries)),
+);
+
+/// あしあと島（Phase 3 簡易版）
+final islandProvider = Provider<IslandState>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.island)),
 );
 
 /// 新しい育成が使えるか（旧データで動いているときは false）

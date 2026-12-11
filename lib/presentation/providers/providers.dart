@@ -78,8 +78,7 @@ final saveRepositoryProvider = Provider<SaveRepository>((ref) {
 class OnboardingNotifier extends StateNotifier<bool> {
   final GameRepository _gameRepo;
 
-  OnboardingNotifier(this._gameRepo)
-      : super(_gameRepo.isOnboardingCompleted());
+  OnboardingNotifier(this._gameRepo) : super(_gameRepo.isOnboardingCompleted());
 
   Future<void> complete() async {
     await _gameRepo.setOnboardingCompleted(true);
@@ -94,8 +93,8 @@ final onboardingCompletedAtLaunchProvider = Provider<bool>((ref) {
 
 final onboardingCompletedProvider =
     StateNotifierProvider<OnboardingNotifier, bool>((ref) {
-  return OnboardingNotifier(ref.watch(gameRepositoryProvider));
-});
+      return OnboardingNotifier(ref.watch(gameRepositoryProvider));
+    });
 
 // =============================================================
 // Intro Provider
@@ -112,8 +111,7 @@ class IntroNotifier extends StateNotifier<bool> {
   }
 }
 
-final introShownProvider =
-    StateNotifierProvider<IntroNotifier, bool>((ref) {
+final introShownProvider = StateNotifierProvider<IntroNotifier, bool>((ref) {
   return IntroNotifier(ref.watch(localDatasourceProvider));
 });
 
@@ -129,10 +127,11 @@ class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
   bool _requesting = false; // 多重実行防止
   bool _requestedThisSession = false;
 
-  HealthPermissionNotifier(this._healthRepo,
-      {bool Function()? wasRequestedBefore})
-      : _wasRequestedBefore = wasRequestedBefore ?? (() => false),
-        super(HealthPermissionStatus.unknown);
+  HealthPermissionNotifier(
+    this._healthRepo, {
+    bool Function()? wasRequestedBefore,
+  }) : _wasRequestedBefore = wasRequestedBefore ?? (() => false),
+       super(HealthPermissionStatus.unknown);
 
   /// iOS で OS が判定を返さない場合、要求したことがあれば「要求済み」として歩数の取得を試みる
   HealthPermissionStatus _resolve(HealthPermissionStatus raw) {
@@ -195,14 +194,16 @@ class HealthPermissionNotifier extends StateNotifier<HealthPermissionStatus> {
   }
 }
 
-final healthPermissionProvider = StateNotifierProvider<
-    HealthPermissionNotifier, HealthPermissionStatus>((ref) {
-  return HealthPermissionNotifier(
-    ref.watch(healthRepositoryProvider),
-    wasRequestedBefore: () =>
-        ref.read(localDatasourceProvider).isOnboardingCompleted(),
-  );
-});
+final healthPermissionProvider =
+    StateNotifierProvider<HealthPermissionNotifier, HealthPermissionStatus>((
+      ref,
+    ) {
+      return HealthPermissionNotifier(
+        ref.watch(healthRepositoryProvider),
+        wasRequestedBefore: () =>
+            ref.read(localDatasourceProvider).isOnboardingCompleted(),
+      );
+    });
 
 // =============================================================
 // Step Provider
@@ -250,24 +251,29 @@ class GameStateNotifier extends StateNotifier<GameSnapshot> {
 
 final gameStateProvider =
     StateNotifierProvider<GameStateNotifier, GameSnapshot>((ref) {
-  return GameStateNotifier(ref.watch(gameStoreProvider));
-});
+      return GameStateNotifier(ref.watch(gameStoreProvider));
+    });
 
 final petProvider = Provider<Pet>(
-    (ref) => ref.watch(gameStateProvider.select((s) => s.pet)));
+  (ref) => ref.watch(gameStateProvider.select((s) => s.pet)),
+);
 
 final inventoryProvider = Provider<List<InventoryItem>>(
-    (ref) => ref.watch(gameStateProvider.select((s) => s.inventory)));
+  (ref) => ref.watch(gameStateProvider.select((s) => s.inventory)),
+);
 
 final rewardStateProvider = Provider<DailyRewardState>(
-    (ref) => ref.watch(gameStateProvider.select((s) => s.rewardState)));
+  (ref) => ref.watch(gameStateProvider.select((s) => s.rewardState)),
+);
 
 final streakProvider = Provider<StreakState>(
-    (ref) => ref.watch(gameStateProvider.select((s) => s.streak)));
+  (ref) => ref.watch(gameStateProvider.select((s) => s.streak)),
+);
 
 /// これまでの合計歩数（表示用）
 final totalStepsProvider = Provider<int>(
-    (ref) => ref.watch(gameStateProvider.select((s) => s.totalSteps)));
+  (ref) => ref.watch(gameStateProvider.select((s) => s.totalSteps)),
+);
 
 /// 動画広告で今日あと何回食材をもらえるか
 final adRewardsRemainingProvider = Provider<int>((ref) {
@@ -284,7 +290,7 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
   DateTime? _debugOverride;
 
   EmotionNotifier(this._lastFedAt)
-      : super(EmotionService.resolve(_lastFedAt()));
+    : super(EmotionService.resolve(_lastFedAt()));
 
   /// 餌やり時に呼ぶ → happy に遷移（最後に食べた時刻は、ごはんと同じ保存処理で記録済み）
   void onFed() {
@@ -305,8 +311,9 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
   }
 }
 
-final emotionProvider =
-    StateNotifierProvider<EmotionNotifier, PetEmotion>((ref) {
+final emotionProvider = StateNotifierProvider<EmotionNotifier, PetEmotion>((
+  ref,
+) {
   return EmotionNotifier(() => ref.read(gameStateProvider).lastFedAt);
 });
 
@@ -336,8 +343,9 @@ final dialogueContextProvider = Provider<DialogueContext>((ref) {
   final streak = ref.watch(streakProvider);
 
   // 受取可能報酬があれば最優先
-  final hasAvailable =
-      rewardStatuses.any((rs) => rs.status == RewardStatusType.available);
+  final hasAvailable = rewardStatuses.any(
+    (rs) => rs.status == RewardStatusType.available,
+  );
   if (hasAvailable) return DialogueContext.rewardAvailable;
 
   // 連続達成中 (2日以上)
@@ -514,6 +522,17 @@ class GameActions {
   /// ふれあい。なかよし度が増えたら true（1 日の上限の後はリアクションだけ）
   Future<bool> touchPet() => _store.touchPet();
 
+  /// パートナーの交代・新しいたまごの前に歩数を読む。
+  /// 読めなかった（取得の失敗）ときだけ false。歩数を使っていないときは数える歩数がないので true。
+  /// false のまま替えると、まだ読めていない歩数は次の同期で新しいパートナーに入る。
+  Future<bool> syncBeforePartnerChange() async {
+    final outcome = await _ref
+        .read(stepSyncCoordinatorProvider)
+        .sync(SyncReason.manual);
+    if (!_ref.read(healthPermissionProvider).canReadSteps) return true;
+    return outcome.succeeded;
+  }
+
   /// 新しいたまごを迎える。先に同期して、ここまでの歩数を今のパートナーに入れてから
   /// （歩数が複数のペットに入らないように）
   Future<String?> adoptEgg(String speciesId, String name) async {
@@ -542,12 +561,33 @@ class GameActions {
     if (_devEditable) await _store.debugSetGrowth(stage, branch);
   }
 
+  /// ごはんの演出を見るための食材（開発用データのときだけ）
+  Future<void> devAddFood(String foodId) async {
+    if (_devEditable) await _store.debugAddFood(foodId);
+  }
+
   Future<void> devSetAffinity(int affinity) async {
     if (_devEditable) await _store.debugSetAffinity(affinity);
   }
 
   Future<void> devSetSpecies(String speciesId) async {
     if (_devEditable) await _store.debugSetSpecies(speciesId);
+  }
+
+  /// 島：新しく開いたエリアの演出を見せた
+  Future<void> markIslandSeen() => _store.markIslandSeen();
+
+  /// 島（開発用データのときだけ）：探索ポイントを足す・エリアを開く・最初に戻す
+  Future<void> devAddIslandPoints(int n) async {
+    if (_devEditable) await _store.debugAddIslandPoints(n);
+  }
+
+  Future<void> devUnlockArea(String? areaId) async {
+    if (_devEditable) await _store.debugUnlockArea(areaId);
+  }
+
+  Future<void> devResetIsland() async {
+    if (_devEditable) await _store.debugResetIsland();
   }
 
   // =============================================================

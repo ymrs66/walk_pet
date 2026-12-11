@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/ad_config.dart';
 import '../../../data/db/dev_sandbox.dart';
+import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/day_background.dart';
+import '../island/island_explore_dev_screen.dart';
 import 'asset_gallery_screen.dart';
 
 /// 開発メニュー（Phase 2a）。**デバッグビルドだけ**（正式公開版では開けない）。
@@ -67,6 +69,24 @@ class DevMenuScreen extends ConsumerWidget {
                     FilledButton.tonal(
                       onPressed: canEdit ? () => actions.devAddEnergy(n) : null,
                       child: Text('+$n'),
+                    ),
+                ],
+              ),
+              _Section('食材を足す（ごはん・変身の演出を見る）'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final f in const [
+                    ('kinomi', 'きのみ'),
+                    ('ninjin', 'にんじん'),
+                    ('osakana', 'おさかな'),
+                    ('mystery_berry', '？の木の実'),
+                  ])
+                    FilledButton.tonal(
+                      onPressed: canEdit
+                          ? () => actions.devAddFood(f.$1)
+                          : null,
+                      child: Text('${f.$2} +1'),
                     ),
                 ],
               ),
@@ -135,6 +155,51 @@ class DevMenuScreen extends ConsumerWidget {
                           ? (_) => actions.devSetSpecies(s.id)
                           : null,
                     ),
+                ],
+              ),
+              _Section('あしあと島（探索ポイント・エリア）'),
+              Text(
+                '探索ポイント ${ref.watch(islandProvider).points}　'
+                '開いた場所 ${ref.watch(islandProvider).foundCount}／${IslandCatalog.areas.length}'
+                '（開くと、しまのタブで霧が晴れる演出）',
+                style: const TextStyle(fontSize: 12),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  OutlinedButton(
+                    onPressed: canEdit ? actions.devResetIsland : null,
+                    child: const Text('最初の状態'),
+                  ),
+                  for (final n in const [10000, 50000, 200000])
+                    FilledButton.tonal(
+                      onPressed: canEdit
+                          ? () => actions.devAddIslandPoints(n)
+                          : null,
+                      child: Text('+$n pt'),
+                    ),
+                  for (final a in IslandCatalog.areas.skip(1))
+                    OutlinedButton(
+                      onPressed: canEdit
+                          ? () => actions.devUnlockArea(a.id)
+                          : null,
+                      child: Text(a.name),
+                    ),
+                  FilledButton.tonal(
+                    onPressed: canEdit
+                        ? () => actions.devUnlockArea(null)
+                        : null,
+                    child: const Text('ぜんぶ開く'),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const IslandExploreDevScreen(),
+                      ),
+                    ),
+                    child: const Text('住人・探索結果を見る'),
+                  ),
                 ],
               ),
               _Section('表情（表示だけ・保存しない）'),

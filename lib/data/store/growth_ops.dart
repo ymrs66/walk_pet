@@ -4,6 +4,7 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../domain/pets/growth.dart';
 import '../db/db_schema.dart';
+import 'island_ops.dart';
 
 /// 新しい育成（Phase 2a・2b）の DB 操作。すべてトランザクションの中で呼ぶ。
 ///
@@ -31,7 +32,7 @@ class GrowthOps {
       final id = r['id'] as String;
       final mapped = GrowthRules.fromLegacyStage(r['stage'] as String);
       // 1. まだ反映していない記録（旧累計・これまでに歩いた分）を足す
-      var energy = (r['energy'] as int) + await _takeUnapplied(t, id);
+      var energy = (r['energy'] as int) + await _takeUnapplied(t, id, nowIso);
       // 2. 旧データで到達していた段階を下げない：足りない分を補填として記録して足す
       final floor = config.threshold(mapped.stage);
       if (energy < floor) {
@@ -114,6 +115,8 @@ class GrowthOps {
         ifAbsent: () => p['n'] as int,
       );
     }
+    // 歩いた分は島の探索ポイントにも（同じ印で二重にしない）
+    await IslandOps.accrueUnapplied(t, nowIso);
     await t.rawUpdate(
       'UPDATE $_h.energy_grants SET applied = 1 WHERE applied = 0',
     );
@@ -163,7 +166,12 @@ class GrowthOps {
     return stage != current;
   }
 
-  static Future<int> _takeUnapplied(Transaction t, String petId) async {
+  static Future<int> _takeUnapplied(
+    Transaction t,
+    String petId,
+    String nowIso,
+  ) async {
+    await IslandOps.accrueUnapplied(t, nowIso, petId: petId);
     final r = await t.rawQuery(
       'SELECT COALESCE(SUM(amount), 0) AS n FROM $_h.energy_grants '
       'WHERE applied = 0 AND pet_id = ?',
@@ -306,13 +314,13 @@ class GrowthOps {
     required String newId,
     required String nowIso,
   }) async {
-    final current = await t.query('pets', where: 'is_partner = 1');
-    for (final p in current) {
-      final s = p['growth_stage'] as String?;
-      if (s == null ||
-          GrowthStage.values.byName(s).index < GrowthStage.adult.index) {
-        return null;
-      }
+    // 育成途中の子がいたら迎えない（パートナーかどうかに関係なく）
+    final all = await t.query('pets', columns: ['growth_stage']);
+    if (all.any((p) => p['growth_stage'] == null)) return null;
+    if (!GrowthRules.canAdoptEgg(
+      all.map((p) => GrowthStage.values.byName(p['growth_stage'] as String)),
+    )) {
+      return null;
     }
     await t.update('pets', {'is_partner': 0});
     await t.insert('pets', {

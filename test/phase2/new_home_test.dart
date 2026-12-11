@@ -7,7 +7,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:walk_pet/presentation/providers/growth_providers.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/game/asset_gallery_screen.dart';
+import 'package:walk_pet/domain/services/ads_bootstrap_service.dart';
+import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
 import 'package:walk_pet/presentation/screens/home_screen.dart';
+import 'package:walk_pet/presentation/widgets/ads/anchored_banner_ad.dart';
 import 'package:walk_pet/presentation/widgets/pet2/day_background.dart';
 import 'package:walk_pet/presentation/widgets/pet2/lively_pet.dart';
 
@@ -30,6 +33,7 @@ void main() {
     FakeHealthRepository? health,
     DayPhase? phase,
     bool reduceMotion = false,
+    Widget? home,
   }) async {
     mockAdsPlatformChannel();
     final prefs = await preparePrefs({
@@ -61,7 +65,7 @@ void main() {
             ),
             child: child!,
           ),
-          home: const HomeScreen(),
+          home: home ?? const HomeScreen(),
         ),
       ),
     );
@@ -93,6 +97,44 @@ void main() {
           final r = tester.getRect(find.text(label).first);
           expect(r.bottom, lessThanOrEqualTo(c.$1.height), reason: label);
           expect(r.right, lessThanOrEqualTo(c.$1.width), reason: label);
+        }
+      },
+    );
+  }
+
+  // バナーの場所を最初から取っておく（Phase 2）。小さい画面でも主なボタンがバナー・ナビより上に
+  // 収まり、スクロールしないと押せないことがない
+  for (final c in [
+    (const Size(320, 568), 1.0),
+    (const Size(360, 640), 1.3),
+  ]) {
+    testWidgets(
+      'バナーあり ${c.$1.width.toInt()}×${c.$1.height.toInt()} 文字${(c.$2 * 100).toInt()}%：'
+      'ボタンはバナーより上（重ならない）',
+      (tester) async {
+        AdsBootstrapService.adsAllowed.value = true;
+        addTearDown(() => AdsBootstrapService.adsAllowed.value = false);
+        await pumpHome(
+          tester,
+          size: c.$1,
+          scale: c.$2,
+          home: GameHomeShell(
+            adsReady: true,
+            onWatchRewarded: () async {},
+            onShowSouvenirs: () async {},
+            onRequestPermission: () async {},
+          ),
+        );
+        expect(tester.takeException(), isNull);
+        final bannerTop = tester.getRect(find.byType(AnchoredBannerAd)).top;
+        expect(
+          tester.getSize(find.byType(AnchoredBannerAd)).height,
+          greaterThan(50),
+          reason: '読み込む前から場所を取る',
+        );
+        for (final label in ['ごはん', 'おみやげ', '動画で食材', 'なかま']) {
+          final r = tester.getRect(find.text(label).first);
+          expect(r.bottom, lessThanOrEqualTo(bannerTop), reason: label);
         }
       },
     );

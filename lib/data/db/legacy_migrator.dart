@@ -183,6 +183,7 @@ class LegacyMigrator {
       for (final table in [...DbSchema.gameDataTables, 'ad_events']) {
         await t.delete(table);
       }
+      await t.update('meta', {'island_points': 0});
       for (final table in ['step_days', 'step_windows', 'energy_grants']) {
         await t.delete('$_h.$table');
       }

@@ -1,6 +1,10 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/pets/asset_check.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/species.dart';
@@ -8,6 +12,9 @@ import '../../widgets/pet2/pet_sprite.dart';
 
 /// 開発用：素材の一覧（Phase 2a）。種族 × 段階 × 分岐を 48・128・200 の大きさで並べ、
 /// 画像がそろっているか（ちょうど・表情だけ代わり・別の段階で代わり・なし）を見る。
+///
+/// 正式素材の差し替え（Phase 2）：画像ごとに大きさ・透過・足もと・余白を調べて ⚠ で知らせる。
+/// 「目安の線」で、足もと（下から 12%）と最大の枠（幅 86%・高さ 80%）を重ねて見られる。
 class AssetGalleryScreen extends ConsumerStatefulWidget {
   const AssetGalleryScreen({super.key});
 
@@ -19,6 +26,7 @@ class _AssetGalleryScreenState extends ConsumerState<AssetGalleryScreen> {
   String _species = SpeciesCatalog.all.first.id;
   PetExpression _expression = PetExpression.normal;
   bool _dark = false;
+  bool _guides = false;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +46,11 @@ class _AssetGalleryScreenState extends ConsumerState<AssetGalleryScreen> {
       appBar: AppBar(
         title: const Text('素材の一覧'),
         actions: [
+          IconButton(
+            tooltip: '目安の線（足もと 12%・幅 86%・高さ 80%）',
+            icon: Icon(_guides ? Icons.grid_on : Icons.grid_off),
+            onPressed: () => setState(() => _guides = !_guides),
+          ),
           IconButton(
             tooltip: '背景',
             icon: Icon(_dark ? Icons.dark_mode : Icons.light_mode),
@@ -102,6 +115,7 @@ class _AssetGalleryScreenState extends ConsumerState<AssetGalleryScreen> {
                     expression: _expression,
                     image: catalog?.resolve(s.id, stage, branch, _expression),
                     dark: _dark,
+                    guides: _guides,
                   ),
               ],
             ),
@@ -120,6 +134,7 @@ class _Row extends StatelessWidget {
     required this.expression,
     required this.image,
     required this.dark,
+    required this.guides,
   });
   final SpeciesDef species;
   final GrowthStage stage;
@@ -127,6 +142,7 @@ class _Row extends StatelessWidget {
   final PetExpression expression;
   final PetImage? image;
   final bool dark;
+  final bool guides;
 
   @override
   Widget build(BuildContext context) {
@@ -153,6 +169,12 @@ class _Row extends StatelessWidget {
               color: dark ? Colors.white : Colors.black87,
             ),
           ),
+          if (image?.path != null && m != PetImageMatch.none)
+            _CheckLine(
+              path: image!.path!,
+              prototype: image!.prototype,
+              dark: dark,
+            ),
           const SizedBox(height: 4),
           // 実際の大きさで見るため縮めない（狭い画面では横にスクロール）
           SingleChildScrollView(
@@ -169,12 +191,22 @@ class _Row extends StatelessWidget {
                           color: Colors.red.withValues(alpha: 0.3),
                         ),
                       ),
-                      child: PetSprite(
-                        speciesId: species.id,
-                        stage: stage,
-                        branch: branch,
-                        expression: expression,
-                        size: size,
+                      child: Stack(
+                        children: [
+                          PetSprite(
+                            speciesId: species.id,
+                            stage: stage,
+                            branch: branch,
+                            expression: expression,
+                            size: size,
+                          ),
+                          if (guides)
+                            Positioned.fill(
+                              child: IgnorePointer(
+                                child: CustomPaint(painter: _GuidePainter()),
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
@@ -185,4 +217,81 @@ class _Row extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 画像を読んで、大きさ・透過・足もと・余白を調べる（開発用の一覧だけ）
+final assetCheckProvider = FutureProvider.family<AssetCheck, String>((
+  ref,
+  path,
+) async {
+  final data = await rootBundle.load(path);
+  final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
+  final image = (await codec.getNextFrame()).image;
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  final r = AssetCheck.fromRgba(
+    bytes!.buffer.asUint8List(),
+    image.width,
+    image.height,
+  );
+  image.dispose();
+  return r;
+});
+
+/// 調べた結果（大きさ・透過・足もと・余白）と、仮か正式か
+class _CheckLine extends ConsumerWidget {
+  const _CheckLine({
+    required this.path,
+    required this.prototype,
+    required this.dark,
+  });
+  final String path;
+  final bool prototype;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final r = ref.watch(assetCheckProvider(path));
+    final base = TextStyle(
+      fontSize: 11,
+      color: dark ? Colors.white70 : Colors.black54,
+    );
+    return r.when(
+      loading: () => Text('調べています…', style: base),
+      error: (e, _) => Text('⚠ 読みこめない：$e', style: base),
+      data: (c) {
+        final w = c.warnings;
+        return Text(
+          '${prototype ? '仮' : '正式'}・${c.summary}'
+          '${w.isEmpty ? '　✓ 決まりどおり' : '\n⚠ ${w.join('\n⚠ ')}'}',
+          style: w.isEmpty ? base : base.copyWith(color: Colors.deepOrange),
+        );
+      },
+    );
+  }
+}
+
+/// 目安の線：足もと（下から 12%、赤）と、最大の枠（幅 86%・高さ 80%、足もとから上、青）
+class _GuidePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size s) {
+    final foot = s.height * (1 - AssetRules.foot);
+    final w = s.width * AssetRules.maxWidth;
+    final h = s.height * AssetRules.maxHeight;
+    canvas.drawLine(
+      Offset(0, foot),
+      Offset(s.width, foot),
+      Paint()
+        ..color = Colors.red.withValues(alpha: 0.7)
+        ..strokeWidth = 1,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH((s.width - w) / 2, foot - h, w, h),
+      Paint()
+        ..color = Colors.blue.withValues(alpha: 0.6)
+        ..style = PaintingStyle.stroke,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GuidePainter old) => false;
 }

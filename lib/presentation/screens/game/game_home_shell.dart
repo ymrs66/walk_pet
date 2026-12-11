@@ -6,6 +6,7 @@ import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/ads/anchored_banner_ad.dart';
+import '../island/island_screen.dart';
 import '../inventory_screen.dart';
 import 'evolution_overlay.dart';
 import 'home_tab.dart';
@@ -40,6 +41,10 @@ class GameHomeShell extends ConsumerStatefulWidget {
   ConsumerState<GameHomeShell> createState() => _GameHomeShellState();
 }
 
+/// タブの順：ホーム・しま・もちもの・図鑑・きろく
+const _island = 1;
+const _inventory = 2;
+
 class _GameHomeShellState extends ConsumerState<GameHomeShell> {
   int _tab = 0;
   DateTime? _fedAtWhenOpened;
@@ -47,10 +52,12 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
   void _select(int i) {
     final from = _tab;
     setState(() => _tab = i);
-    if (i == 1) _fedAtWhenOpened = ref.read(gameStateProvider).lastFedAt;
+    if (i == _inventory) {
+      _fedAtWhenOpened = ref.read(gameStateProvider).lastFedAt;
+    }
     // もちものでごはんをあげてからホームに戻ったとき：条件を満たせばインタースティシャル
     // （回数・間隔の上限は従来どおり。進化の演出中・演出待ちは出さない）
-    if (from == 1 && i == 0) {
+    if (from == _inventory && i == 0) {
       final fed = ref.read(gameStateProvider).lastFedAt;
       if (fed != null && fed != _fedAtWhenOpened) {
         ref
@@ -59,6 +66,7 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
               placement: 'inventory_to_home',
               screenBusy:
                   evolutionShowing.value ||
+                  islandRevealShowing.value ||
                   ref.read(growthProvider).evolutionPending,
               canStillShow: () =>
                   WidgetsBinding.instance.lifecycleState ==
@@ -87,9 +95,16 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
             ),
           ),
           // ほかのタブは、選んでいる間だけ動かす（アニメーションを止める）
-          TickerMode(enabled: _tab == 1, child: const InventoryScreen()),
-          TickerMode(enabled: _tab == 2, child: const ZukanScreen()),
-          TickerMode(enabled: _tab == 3, child: const RecordsScreen()),
+          TickerMode(
+            enabled: _tab == _island,
+            child: IslandScreen(active: _tab == _island),
+          ),
+          TickerMode(
+            enabled: _tab == _inventory,
+            child: const InventoryScreen(),
+          ),
+          TickerMode(enabled: _tab == 3, child: const ZukanScreen()),
+          TickerMode(enabled: _tab == 4, child: const RecordsScreen()),
         ],
       ),
       bottomNavigationBar: Column(
@@ -118,6 +133,11 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
                 icon: Icon(Icons.home_outlined),
                 selectedIcon: Icon(Icons.home),
                 label: 'ホーム',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.landscape_outlined),
+                selectedIcon: Icon(Icons.landscape),
+                label: 'しま',
               ),
               NavigationDestination(
                 icon: Icon(Icons.inventory_2_outlined),

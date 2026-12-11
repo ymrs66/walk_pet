@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
+import 'pets_screen.dart' show confirmPartnerChange;
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 
@@ -31,6 +32,10 @@ class _EggSelectScreenState extends ConsumerState<EggSelectScreen> {
     final s = SpeciesCatalog.byId(_species!);
     final name = _name.text.trim().isEmpty ? s.defaultName : _name.text.trim();
     setState(() => _saving = true);
+    if (!await confirmPartnerChange(context, ref)) {
+      if (mounted) setState(() => _saving = false);
+      return;
+    }
     final id = await ref.read(gameActionsProvider).adoptEgg(s.id, name);
     if (!mounted) return;
     setState(() => _saving = false);
@@ -49,6 +54,10 @@ class _EggSelectScreenState extends ConsumerState<EggSelectScreen> {
   @override
   Widget build(BuildContext context) {
     final partner = ref.watch(growthProvider);
+    final growing = ref
+        .watch(petsProvider)
+        .where((p) => !p.grownUp)
+        .firstOrNull;
     // 開発中は 11 種類すべて選べる（正式に出す種族は後で決める）
     final list = SpeciesCatalog.available(includeCandidates: DevTools.enabled);
     final selected = _species == null ? null : SpeciesCatalog.byId(_species!);
@@ -136,12 +145,12 @@ class _EggSelectScreenState extends ConsumerState<EggSelectScreen> {
               child: SizedBox(
                 width: double.infinity,
                 child: FilledButton(
-                  onPressed: selected == null || _saving || !partner.grownUp
+                  onPressed: selected == null || _saving || growing != null
                       ? null
                       : _adopt,
                   child: Text(
-                    !partner.grownUp
-                        ? '${partner.name}がおとなになったら選べます'
+                    growing != null
+                        ? '${growing.name}がおとなになったら選べます'
                         : selected == null
                         ? 'たまごを選んでね'
                         : 'このたまごをむかえる',

@@ -118,6 +118,7 @@ class GameDatabase {
             ...DbSchema.gameV1,
             ...DbSchema.gameV2,
             ...DbSchema.gameV3,
+            ...DbSchema.gameV4,
           ]) {
             await db.execute(sql);
           }
@@ -137,6 +138,11 @@ class GameDatabase {
           }
           if (oldVersion < 3) {
             for (final sql in DbSchema.gameV3) {
+              await db.execute(sql);
+            }
+          }
+          if (oldVersion < 4) {
+            for (final sql in DbSchema.gameV4) {
               await db.execute(sql);
             }
           }
@@ -166,15 +172,39 @@ class GameDatabase {
 
   /// 接続の設定と ATTACH。健康データ用 DB が壊れていて ATTACH できなければ、
   /// 脇に置いて新しいファイルで ATTACH し直す（戻り値 true）。ゲーム用 DB には触れない。
+  @visibleForTesting
+  static Future<bool> configureForTest(Database db, StorageLocations loc) =>
+      _configure(db, loc);
+
   static Future<bool> _configure(Database db, StorageLocations loc) async {
     await db.rawQuery('PRAGMA journal_mode = DELETE');
     await db.rawQuery('PRAGMA synchronous = FULL');
     var setAside = false;
+    // Android：戻るでアプリを閉じても処理が残っていると、開き直したときに前の接続
+    // （健康データ用 DB を ATTACH 済み）がそのまま使われる。同じファイルならそのまま使う
+    // （以前は「使用中」のエラーを壊れたとみなし、健康データ用 DB を脇に置いていた）
+    final attached = (await db.rawQuery('PRAGMA database_list'))
+        .where((r) => r['name'] == DbSchema.healthAlias)
+        .firstOrNull;
+    if (attached != null &&
+        !p.equals(attached['file'] as String? ?? '', loc.healthDbPath)) {
+      await db.execute('DETACH DATABASE ${DbSchema.healthAlias}');
+    }
     try {
-      await db.execute(
-          'ATTACH DATABASE ? AS ${DbSchema.healthAlias}', [loc.healthDbPath]);
+      if (attached == null ||
+          !p.equals(attached['file'] as String? ?? '', loc.healthDbPath)) {
+        await db.execute(
+            'ATTACH DATABASE ? AS ${DbSchema.healthAlias}', [loc.healthDbPath]);
+      }
+      // ATTACH は中身を読まないので、ここで読んで壊れていないか確かめる
+      await db.rawQuery(
+          'SELECT COUNT(*) FROM ${DbSchema.healthAlias}.sqlite_master');
     } on DatabaseException catch (e) {
-      debugPrint('[GameDatabase] 健康データ用 DB を ATTACH できない → 脇に置く: $e');
+      // 壊れている・データベースではない、のときだけ脇に置く。それ以外（使用中など）は
+      // 健康データを守るため、脇に置かずに開くのをやめる（復旧の案内へ）
+      if (!_isCorrupt(e)) rethrow;
+      debugPrint('[GameDatabase] 健康データ用 DB が壊れている → 脇に置く: $e');
+      await _detachIfAttached(db);
       await _renameHealthFiles(loc);
       await db.execute(
           'ATTACH DATABASE ? AS ${DbSchema.healthAlias}', [loc.healthDbPath]);
@@ -186,6 +216,21 @@ class GameDatabase {
     await db.rawQuery('PRAGMA ${DbSchema.healthAlias}.secure_delete = ON');
     await verifyConfiguration(db);
     return setAside;
+  }
+
+  /// SQLITE_CORRUPT（11）・SQLITE_NOTADB（26）
+  static bool _isCorrupt(DatabaseException e) {
+    final code = e.getResultCode();
+    if (code == 11 || code == 26) return true;
+    final s = e.toString().toLowerCase();
+    return s.contains('not a database') || s.contains('malformed');
+  }
+
+  static Future<void> _detachIfAttached(Database db) async {
+    final list = await db.rawQuery('PRAGMA database_list');
+    if (list.any((r) => r['name'] == DbSchema.healthAlias)) {
+      await db.execute('DETACH DATABASE ${DbSchema.healthAlias}');
+    }
   }
 
   /// 2 つのファイルにまたがるトランザクションの原子性に必要な設定かを確かめる
@@ -383,6 +428,7 @@ class GameDatabase {
         'ledger_synced_through': null,
         // 付与記録を消したので、おみやげの表示済みの位置も最初から
         'souvenir_seen_rowid': null,
+        'island_points': 0,
       });
     });
   }

@@ -6,6 +6,7 @@ import '../models/pet.dart';
 import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
+import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/services/ad_policy.dart';
 import '../../domain/services/streak_service.dart';
@@ -28,6 +29,7 @@ class GameSnapshot {
     this.stepsCountedSince,
     this.pets = const [],
     this.discoveries = const {},
+    this.island = const IslandState(),
   });
 
   final Pet pet;
@@ -53,6 +55,9 @@ class GameSnapshot {
 
   /// 図鑑の発見の記録（[DiscoveryKey]）
   final Set<String> discoveries;
+
+  /// あしあと島（Phase 3 簡易版）。旧データで動くときは最初の状態
+  final IslandState island;
 
   /// パートナーの育成の状態。旧データで動くときは旧 EXP の段階から作る（表示だけ）
   PetGrowth get growth {
@@ -87,6 +92,7 @@ class GameSnapshot {
     stepsCountedSince: stepsCountedSince,
     pets: pets,
     discoveries: discoveries,
+    island: island,
   );
 }
 
@@ -230,8 +236,18 @@ abstract class GameStore {
   Future<List<StepDayRecord>> stepDays(String from, String to) async =>
       const [];
 
+  /// 島で新しく開いたエリアの演出を見せた
+  Future<void> markIslandSeen() async {}
+
   // --- デバッグ用（開発用データでだけ使う） ---
   Future<void> debugAddEnergy(int amount) async {}
+
+  /// 島：探索ポイントを足す（届いたエリアは開く。演出はまだ）
+  Future<void> debugAddIslandPoints(int n) async {}
+
+  /// 島：エリアを開く（[areaId] が null ならぜんぶ）／最初の状態に戻す
+  Future<void> debugUnlockArea(String? areaId) async {}
+  Future<void> debugResetIsland() async {}
   Future<void> debugSetGrowth(GrowthStage stage, String? branch) async {}
   Future<void> debugSetAffinity(int affinity) async {}
   Future<void> debugSetSpecies(String speciesId) async {}
