@@ -1,10 +1,11 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'app_startup.dart';
+import 'core/config/build_flags.dart';
 import 'data/datasources/local_datasource.dart';
 import 'data/db/dev_sandbox.dart';
 import 'data/db/storage_bootstrap.dart';
@@ -20,9 +21,7 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // 縦固定
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
   final prefs = await SharedPreferences.getInstance();
 
@@ -45,6 +44,11 @@ Future<StartupResult> _startStorage(SharedPreferences prefs) async {
     locate: PlatformStorageLocations.resolve,
   );
   debugPrint('[main] 保存先: ${r.mode}（${r.reason}）${r.elapsed.inMilliseconds}ms');
+  final loc = r.locations;
+  if (BuildFlags.internalTest && loc != null) {
+    final ok = await InternalTestBackup.exclude([loc.gameDbPath]);
+    debugPrint('[main] 内部テスト版：ゲーム用 DB をバックアップの対象外に $ok');
+  }
   return r;
 }
 
@@ -81,9 +85,13 @@ class _AppRootState extends State<AppRoot> {
   Future<void> _onSandboxChanged() async {
     final on = DevSandbox.active.value;
     final loc = _startup.locations;
-    if (!kDebugMode || loc == null) return;
+    if (!BuildFlags.devTools || loc == null) return;
     if (on && _sandbox == null) {
       final store = await DevSandbox.open(databaseFactory, loc);
+      // 開発用データ（仮想の歩数など）もバックアップしない
+      await InternalTestBackup.exclude([
+        p.dirname(DevSandbox.locationsFor(loc).gameDbPath),
+      ]);
       if (!mounted) return;
       setState(() {
         _sandbox = store;
@@ -111,7 +119,9 @@ class _AppRootState extends State<AppRoot> {
 
   Future<void> _restartFromLegacy() async {
     await StorageBootstrap.restartFromLegacy(
-        locations: _startup.locations!, prefs: widget.prefs);
+      locations: _startup.locations!,
+      prefs: widget.prefs,
+    );
     await _retry();
   }
 
@@ -123,8 +133,9 @@ class _AppRootState extends State<AppRoot> {
         debugShowCheckedModeBanner: false,
         home: RecoveryScreen(
           onRetry: _retry,
-          onRestartFromLegacy:
-              _startup.canRestartFromLegacy ? _restartFromLegacy : null,
+          onRestartFromLegacy: _startup.canRestartFromLegacy
+              ? _restartFromLegacy
+              : null,
         ),
       );
     }

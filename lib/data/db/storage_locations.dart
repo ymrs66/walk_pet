@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
@@ -29,13 +32,14 @@ class StorageLocations {
   static const sidecarSuffixes = ['-journal', '-wal', '-shm'];
 
   /// テスト用：1 つのフォルダの下に 2 つのファイルを置く
-  factory StorageLocations.inDirectory(String dir,
-          {bool healthBackupExcluded = true}) =>
-      StorageLocations(
-        gameDbPath: p.join(dir, gameDbFileName),
-        healthDbPath: p.join(dir, 'no_backup', healthDbFileName),
-        healthBackupExcluded: healthBackupExcluded,
-      );
+  factory StorageLocations.inDirectory(
+    String dir, {
+    bool healthBackupExcluded = true,
+  }) => StorageLocations(
+    gameDbPath: p.join(dir, gameDbFileName),
+    healthDbPath: p.join(dir, 'no_backup', healthDbFileName),
+    healthBackupExcluded: healthBackupExcluded,
+  );
 }
 
 /// 健康データ用のフォルダを、バックアップの対象外として用意できなかった
@@ -74,5 +78,27 @@ class PlatformStorageLocations {
       healthDbPath: p.join(healthDir, StorageLocations.healthDbFileName),
       healthBackupExcluded: true,
     );
+  }
+}
+
+/// 内部テスト版だけ：ゲーム用 DB も OS のバックアップの対象外にする（報告書80）。
+///
+/// ゲーム用 DB には歩数から計算した値（育成エネルギー・探索ポイント・日付ごとの探索回数）がある。
+/// 本番のバックアップの扱いは正式公開前に決めるため（報告書79 §3.1）、内部テスト版では
+/// 安全側（バックアップしない）にする。ファイルを移したり消したりはしない（属性を付けるだけ）。
+/// 対象は iOS だけ（TestFlight）。Android・本番ビルドでは何もしない。
+class InternalTestBackup {
+  static Future<bool> exclude(List<String> paths) async {
+    if (!Platform.isIOS) return false;
+    try {
+      final ok = await PlatformStorageLocations.channel.invokeMethod<bool>(
+        'excludeFromBackup',
+        {'paths': paths},
+      );
+      return ok ?? false;
+    } catch (e) {
+      debugPrint('[InternalTestBackup] バックアップの対象外にできない: $e');
+      return false;
+    }
   }
 }

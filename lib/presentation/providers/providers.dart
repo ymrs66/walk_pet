@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import '../../core/clock.dart';
+import '../../core/config/build_flags.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -552,7 +553,7 @@ class GameActions {
 
   /// 開発メニュー：育成を変える操作は、デバッグビルドで開発用データのときだけ
   /// （ふだんのデータ・ヘルスケアには触れない）
-  bool get _devEditable => kDebugMode && DevSandbox.active.value;
+  bool get _devEditable => BuildFlags.devTools && DevSandbox.active.value;
 
   Future<void> devAddEnergy(int amount) async {
     if (_devEditable) await _store.debugAddEnergy(amount);

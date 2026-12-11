@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../config/build_flags.dart';
 import '../config/debug_config.dart';
 
 /// 広告ID設定
@@ -11,7 +12,8 @@ import '../config/debug_config.dart';
 ///
 /// 実機検証・TestFlight 用には Google 公式のテスト広告ユニットIDを使う。
 /// - Debug / Profile ビルド：常にテスト広告
-/// - Release ビルド：`--dart-define=USE_TEST_ADS=true` を付けたときだけテスト広告
+/// - Release ビルド：`--dart-define=USE_TEST_ADS=true` または
+///   `--dart-define=WALKPET_INTERNAL_TEST=true`（内部テスト版）を付けたときだけテスト広告
 ///   （例：`flutter build ipa --dart-define=USE_TEST_ADS=true`）
 /// 何も付けない Release ビルド（ストア提出用）は従来どおり本番ID。
 class AdConfig {
@@ -23,7 +25,9 @@ class AdConfig {
   static const bool _useTestAdsDefine = bool.fromEnvironment('USE_TEST_ADS');
 
   /// テスト広告を使うか（本番広告への無効なトラフィックを防ぐ）
-  static bool get useTestAds => _useTestAdsDefine || !kReleaseMode;
+  /// 内部テスト版（[BuildFlags.internalTest]）は必ずテスト広告
+  static bool get useTestAds =>
+      _useTestAdsDefine || BuildFlags.internalTest || !kReleaseMode;
 
   // ----- iOS 本番ID -----
   static const String _iosBannerAdUnitId =
@@ -66,7 +70,8 @@ class AdConfig {
           : _androidTestInterstitialAdUnitId;
     }
     return interstitialProductionId(
-        Platform.isIOS ? _iosInterstitialAdUnitId : _androidInterstitialAdUnitId);
+      Platform.isIOS ? _iosInterstitialAdUnitId : _androidInterstitialAdUnitId,
+    );
   }
 
   /// 本番 ID が空なら null（テスト用に分けている）
@@ -81,7 +86,9 @@ class AdConfig {
   /// バナー広告ユニットID (プラットフォーム別)
   static String get bannerAdUnitId {
     if (useTestAds) {
-      return Platform.isIOS ? _iosTestBannerAdUnitId : _androidTestBannerAdUnitId;
+      return Platform.isIOS
+          ? _iosTestBannerAdUnitId
+          : _androidTestBannerAdUnitId;
     }
     return Platform.isIOS ? _iosBannerAdUnitId : _androidBannerAdUnitId;
   }
@@ -89,7 +96,9 @@ class AdConfig {
   /// リワード広告ユニットID (プラットフォーム別)
   static String get rewardAdUnitId {
     if (useTestAds) {
-      return Platform.isIOS ? _iosTestRewardAdUnitId : _androidTestRewardAdUnitId;
+      return Platform.isIOS
+          ? _iosTestRewardAdUnitId
+          : _androidTestRewardAdUnitId;
     }
     return Platform.isIOS ? _iosRewardAdUnitId : _androidRewardAdUnitId;
   }

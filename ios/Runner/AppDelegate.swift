@@ -18,6 +18,13 @@ import UIKit
       let channel = FlutterMethodChannel(
         name: "com.ymdev.walk_pet/storage", binaryMessenger: registrar.messenger())
       channel.setMethodCallHandler { call, result in
+        if call.method == "excludeFromBackup" {
+          // 内部テスト版だけ（Dart 側が判断）：ゲーム用 DB なども対象外にする
+          let args = call.arguments as? [String: Any]
+          let paths = args?["paths"] as? [String] ?? []
+          result(AppDelegate.excludeFromBackup(paths))
+          return
+        }
         guard call.method == "healthDataDirectory" else {
           result(FlutterMethodNotImplemented)
           return
@@ -46,5 +53,24 @@ import UIKit
     try dir.setResourceValues(values)
     let check = try dir.resourceValues(forKeys: [.isExcludedFromBackupKey])
     return ["path": dir.path, "backupExcluded": check.isExcludedFromBackup ?? false]
+  }
+
+  /// 指定したファイル・フォルダに isExcludedFromBackup を付ける（移動・削除はしない）。
+  /// 存在しないものは飛ばす。すべて付けられたら true。
+  static func excludeFromBackup(_ paths: [String]) -> Bool {
+    var ok = true
+    for path in paths where FileManager.default.fileExists(atPath: path) {
+      var url = URL(fileURLWithPath: path)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      do {
+        try url.setResourceValues(values)
+        let check = try url.resourceValues(forKeys: [.isExcludedFromBackupKey])
+        if check.isExcludedFromBackup != true { ok = false }
+      } catch {
+        ok = false
+      }
+    }
+    return ok
   }
 }

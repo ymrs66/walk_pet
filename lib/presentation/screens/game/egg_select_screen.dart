@@ -59,7 +59,9 @@ class _EggSelectScreenState extends ConsumerState<EggSelectScreen> {
         .where((p) => !p.grownUp)
         .firstOrNull;
     // 開発中は 11 種類すべて選べる（正式に出す種族は後で決める）
-    final list = SpeciesCatalog.available(includeCandidates: DevTools.enabled);
+    final list = SpeciesCatalog.available(
+      includeCandidates: DevTools.showCandidates,
+    );
     final selected = _species == null ? null : SpeciesCatalog.byId(_species!);
     return Scaffold(
       appBar: AppBar(title: const Text('新しいたまご')),

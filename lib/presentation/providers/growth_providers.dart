@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/config/build_flags.dart';
+import '../../data/db/dev_sandbox.dart';
 import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_assets.dart';
@@ -42,9 +44,15 @@ final growthSupportedProvider = Provider<bool>(
   (ref) => ref.watch(gameStoreProvider).supportsGrowth,
 );
 
-/// 開発用の機能（デバッグビルドだけ。正式公開版では使えない）
+/// 開発用の機能（デバッグビルドと内部テスト版だけ。本番ビルドでは使えない）
 class DevTools {
-  static bool get enabled => kDebugMode;
+  static bool get enabled => BuildFlags.devTools;
+
+  /// 公開前の種族（開発中のみの 8 種族）も出すか。
+  /// デバッグビルドは従来どおり常に。内部テスト版は開発用データで動いているときだけ
+  /// （ふだんの育成データには公開する 3 種族だけ）
+  static bool get showCandidates =>
+      kDebugMode || (BuildFlags.internalTest && DevSandbox.active.value);
 }
 
 /// 開発用：旧ホームで表示する（比較用。デバッグビルドだけ）

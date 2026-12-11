@@ -3,13 +3,14 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/clock.dart';
+import '../../core/config/build_flags.dart';
 import '../models/pet.dart';
 import '../store/db_game_store.dart';
 import 'game_database.dart';
 import 'game_db_reader.dart';
 import 'storage_locations.dart';
 
-/// 開発用のデータ（Phase 2a の開発メニュー）。**デバッグビルドだけ**。
+/// 開発用のデータ（Phase 2a の開発メニュー）。**デバッグビルドと内部テスト版だけ**。
 ///
 /// ふだんの保存データ（`walkpet.db`）とは別のファイル（`dev_sandbox/` の下）で動かす。
 /// 仮想の歩数・段階の変更・なかよし度の変更は、ここでだけ行う。
@@ -28,7 +29,9 @@ class DevSandbox {
     DatabaseFactory factory,
     StorageLocations normal,
   ) async {
-    assert(kDebugMode, '開発用データはデバッグビルドだけ');
+    if (!BuildFlags.devTools) {
+      throw StateError('開発用データはデバッグビルド・内部テスト版だけ');
+    }
     final db = await GameDatabase.open(factory, locationsFor(normal));
     if (!await db.isMigrated()) {
       final now = AppClock.now();

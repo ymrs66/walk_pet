@@ -20,7 +20,9 @@ class ZukanScreen extends ConsumerWidget {
     final found = ref.watch(discoveriesProvider);
     final reveal = ref.watch(_revealAllProvider);
     // 正式に出す種族は後で決める。開発中は 11 種類すべて
-    final list = SpeciesCatalog.available(includeCandidates: DevTools.enabled);
+    final list = SpeciesCatalog.available(
+      includeCandidates: DevTools.showCandidates,
+    );
     final foundCount = list
         .where((s) => found.contains(DiscoveryKey.species(s.id)))
         .length;
