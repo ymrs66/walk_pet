@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -5,11 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/clock.dart';
 import '../../../core/config/ad_config.dart';
+import '../../../core/config/build_flags.dart';
 import '../../../data/models/food.dart';
 import '../../../data/models/pet_emotion.dart';
 import '../../../domain/pets/food_taste.dart';
 import '../items/special_items_view.dart';
 import 'achievements_view.dart';
+import '../../../domain/achievements/achievements.dart';
+import 'idle_behavior.dart';
+import '../../../domain/pets/idle_talk.dart';
+import '../../providers/ad_providers.dart';
 import '../../../domain/audio/audio_catalog.dart';
 import '../../providers/audio_providers.dart';
 import '../../../domain/pets/growth.dart';
@@ -55,7 +61,8 @@ class HomeTab extends ConsumerStatefulWidget {
   ConsumerState<HomeTab> createState() => _HomeTabState();
 }
 
-class _HomeTabState extends ConsumerState<HomeTab> {
+class _HomeTabState extends ConsumerState<HomeTab>
+    with WidgetsBindingObserver {
   final _pet = LivelyPetController();
   String? _line;
   String? _lineKey;
@@ -68,10 +75,162 @@ class _HomeTabState extends ConsumerState<HomeTab> {
   final _endNoticed = <int>{};
   final _achNoticed = <String>{};
 
+  // ---- 自発的なふるまい（Phase 4g） ----
+  final _rand = math.Random();
+  late final IdleScheduler _idle = IdleScheduler(
+    canRun: _canIdle,
+    onBeat: _idleBeat,
+    gap: () => ref.read(idleFastProvider)
+        ? IdleRules.nextGap(
+            _rand,
+            min: const Duration(seconds: 5),
+            max: const Duration(seconds: 10),
+          )
+        : IdleRules.nextGap(_rand),
+    // 開発メニューから頼まれたときは、ホームに戻ったらすぐ
+    retry: () => _devPending ? const Duration(seconds: 1) : IdleRules.retry,
+  );
+  late final HomePresence _presence = HomePresence(
+    ref.read(sharedPreferencesProvider),
+    dev: DevSandbox.active.value,
+  );
+  final _recentLines = <String>[];
+  IdleTopic? _lastTopic;
+
+  /// 操作・ひとことの直後は自発的にふるまわない（タイマーで数える）
+  Timer? _hold;
+  Duration? _away;
+  bool _greetPending = false;
+  bool _devPending = false;
+  IdleTopic? _devTopic;
+
   @override
   void initState() {
     super.initState();
     _joySeen = ref.read(petJoyProvider)?.seq ?? 0;
+    WidgetsBinding.instance.addObserver(this);
+    _arrive();
+    _syncIdle();
+  }
+
+  @override
+  void didUpdateWidget(HomeTab old) {
+    super.didUpdateWidget(old);
+    if (old.active != widget.active) _syncIdle();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _arrive();
+    } else if (state == AppLifecycleState.paused) {
+      _presence.leave(AppClock.now());
+    }
+    _syncIdle();
+  }
+
+  @override
+  void dispose() {
+    _idle.stop();
+    _hold?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    _presence.leave(AppClock.now());
+    super.dispose();
+  }
+
+  /// ホームが見えていて、アプリが前面のときだけタイマーを動かす
+  void _syncIdle() {
+    final life = WidgetsBinding.instance.lifecycleState;
+    final foreground = life == null || life == AppLifecycleState.resumed;
+    if (widget.active && foreground) {
+      _idle.start();
+      // 止めていたあいだに頼まれていた分（開発メニュー・おでむかえ）は、すぐ
+      if (_devPending) {
+        _idle.soon(const Duration(seconds: 1));
+      } else if (_greetPending) {
+        _idle.soon(const Duration(seconds: 3));
+      }
+    } else {
+      _idle.stop();
+    }
+  }
+
+  /// アプリを開いた・戻ってきた：久しぶりならおでむかえ
+  void _arrive() {
+    _away = _presence.arrive(AppClock.now());
+    if (IdleRules.shouldGreet(_away)) {
+      _greetPending = true;
+      _idle.soon(const Duration(seconds: 3));
+    }
+  }
+
+  /// なでる・ごはんなど：操作への反応を優先し、自発的なふるまいは間隔を数えなおす
+  void _userActed() {
+    _holdIdle(IdleRules.quietAfterUser);
+    // おでむかえ・開発メニューの分は、操作が落ちついたら
+    if (_greetPending || _devPending) {
+      _idle.soon(IdleRules.quietAfterUser);
+    } else {
+      _idle.restart();
+    }
+  }
+
+  /// いま自発的にふるまってよいか
+  bool _canIdle() {
+    if (!mounted || !widget.active) return false;
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) return false;
+    // ダイアログ・ボトムシート・ほかの画面が上にある
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
+    if (_evolving || ref.read(growthProvider).evolutionPending) return false;
+    if (ref.read(fullScreenAdGateProvider).showing.value) return false;
+    if (_devPending) return true;
+    // 操作の直後・直前のひとこと（なでた反応など）を上書きしない
+    return !(_hold?.isActive ?? false);
+  }
+
+  void _idleBeat() {
+    final g = ref.read(growthProvider);
+    final phase = ref.read(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
+    final sleeping =
+        phase == DayPhase.night && ref.read(emotionProvider) != PetEmotion.happy;
+    final c = idleContextFrom(
+      pet: g,
+      pets: ref.read(petsProvider),
+      finds: ref.read(islandFindsProvider),
+      island: ref.read(islandProvider),
+      phase: phase,
+      sleeping: sleeping,
+      away: _away,
+      personality: BuildFlags.devTools && DevSandbox.active.value
+          ? ref.read(devPersonalityProvider)
+          : null,
+    );
+    final force = _devPending
+        ? _devTopic
+        : _greetPending
+        ? IdleTopic.greet
+        : null;
+    final beat = IdleTalk.pick(
+      c,
+      _rand,
+      recent: _recentLines,
+      lastTopic: _lastTopic,
+      force: force,
+    );
+    _devPending = false;
+    _devTopic = null;
+    _greetPending = false;
+    _lastTopic = beat.topic;
+    if (beat.line.isNotEmpty) {
+      _recentLines.add(beat.line);
+      if (_recentLines.length > IdleRules.memory) _recentLines.removeAt(0);
+      _say(beat.line);
+    }
+    _pet.idle(beat.motion);
+    if (DevTools.enabled) {
+      ref.read(idleLastBeatProvider.notifier).state = beat;
+    }
   }
 
   DayPhase get _phase =>
@@ -81,10 +240,24 @@ class _HomeTabState extends ConsumerState<HomeTab> {
   /// しばらくはそのひとことを残す
   DateTime? _saidAt;
 
-  void _say(String line) => setState(() {
-    _line = line;
-    _saidAt = DateTime.now();
-  });
+  void _say(String line) {
+    setState(() {
+      _line = line;
+      _saidAt = DateTime.now();
+    });
+    _holdIdle(const Duration(seconds: 6));
+  }
+
+  /// [d] のあいだ、自発的なふるまいを待たせる（長いほうを残す）
+  void _holdIdle(Duration d) {
+    final left = _holdUntil?.difference(DateTime.now());
+    if (_hold?.isActive == true && left != null && left > d) return;
+    _hold?.cancel();
+    _hold = Timer(d, () {});
+    _holdUntil = DateTime.now().add(d);
+  }
+
+  DateTime? _holdUntil;
 
   Future<void> _maybeShowEvolution(PetGrowth g) async {
     if (_evolving || !g.evolutionPending || !widget.active) return;
@@ -104,6 +277,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
 
   /// なでる（Phase 4e）：性格・なかよし度・続けてなでた回数で反応が変わる
   Future<void> _touch() async {
+    _userActed();
     playSe(ref, SoundEffect.pet);
     final o = await ref.read(gameActionsProvider).pat();
     if (!mounted) return;
@@ -127,6 +301,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
   }
 
   Future<void> _openFeed() async {
+    _userActed();
     final foodId = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -182,6 +357,15 @@ class _HomeTabState extends ConsumerState<HomeTab> {
 
   @override
   Widget build(BuildContext context) {
+    // 開発メニュー：すぐにふるまう（ホームに戻ったら）
+    ref.listen(idleDevRequestProvider, (_, next) {
+      if (next == null) return;
+      _devPending = true;
+      _devTopic = next.topic;
+      _idle.soon(const Duration(seconds: 1));
+    });
+    // 間隔を短くした・もどした：すぐに数えなおす
+    ref.listen(idleFastProvider, (_, _) => _idle.restart());
     final g = ref.watch(growthProvider);
     final emotion = ref.watch(emotionProvider);
     final phase = _phase;
@@ -203,6 +387,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
       _joySeen = joy.seq;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        _userActed();
         _pet.cheer();
         playSe(ref, SoundEffect.reward);
         _say(joy.line);
@@ -359,7 +544,10 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                         onRename: () => showRenamePetDialog(context, ref),
                       ),
                       const SizedBox(height: 6),
-                      _StatusCard(pet: g),
+                      _StatusCard(
+                        pet: g,
+                        achieved: ref.watch(achievementsProvider).length,
+                      ),
                       if (g.branchPending)
                         _CallToAction(
                           icon: Icons.auto_awesome,
@@ -672,8 +860,11 @@ class _NamePlate extends StatelessWidget {
 }
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.pet});
+  const _StatusCard({required this.pet, required this.achieved});
   final PetGrowth pet;
+
+  /// 達成したちいさな目標の数（右はしの小さな入口に出す）
+  final int achieved;
 
   @override
   Widget build(BuildContext context) {
@@ -737,6 +928,31 @@ class _StatusCard extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            // ちいさな目標への入口（きろく の下と同じ一覧）
+            InkWell(
+              key: const Key('home-achievements'),
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const AchievementsScreen()),
+              ),
+              child: Tooltip(
+                message: 'ちいさな目標',
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('🏆', style: TextStyle(fontSize: 16)),
+                      Text(
+                        '$achieved/${Achievements.all.length}',
+                        style: const TextStyle(fontSize: 10),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],

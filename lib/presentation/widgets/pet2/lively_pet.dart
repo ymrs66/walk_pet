@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/idle_talk.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
@@ -61,6 +62,12 @@ class LivelyPetController {
   /// しばらく表情を変える（苦手な食材の困り顔など）
   void showExpression(PetExpression x, {String? symbol}) =>
       _state?._mood(x, const Duration(milliseconds: 2400), symbol: symbol);
+
+  /// 自発的なふるまい（Phase 4g）。1 回だけ動く（ずっと動き続けるものはない）
+  void idle(IdleMotion m) => _state?._idleMotion(m);
+
+  /// おひるね中か（確認用）
+  bool get napping => _state?._napping ?? false;
 }
 
 class _Particle {
@@ -109,6 +116,15 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   bool _glow = false;
   double _tiltDir = 1;
   int _pendingJumps = 0;
+
+  /// おひるね（自発的なふるまい。数秒で起きる。さわるとすぐ起きる）
+  bool _napping = false;
+  Timer? _napEnd;
+
+  /// 見わたす（左 → 右）の 2 回目
+  Timer? _lookNext;
+
+  bool get _asleep => widget.sleeping || _napping;
 
   bool get _reduced => MediaQuery.of(context).disableAnimations;
 
@@ -163,7 +179,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
 
   /// ときどき：まばたき・首かしげ・その場で小さく跳ねる
   void _tick(Timer _) {
-    if (!mounted || widget.sleeping) return;
+    if (!mounted || _asleep) return;
     final r = _rand.nextDouble();
     final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
     final p = widget.pet;
@@ -183,6 +199,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   }
 
   void _jump({bool hearts = false}) {
+    _wake();
     if (_reduced) {
       if (hearts) _emit('♥', 3, Colors.pinkAccent);
       return;
@@ -192,6 +209,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   }
 
   void _celebrate() {
+    _wake();
     setState(() => _happyBoost = true);
     _boostFor(const Duration(milliseconds: 2200));
     _emit('♥', 4, Colors.pinkAccent);
@@ -211,6 +229,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   }
 
   void _cheer() {
+    _wake();
     setState(() {
       _happyBoost = true;
       _glow = true;
@@ -225,6 +244,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   }
 
   void _mood(PetExpression x, Duration d, {String? symbol}) {
+    _wake();
     setState(() {
       _moodX = x;
       _happyBoost = false;
@@ -275,6 +295,65 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     }
   }
 
+  /// おひるねから起きる（なでた・ごはんなど、ユーザーの操作を優先）
+  void _wake() {
+    if (!_napping) return;
+    _napEnd?.cancel();
+    setState(() => _napping = false);
+  }
+
+  /// 自発的なふるまい（Phase 4g）。動きを減らす設定では、動かさずに記号だけ出す
+  void _idleMotion(IdleMotion m) {
+    if (!mounted) return;
+    switch (m) {
+      case IdleMotion.none:
+        break;
+      case IdleMotion.yawn:
+        // あくび：ねむい顔（なければ ふつう）で、ゆっくり かたむく
+        _mood(
+          _has(PetExpression.sleep) ? PetExpression.sleep : PetExpression.normal,
+          const Duration(milliseconds: 1600),
+        );
+        _emit('〜', 1, const Color(0xFF8A9BC8));
+        _tiltDir = -1;
+        if (!_reduced) _tilt.forward(from: 0);
+      case IdleMotion.nap:
+        _wake();
+        setState(() => _napping = true);
+        _napEnd?.cancel();
+        _napEnd = Timer(const Duration(seconds: 6), () {
+          if (mounted) setState(() => _napping = false);
+        });
+      case IdleMotion.lookAround:
+        if (_reduced) {
+          _emit('？', 1, const Color(0xFF8A8F99));
+          return;
+        }
+        _tiltDir = -1;
+        _tilt.forward(from: 0);
+        _lookNext?.cancel();
+        _lookNext = Timer(const Duration(milliseconds: 950), () {
+          if (!mounted) return;
+          _tiltDir = 1;
+          _tilt.forward(from: 0);
+        });
+      case IdleMotion.hearts:
+        _emit('♥', 2, Colors.pinkAccent);
+      case IdleMotion.notes:
+        _emit('♪', 2, const Color(0xFF6FB7E9));
+      case IdleMotion.hop:
+        _jump();
+      case IdleMotion.cheer:
+        _celebrate();
+    }
+  }
+
+  bool _has(PetExpression x) {
+    final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
+    final p = widget.pet;
+    return catalog?.has(p.speciesId, p.stage, p.branch, x) ?? false;
+  }
+
   void _emit(String symbol, int n, Color color) {
     final now = _fx.lastElapsedDuration ?? Duration.zero;
     setState(() {
@@ -295,6 +374,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _ambient?.cancel();
     _boostEnd?.cancel();
     _moodEnd?.cancel();
+    _napEnd?.cancel();
+    _lookNext?.cancel();
     _shake.dispose();
     _idle.dispose();
     _jumpC.dispose();
@@ -308,7 +389,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final p = widget.pet;
     bool has(PetExpression x) =>
         catalog?.has(p.speciesId, p.stage, p.branch, x) ?? false;
-    if (widget.sleeping && has(PetExpression.sleep)) return PetExpression.sleep;
+    if (_asleep && has(PetExpression.sleep)) return PetExpression.sleep;
     if (_moodX != null) return _moodX!;
     if (_blink) return PetExpression.blink;
     if (_happyBoost) return PetExpression.happy;
@@ -332,6 +413,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
+        _wake();
         if (widget.tapHearts) _jump(hearts: true);
         widget.onTap?.call();
       },
@@ -342,7 +424,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
           animation: Listenable.merge([_idle, _jumpC, _fx, _tilt, _shake]),
           builder: (context, _) {
             final t = _idle.value * 2 * math.pi;
-            final slow = widget.sleeping ? 0.4 : 1.0;
+            final slow = _asleep ? 0.4 : 1.0;
             // 待機の動き（種族ごと）
             var dy = 0.0, dx = 0.0, rot = 0.0;
             switch (style) {
@@ -363,7 +445,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
               dy = 0;
               rot = math.sin(t * 3) * 0.04 * math.max(0, math.sin(t));
             }
-            final breathe = 1 + math.sin(t * (widget.sleeping ? 1 : 2)) * 0.015;
+            final breathe = 1 + math.sin(t * (_asleep ? 1 : 2)) * 0.015;
             // ジャンプ：最初につぶれ、上がって、着地でつぶれる
             final j = _jumpC.value;
             var sx = 1.0, sy = breathe;
@@ -434,7 +516,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
                     ),
                   ),
                 ),
-                if (widget.sleeping) _zzz(size, t),
+                if (_asleep) _zzz(size, t),
                 ..._particleWidgets(size),
               ],
             );

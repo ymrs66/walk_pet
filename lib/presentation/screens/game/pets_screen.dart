@@ -7,6 +7,7 @@ import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import 'egg_select_screen.dart';
 import 'home_tab.dart' show fmtNumber;
+import 'profile_screen.dart';
 
 /// なかま（Phase 2b）：育てたペットの一覧。どの子もパートナーに戻せる。
 /// パートナーは 1 体だけ。替える前に同期して、それまでの歩数は今のパートナーに入れる。
@@ -31,7 +32,17 @@ class PetsScreen extends ConsumerWidget {
               children: [
                 for (final p in pets)
                   Card(
-                    child: Padding(
+                    clipBehavior: Clip.antiAlias,
+                    // タップでプロフィール（Phase 4h）
+                    child: InkWell(
+                      key: Key('pet-card-${p.id}'),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              ProfileScreen(speciesId: p.speciesId, petId: p.id),
+                        ),
+                      ),
+                      child: Padding(
                       padding: const EdgeInsets.all(10),
                       child: Row(
                         children: [
@@ -100,6 +111,7 @@ class PetsScreen extends ConsumerWidget {
                             ),
                         ],
                       ),
+                    ),
                     ),
                   ),
                 const SizedBox(height: 8),

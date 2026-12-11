@@ -172,3 +172,17 @@ String achievementNotice(List<AchievementRecord> fresh) {
   return '🏅 ちいさな目標を ${fresh.length} こ達成！'
       '${items > 0 ? 'どうぐを $items こもらったよ。' : ''}きろく で見てね';
 }
+
+/// ホームから開く「ちいさな目標」（Phase 4g の追加調整。中身は きろく と同じ）
+class AchievementsScreen extends StatelessWidget {
+  const AchievementsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('ちいさな目標')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: const [AchievementsSection()],
+    ),
+  );
+}

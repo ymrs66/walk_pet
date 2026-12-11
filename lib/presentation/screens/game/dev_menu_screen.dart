@@ -17,6 +17,7 @@ import '../../widgets/pet2/day_background.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/island_explore_dev_screen.dart';
 import 'asset_gallery_screen.dart';
+import 'idle_dev_section.dart';
 import '../../../domain/achievements/achievements.dart';
 
 /// 開発メニュー（Phase 2a）。**デバッグビルドだけ**（正式公開版では開けない）。
@@ -152,6 +153,7 @@ class DevMenuScreen extends ConsumerWidget {
               ),
               _PatSection(canEdit: canEdit),
               _AchievementsDevSection(canEdit: canEdit),
+              const IdleDevSection(),
               _Section('種族を替える（パートナー）'),
               Wrap(
                 spacing: 6,

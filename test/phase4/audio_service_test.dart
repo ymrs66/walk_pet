@@ -1,4 +1,6 @@
 // Phase 4c：BGM・SE の再生基盤（報告書 85）。音を鳴らす部分は偽物に差し替えて、何をしたかを確かめる。
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -212,6 +214,105 @@ void main() {
     await a.setScene(BgmTrack.home);
     await a.play(SoundEffect.feed);
     await a.setScene(BgmTrack.island);
+  });
+
+  // ---- Phase 4g の追加確認（報告書 89 §サウンド） ----
+
+  test('ジングルの間は BGM を下げ、終わったら元の音量にもどす（途中で広告が来ても）', () async {
+    final a = make();
+    await a.setScene(BgmTrack.home);
+    final full = a.settings.bgmVolume;
+    expect(backend.volume, full);
+    await a.jingle(length: const Duration(milliseconds: 40));
+    expect(backend.volume, closeTo(full * 0.3, 1e-9));
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await pumpEventQueue();
+    expect(backend.volume, full, reason: 'ジングルが終わったら戻る');
+
+    // ジングル中に広告 → 広告のあいだにジングルが終わる → 広告が終わったら元の音量
+    await a.jingle(length: const Duration(milliseconds: 40));
+    await a.suspend('ad');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await pumpEventQueue();
+    expect(backend.bgmPaused, isTrue);
+    await a.resume('ad');
+    expect(backend.bgmSounding, isTrue);
+    expect(backend.volume, full);
+
+    // BGM がオフのときは、下げる・戻すをしない（ジングルだけ鳴る）
+    await a.apply(a.settings.copyWith(bgmOn: false));
+    backend.log.clear();
+    await a.jingle(length: const Duration(milliseconds: 10));
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    expect(backend.bgm, isNull);
+    expect(backend.log.where((l) => l.startsWith('se')), hasLength(1));
+  });
+
+  test('広告とバックグラウンドが重なっても、どの順で終わっても最後に 1 回だけ再開する', () async {
+    final a = make();
+    await a.setScene(BgmTrack.home);
+    // バックグラウンド → 広告 → バックグラウンドが先に終わる → 広告が終わる
+    await a.suspend('background');
+    await a.suspend('ad');
+    await a.jingle();
+    expect(
+      backend.log.where((l) => l.startsWith('se')),
+      isEmpty,
+      reason: '止めている間はジングルも鳴らさない',
+    );
+    await a.resume('background');
+    expect(backend.bgmPaused, isTrue, reason: 'まだ広告');
+    a.didChangeAppLifecycleState(AppLifecycleState.inactive);
+    await pumpEventQueue();
+    expect(backend.bgmPaused, isTrue, reason: 'inactive では変えない');
+    await a.resume('ad');
+    expect(backend.bgmSounding, isTrue);
+    // 同じ理由を 2 回止めても、1 回の再開でもどる
+    await a.suspend('ad');
+    await a.suspend('ad');
+    await a.resume('ad');
+    expect(backend.bgmSounding, isTrue);
+    expect(backend.log.where((l) => l == 'resume'), hasLength(2));
+    expect(backend.log.where((l) => l.startsWith('playBgm')), hasLength(1));
+  });
+
+  test('BGM をオフにした直後は、フェードの途中でも鳴りはじめない', () async {
+    final a = AudioService(
+      backend: backend,
+      settings: const AudioSettings(bgmOn: true, seOn: true),
+      listAssets: () async => _all,
+      fade: const Duration(milliseconds: 80),
+    );
+    // 鳴らしはじめのフェードの途中でオフ
+    unawaited(a.setScene(BgmTrack.home));
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    await a.apply(a.settings.copyWith(bgmOn: false));
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await pumpEventQueue();
+    expect(backend.bgm, isNull);
+    expect(backend.bgmSounding, isFalse);
+    expect(backend.log.where((l) => l.startsWith('playBgm')), hasLength(1));
+
+    // オフのまま場面が変わる・広告から戻る → 鳴らない
+    await a.setScene(BgmTrack.island);
+    await a.suspend('ad');
+    await a.resume('ad');
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(backend.bgm, isNull);
+    expect(backend.log.where((l) => l.startsWith('playBgm')), hasLength(1));
+
+    // 広告から戻るフェードの途中でオフ
+    await a.apply(a.settings.copyWith(bgmOn: true));
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(backend.bgmSounding, isTrue);
+    await a.suspend('ad');
+    unawaited(a.resume('ad'));
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    await a.apply(a.settings.copyWith(bgmOn: false));
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    await pumpEventQueue();
+    expect(backend.bgm, isNull);
+    expect(backend.bgmSounding, isFalse);
   });
 
   testWidgets('設定は端末に保存され、次の起動でも同じ。最初はどちらもオフ', (tester) async {

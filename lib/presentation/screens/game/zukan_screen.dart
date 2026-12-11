@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/profile.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import 'egg_select_screen.dart';
+import 'profile_screen.dart';
 
 /// 開発用：未発見も見せる
 final _revealAllProvider = StateProvider<bool>((ref) => false);
@@ -233,8 +235,7 @@ class SpeciesDetailScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text(species.description, style: const TextStyle(height: 1.5)),
-          const SizedBox(height: 16),
+          const SizedBox(height: 4),
           Wrap(
             spacing: 10,
             runSpacing: 12,
@@ -252,6 +253,14 @@ class SpeciesDetailScreen extends ConsumerWidget {
                 ),
             ],
           ),
+          // プロフィール（Phase 4h：種族の情報。見つけていない種族・エリアは ？？？）
+          const SizedBox(height: 20),
+          const Text('プロフィール', style: TextStyle(fontWeight: FontWeight.w700)),
+          const SizedBox(height: 6),
+          ProfileDetails(
+            profile: SpeciesProfile.of(species.id),
+            reveal: ref.watch(profileRevealProvider),
+          ),
           if (mine.isNotEmpty) ...[
             const SizedBox(height: 20),
             const Text('育てた子', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -267,7 +276,19 @@ class SpeciesDetailScreen extends ConsumerWidget {
                 ),
                 title: Text(p.name),
                 subtitle: Text(stageLabel(p)),
-                trailing: p.isPartner ? const Text('パートナー') : null,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (p.isPartner) const Text('パートナー'),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        ProfileScreen(speciesId: p.speciesId, petId: p.id),
+                  ),
+                ),
               ),
           ],
         ],
