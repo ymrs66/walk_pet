@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
@@ -63,6 +64,35 @@ class ZukanScreen extends ConsumerWidget {
                             ),
                             orElse: () => GrowthStage.egg,
                           ),
+                  ),
+              ],
+            ),
+          ),
+          // 島の素材（Phase 3-3）：受け取ったときに登録。まだの素材は「？」
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                '島の素材  ${IslandCatalog.materials.where((m) => found.contains(IslandCatalog.discoveryKey(m.id))).length}'
+                ' / ${IslandCatalog.materials.length}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: SliverGrid.count(
+              crossAxisCount: 4,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: 0.9,
+              children: [
+                for (final m in IslandCatalog.materials)
+                  _MaterialCell(
+                    material: m,
+                    known:
+                        reveal ||
+                        found.contains(IslandCatalog.discoveryKey(m.id)),
                   ),
               ],
             ),
@@ -295,6 +325,60 @@ class _StageTile extends StatelessWidget {
           style: const TextStyle(fontSize: 12),
         ),
       ],
+    ),
+  );
+}
+
+class _MaterialCell extends StatelessWidget {
+  const _MaterialCell({required this.material, required this.known});
+  final IslandMaterial material;
+  final bool known;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(10),
+    onTap: known
+        ? () => showDialog<void>(
+            context: context,
+            builder: (c) => AlertDialog(
+              title: Text('${material.icon} ${material.name}'),
+              content: Text(
+                '${material.description}\n\n'
+                '${material.use.label}'
+                '${material.rare ? '・めずらしい' : ''}\n'
+                '見つかる場所：${IslandCatalog.areas.firstWhere((a) => a.materials.contains(material.id)).name}',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(c).pop(),
+                  child: const Text('とじる'),
+                ),
+              ],
+            ),
+          )
+        : null,
+    child: Container(
+      decoration: BoxDecoration(
+        color: known ? const Color(0xFFFFFBEF) : Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      padding: const EdgeInsets.all(4),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Text(
+            known ? material.icon : '？',
+            style: const TextStyle(fontSize: 26),
+          ),
+          Text(
+            known ? material.name : '？？？',
+            maxLines: 2,
+            textAlign: TextAlign.center,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10),
+          ),
+        ],
+      ),
     ),
   );
 }

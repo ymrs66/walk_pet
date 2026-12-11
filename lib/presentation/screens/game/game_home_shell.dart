@@ -6,6 +6,7 @@ import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/ads/anchored_banner_ad.dart';
+import '../island/island_events_screen.dart';
 import '../island/island_screen.dart';
 import '../inventory_screen.dart';
 import 'evolution_overlay.dart';
@@ -67,6 +68,7 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
               screenBusy:
                   evolutionShowing.value ||
                   islandRevealShowing.value ||
+                  islandRewardShowing.value ||
                   ref.read(growthProvider).evolutionPending,
               canStillShow: () =>
                   WidgetsBinding.instance.lifecycleState ==

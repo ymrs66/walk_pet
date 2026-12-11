@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 4;
+  static const gameVersion = 5;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -126,6 +126,39 @@ CREATE TABLE island_areas (
 )''',
   ];
 
+  /// ゲーム用 DB（版 5、Phase 3-2・3-3）：探索の結果と探索素材。
+  /// - `island_finds`：1 日の何回目か（日付・回数）を主キーにして、同じ回を二重に作らない。
+  ///   担当・エリア・素材・できごとは作ったときに決め、あとから変えない。
+  ///   `claimed_at` が NULL の行はまだ受け取っていない（受け取りで素材を足すのと同じトランザクションで印を付ける）。
+  /// - `island_items`：探索素材の数。食材（`inventory`）とは別の表・別の ID。
+  /// どちらもゲーム用 DB（バックアップの対象）。健康データを消しても残り、同じ回は作り直さない。
+  static const gameV5 = <String>[
+    '''
+CREATE TABLE island_finds (
+  local_date TEXT NOT NULL,
+  slot INTEGER NOT NULL CHECK (slot >= 0),
+  area_id TEXT NOT NULL,
+  pet_id TEXT NOT NULL,
+  pet_name TEXT NOT NULL,
+  species_id TEXT NOT NULL,
+  mate_id TEXT,
+  mate_name TEXT,
+  event_kind TEXT,
+  material_id TEXT NOT NULL,
+  count INTEGER NOT NULL CHECK (count >= 1),
+  ability INTEGER NOT NULL DEFAULT 0,
+  story TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  claimed_at TEXT,
+  PRIMARY KEY (local_date, slot)
+)''',
+    '''
+CREATE TABLE island_items (
+  item_id TEXT PRIMARY KEY,
+  count INTEGER NOT NULL CHECK (count >= 0)
+)''',
+  ];
+
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[
     '''
@@ -182,5 +215,7 @@ CREATE TABLE health.energy_grants (
     'streak',
     'discoveries',
     'island_areas',
+    'island_finds',
+    'island_items',
   ];
 }

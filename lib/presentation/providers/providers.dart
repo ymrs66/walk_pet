@@ -12,6 +12,7 @@ import '../../data/repositories/save_repository.dart';
 import '../../data/db/legacy_migrator.dart';
 import '../../data/store/game_store.dart';
 import '../../data/db/dev_sandbox.dart';
+import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../data/store/legacy_game_store.dart';
 import '../../core/config/debug_config.dart';
@@ -588,6 +589,34 @@ class GameActions {
 
   Future<void> devResetIsland() async {
     if (_devEditable) await _store.debugResetIsland();
+  }
+
+  /// 島のできごとをまとめて受け取る。DB の中で 1 回だけ付与する（連打しても二重にならない）
+  Future<IslandClaim> claimIslandFinds() => _store.claimIslandFinds();
+
+  /// 探索素材を使う（たべもの：パートナーと食べる／おくりもの：選んだ子へ）
+  Future<IslandUseResult?> useIslandItem(String itemId, String petId) =>
+      _store.useIslandItem(itemId, petId);
+
+  /// 島の住人をなでる
+  Future<bool> touchResident(String petId) => _store.touchResident(petId);
+
+  /// 島（開発用データのときだけ）：探索の結果を作る・素材を足す・住人を足す
+  Future<int> devExploreDays(int days, int steps, {bool events = false}) async =>
+      _devEditable
+      ? await _store.debugExploreDays(days, steps, events: events)
+      : 0;
+
+  Future<void> devAddIslandItem(String id, int n) async {
+    if (_devEditable) await _store.debugAddIslandItem(id, n);
+  }
+
+  Future<void> devClearIslandFinds() async {
+    if (_devEditable) await _store.debugClearIslandFinds();
+  }
+
+  Future<void> devAddResident(String speciesId) async {
+    if (_devEditable) await _store.debugAddResident(speciesId);
   }
 
   // =============================================================

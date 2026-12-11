@@ -9,6 +9,8 @@ import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../game/home_tab.dart' show fmtNumber;
+import 'island_events_screen.dart';
+import 'island_items.dart';
 import 'island_map.dart';
 
 /// 島の発見の演出中（この間は全画面広告を出さない）
@@ -104,6 +106,14 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
             Column(
               children: [
                 _Header(island: island, partner: partner),
+                _EventsBar(
+                  finds: ref.watch(islandFindsProvider),
+                  onOpen: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const IslandEventsScreen(),
+                    ),
+                  ),
+                ),
                 Expanded(
                   child: Center(
                     child: AspectRatio(
@@ -117,6 +127,7 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
                           reveal: _reveal,
                           drift: _drift,
                           residents: residents,
+                          onResident: (p) => showResidentSheet(context, ref, p),
                           onArea: (a) =>
                               _showArea(context, a, island, residents),
                         ),
@@ -246,6 +257,61 @@ class _Header extends StatelessWidget {
   }
 }
 
+/// 島のできごとへの入口（受け取っていない分があれば目立たせる）
+class _EventsBar extends StatelessWidget {
+  const _EventsBar({required this.finds, required this.onOpen});
+  final List<IslandFindRecord> finds;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final open = finds.where((f) => !f.claimed).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+      child: Material(
+        color: open > 0 ? const Color(0xFFFFF3C4) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: const Key('island-events'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: onOpen,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                const Text('📖', style: TextStyle(fontSize: 18)),
+                const SizedBox(width: 8),
+                const Text(
+                  '島のできごと',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    open > 0
+                        ? 'おみやげ $open件 受け取れます'
+                        : finds.isEmpty
+                        ? '歩くと、なかまが島を探索します'
+                        : 'さいきんの探索 ${finds.length}回',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: open > 0
+                          ? Colors.brown.shade700
+                          : Colors.grey.shade700,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.chevron_right),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Map extends StatelessWidget {
   const _Map({
     required this.size,
@@ -255,6 +321,7 @@ class _Map extends StatelessWidget {
     required this.reveal,
     required this.drift,
     required this.residents,
+    required this.onResident,
     required this.onArea,
   });
   final Size size;
@@ -264,6 +331,7 @@ class _Map extends StatelessWidget {
   final Animation<double> reveal;
   final Animation<double> drift;
   final List<PetGrowth> residents;
+  final void Function(PetGrowth) onResident;
   final void Function(IslandArea) onArea;
 
   @override
@@ -296,12 +364,16 @@ class _Map extends StatelessWidget {
                 IslandCatalog.area(e.key),
                 dx: (i - 1) * 0.08,
                 dy: 0.03,
-                child: PetSprite(
-                  speciesId: p.speciesId,
-                  stage: p.stage,
-                  branch: p.branch,
-                  size: w * 0.13,
-                  showBadge: false,
+                child: GestureDetector(
+                  key: Key('resident-${p.id}'),
+                  onTap: () => onResident(p),
+                  child: PetSprite(
+                    speciesId: p.speciesId,
+                    stage: p.stage,
+                    branch: p.branch,
+                    size: w * 0.13,
+                    showBadge: false,
+                  ),
                 ),
                 w: w,
                 h: h,

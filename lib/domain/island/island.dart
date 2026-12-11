@@ -61,17 +61,51 @@ class IslandArea {
   final String description;
 }
 
+/// 探索素材の使い道（Phase 3-3）。食材（`inventory` の foodId）とは別の ID・別の表で持つ
+enum MaterialUse {
+  /// パートナーと一緒に食べる（なかよし度が増える）
+  food,
+
+  /// だれか 1 匹におくる（なかよし度が増える。好きな場所の物はとくによろこぶ）
+  gift,
+
+  /// 飾って集めるだけ（図鑑に残る）
+  collection;
+
+  String get label => switch (this) {
+    MaterialUse.food => 'たべもの',
+    MaterialUse.gift => 'おくりもの',
+    MaterialUse.collection => 'コレクション',
+  };
+}
+
 class IslandMaterial {
-  const IslandMaterial(this.id, this.name, this.icon, {this.rare = false});
+  const IslandMaterial(
+    this.id,
+    this.name,
+    this.icon,
+    this.use,
+    this.description, {
+    this.value = 0,
+    this.rare = false,
+  });
+
+  /// 安定した ID（保存・図鑑のキー。変えない）
   final String id;
   final String name;
 
   /// 仮のアイコン（絵文字）。正式素材ができたら画像に替える
   final String icon;
+  final MaterialUse use;
+  final String description;
+
+  /// たべもの・おくりもの：増えるなかよし度（暫定）
+  final int value;
   final bool rare;
 }
 
-/// 種族の島での得意（報告書 32 §4、Phase 3 簡易版は小さなボーナスだけ）
+/// 種族の島での得意（報告書 32 §4、Phase 3 簡易版は小さなボーナスだけ）。
+/// どの種族がいなくても島は進む（得意は「少し得をする」だけ）
 class IslandAbility {
   const IslandAbility({
     required this.name,
@@ -79,19 +113,48 @@ class IslandAbility {
     required this.favoriteArea,
     this.extraCountChance = 0,
     this.rareBonus = 0,
+    this.favoriteRareBonus = 0,
+    this.preferFood = 0,
   });
   final String name;
   final String description;
 
-  /// 好きな場所：ここで探索すると、めずらしい素材が少し見つかりやすい
+  /// 好きな場所：住む場所。ここで探索すると、めずらしい素材が少し見つかりやすい
   final String favoriteArea;
 
-  /// たまに 1 つ多く見つける確率
+  /// たまに 1 つ多く見つける確率（小さな追加報酬）
   final double extraCountChance;
 
-  /// めずらしい素材の確率に足す
+  /// めずらしい素材の確率に足す（どこでも）
   final double rareBonus;
+
+  /// めずらしい素材の確率に足す（好きな場所でだけ）
+  final double favoriteRareBonus;
+
+  /// ふつうの素材のうち、たべものを選びやすい（素材の種類が変わる）
+  final double preferFood;
 }
+
+/// 探索のバランス（暫定。報告書 78 §5 で比べた値）
+class IslandBalance {
+  /// めずらしい素材の基本の確率
+  static const baseRare = 0.05;
+
+  /// 好きな場所で足す
+  static const favoriteRare = 0.05;
+
+  /// ほかの子が一緒に来る確率
+  static const eventChance = 0.25;
+
+  /// でこぼこ：まよいこんだ先で、めずらしい物が見つかる確率に足す（必ずではない）
+  static const dekobokoRare = 0.25;
+
+  /// おくりもの：好きな場所の物をもらうと何倍か
+  static const likedGiftTimes = 2;
+}
+
+/// 一緒に来た子との交流の種類
+enum IslandEventKind { nakayoshi, dekoboko, together }
 
 /// 相性（報告書 34 §2、暫定）。成果の差は小さく、でこぼこは「ハプニング」が起きる
 enum IslandCompat { nakayoshi, dekoboko }
@@ -166,44 +229,101 @@ class IslandCatalog {
     ),
   ];
 
+  static const _f = MaterialUse.food;
+  static const _g = MaterialUse.gift;
+  static const _c = MaterialUse.collection;
+
+  /// 探索素材（ID は保存・図鑑のキー。変えない）。数値はすべて暫定
   static const materials = <IslandMaterial>[
-    IslandMaterial('kinomi_s', 'ちいさなきのみ', '🫐'),
-    IslandMaterial('tane', 'たね', '🌱'),
-    IslandMaterial('hane', 'ふわふわの羽', '🪶'),
-    IslandMaterial('clover4', 'よつばのクローバー', '🍀', rare: true),
-    IslandMaterial('kinoko', 'きのこ', '🍄'),
-    IslandMaterial('happa', 'はっぱ', '🍃'),
-    IslandMaterial('yakusou', 'やくそう', '🌿'),
-    IslandMaterial('kasa_iro', 'いろちがいのかさ', '🎨', rare: true),
-    IslandMaterial('koishi', 'まるい小石', '🪨'),
-    IslandMaterial('kai', 'かわ貝', '🐚'),
-    IslandMaterial('ryuboku', 'りゅうぼく', '🪵'),
-    IslandMaterial('aoishi', 'あおい石', '💎', rare: true),
-    IslandMaterial('watage', 'わたげ', '☁️'),
-    IslandMaterial('kisetsu', 'きせつの花びら', '🌸'),
-    IslandMaterial('tegami', 'かぜの手紙', '✉️'),
-    IslandMaterial('niji_watage', 'にじいろのわたげ', '🌈', rare: true),
-    IslandMaterial('hoshi_kakera', '星のかけら', '⭐'),
-    IslandMaterial('yakousou', 'やこうそう', '🌙'),
-    IslandMaterial('hotaru', 'ほたるの光', '✨'),
-    IslandMaterial('nagareboshi', 'ながれぼしのかけら', '🌠', rare: true),
-    IslandMaterial('bin', 'ガラスびん', '🍶'),
-    IslandMaterial('chizu_kire', '地図のきれはし', '🗺️'),
-    IslandMaterial('kaigara', 'うみの貝がら', '🐚'),
-    IslandMaterial('furui_chizu', 'ふるい地図', '📜', rare: true),
+    IslandMaterial(
+      'kinomi_s',
+      'ちいさなきのみ',
+      '🫐',
+      _f,
+      '草のかげになる、あまずっぱい実',
+      value: 2,
+    ),
+    IslandMaterial('tane', 'たね', '🌱', _c, 'なんの花のたねかは、まだわからない'),
+    IslandMaterial('hane', 'ふわふわの羽', '🪶', _g, '鳥の子がよろこぶ、やわらかい羽', value: 2),
+    IslandMaterial(
+      'clover4',
+      'よつばのクローバー',
+      '🍀',
+      _g,
+      'もらうと、いいことがありそう',
+      value: 5,
+      rare: true,
+    ),
+    IslandMaterial('kinoko', 'きのこ', '🍄', _f, '森でとれた、まるいきのこ', value: 2),
+    IslandMaterial('happa', 'はっぱ', '🍃', _g, 'かたちのきれいな、おおきな葉', value: 2),
+    IslandMaterial('yakusou', 'やくそう', '🌿', _f, 'すこし苦いけれど、元気が出る', value: 3),
+    IslandMaterial(
+      'kasa_iro',
+      'いろちがいのかさ',
+      '🎨',
+      _c,
+      'めったに見つからない、色のちがうかさ',
+      rare: true,
+    ),
+    IslandMaterial('koishi', 'まるい小石', '🪨', _c, '川でみがかれた、つるつるの石'),
+    IslandMaterial('kai', 'かわ貝', '🐚', _g, '耳にあてると、川の音がする', value: 2),
+    IslandMaterial('ryuboku', 'りゅうぼく', '🪵', _c, '流れついた、ふしぎなかたちの木'),
+    IslandMaterial(
+      'aoishi',
+      'あおい石',
+      '💎',
+      _g,
+      '水の色をした、すきとおった石',
+      value: 6,
+      rare: true,
+    ),
+    IslandMaterial('watage', 'わたげ', '☁️', _c, 'ふーっとふくと、空へとんでいく'),
+    IslandMaterial('kisetsu', 'きせつの花びら', '🌸', _g, 'いまの季節に咲く花の花びら', value: 3),
+    IslandMaterial('tegami', 'かぜの手紙', '✉️', _g, 'だれかが風にのせた、短い手紙', value: 3),
+    IslandMaterial(
+      'niji_watage',
+      'にじいろのわたげ',
+      '🌈',
+      _c,
+      'ひかりの角度で色が変わる',
+      rare: true,
+    ),
+    IslandMaterial('hoshi_kakera', '星のかけら', '⭐', _c, 'ぽうっと光る、小さなかけら'),
+    IslandMaterial('yakousou', 'やこうそう', '🌙', _f, '夜に光る草。ほんのりあまい', value: 3),
+    IslandMaterial('hotaru', 'ほたるの光', '✨', _g, 'びんにつめた、やさしい光', value: 3),
+    IslandMaterial(
+      'nagareboshi',
+      'ながれぼしのかけら',
+      '🌠',
+      _c,
+      'ねがいごとが入っているらしい',
+      rare: true,
+    ),
+    IslandMaterial('bin', 'ガラスびん', '🍶', _c, '中に砂がすこし入っている'),
+    IslandMaterial('chizu_kire', '地図のきれはし', '🗺️', _c, 'どこかの地図のかけら'),
+    IslandMaterial('kaigara', 'うみの貝がら', '🦪', _g, '海のにおいがする貝がら', value: 3),
+    IslandMaterial(
+      'furui_chizu',
+      'ふるい地図',
+      '📜',
+      _c,
+      '島のむかしの地図。知らない場所がのっている',
+      rare: true,
+    ),
   ];
 
   /// 初期の 3 種族から。ほかの種族は好きな場所だけ決め、ボーナスなし（あとで足す）
   static const abilities = <String, IslandAbility>{
     'sanpodori': IslandAbility(
       name: 'くいしんぼうの鼻',
-      description: 'たまに 1 つ多く見つける',
+      description: '食べられる物をかぎつけて、たまに 1 つ多く見つける',
       favoriteArea: 'meadow',
-      extraCountChance: 0.3,
+      extraCountChance: 0.25,
+      preferFood: 0.5,
     ),
     'ashipo': IslandAbility(
       name: 'あしあと探し',
-      description: 'めずらしい物を見つけやすい',
+      description: 'あしあとをたどって、めずらしい物を見つけやすい',
       favoriteArea: 'meadow',
       rareBonus: 0.10,
     ),
@@ -211,7 +331,7 @@ class IslandCatalog {
       name: 'もりのはかせ',
       description: '森ではとくに、めずらしい物を見つけやすい',
       favoriteArea: 'forest',
-      rareBonus: 0.05,
+      favoriteRareBonus: 0.20,
     ),
     'koromichi': IslandAbility(
       name: 'ころころ',
@@ -244,6 +364,15 @@ class IslandCatalog {
   static IslandArea area(String id) => areas.firstWhere((a) => a.id == id);
   static IslandMaterial material(String id) =>
       materials.firstWhere((m) => m.id == id);
+  static IslandMaterial? materialOrNull(String id) {
+    for (final m in materials) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  /// 素材の図鑑のキー（`discoveries`）
+  static String discoveryKey(String materialId) => 'material:$materialId';
 
   static IslandCompat? compatOf(String a, String b) =>
       compat[(a, b)] ?? compat[(b, a)];
@@ -303,7 +432,7 @@ class IslandRules {
 }
 
 // -----------------------------------------------------------------------------
-// 探索（Phase 3 簡易版：計算だけ。素材の受け取りは次の段階。報告書 77 §5）
+// 探索（Phase 3-2：結果は DB の `island_finds` に保存して受け取る。報告書 78）
 
 class IslandExplorer {
   const IslandExplorer({
@@ -326,37 +455,56 @@ class ExplorationFind {
     required this.slot,
     required this.areaId,
     required this.explorerId,
+    required this.explorerName,
+    required this.speciesId,
     required this.materialId,
     required this.count,
+    required this.story,
     this.partnerId,
+    this.partnerName,
+    this.eventKind,
     this.event,
+    this.abilityUsed = false,
   });
   final int slot;
   final String areaId;
   final String explorerId;
+  final String explorerName;
+  final String speciesId;
   final String materialId;
   final int count;
 
-  /// 一緒に行った子（相性のイベントのとき）
-  final String? partnerId;
+  /// その回のできごと（短い文。保存して、あとから変えない）
+  final String story;
 
-  /// 相性のイベントのひとこと（なければ null）
+  /// 一緒に行った子（交流があったとき）
+  final String? partnerId;
+  final String? partnerName;
+  final IslandEventKind? eventKind;
+
+  /// 交流のひとこと（なければ null）
   final String? event;
+
+  /// 種族の得意がはたらいた
+  final bool abilityUsed;
 
   bool get rare => IslandCatalog.material(materialId).rare;
 }
 
 class IslandExploration {
-  /// その日の探索の結果。何度計算しても同じ（日付と回数から決まる乱数）。
+  /// その日の探索の結果（[fromSlot] 回目から）。何度計算しても同じ（日付と回数から決まる乱数）。
   ///
   /// - 回数は歩数だけで決まり、上限がある（住人が増えても量は増えない）。
   /// - 誰が行くか・何が見つかるかは、住人の得意・好きな場所・相性で少し変わる。
   /// - 健康データ（歩数）は回数を決めるだけ。広告の表示の条件には使わない。
+  /// - 保存した結果はあとから計算し直さない（住人・エリアが変わっても過去は変わらない）。
   static List<ExplorationFind> explore({
     required String date,
     required int steps,
     required Set<String> unlocked,
     required List<IslandExplorer> explorers,
+    int fromSlot = 0,
+    double eventChance = IslandBalance.eventChance,
     IslandConfig config = IslandConfig.current,
   }) {
     final team = explorers.where((e) => e.canExplore).toList();
@@ -365,7 +513,7 @@ class IslandExploration {
         .toList();
     if (team.isEmpty || areas.isEmpty) return const [];
     final out = <ExplorationFind>[];
-    for (var slot = 0; slot < config.slotsFor(steps); slot++) {
+    for (var slot = fromSlot; slot < config.slotsFor(steps); slot++) {
       final r = _Rng('$date#$slot');
       final area = areas[r.nextInt(areas.length)];
       // その場所が好きな子がいれば、その子が行きやすい
@@ -376,53 +524,229 @@ class IslandExploration {
           ? fans[r.nextInt(fans.length)]
           : team[r.nextInt(team.length)];
       final ability = IslandCatalog.abilities[who.speciesId];
-      final atFavorite = ability?.favoriteArea == area.id;
-      var rareChance =
-          0.05 + (ability?.rareBonus ?? 0) + (atFavorite ? 0.1 : 0);
-      var count = 1 + (r.next() < (ability?.extraCountChance ?? 0) ? 1 : 0);
+      final atFavorite = IslandCatalog.favoriteArea(who.speciesId) == area.id;
+      var abilityUsed = false;
+      var count = 1;
+      if (r.next() < (ability?.extraCountChance ?? 0)) {
+        count += 1;
+        abilityUsed = true;
+      }
 
-      // 相性：ほかの子が一緒に行くことがある
-      String? withId;
-      String? event;
+      // 交流：ほかの子が一緒に来ることがある（相性で少しだけ変わる。減ることはない）
+      IslandExplorer? mate;
+      IslandEventKind? kind;
+      var eventRare = 0.0;
       final others = team.where((e) => e.id != who.id).toList();
-      if (others.isNotEmpty && r.next() < 0.2) {
-        final mate = others[r.nextInt(others.length)];
+      if (others.isNotEmpty && r.next() < eventChance) {
+        mate = others[r.nextInt(others.length)];
         switch (IslandCatalog.compatOf(who.speciesId, mate.speciesId)) {
           case IslandCompat.nakayoshi:
-            withId = mate.id;
+            kind = IslandEventKind.nakayoshi;
             count += 1;
-            event = '${who.name}と${mate.name}は、なかよく探して いつもより多く見つけた！';
           case IslandCompat.dekoboko:
-            withId = mate.id;
-            rareChance = 1; // ハプニングの先で、めずらしい物が必ず見つかる
-            event =
-                '${who.name}と${mate.name}はちょっと言い合いに…'
-                'でも、まよいこんだ先で めずらしい物を見つけた！';
+            kind = IslandEventKind.dekoboko;
+            eventRare = IslandBalance.dekobokoRare;
           case null:
-            break;
+            kind = IslandEventKind.together;
         }
       }
-      final normal = area.materials.where(
-        (m) => !IslandCatalog.material(m).rare,
-      );
-      final rare = area.materials.where((m) => IslandCatalog.material(m).rare);
-      final material = r.next() < rareChance && rare.isNotEmpty
-          ? rare.first
-          : normal.elementAt(r.nextInt(normal.length));
+
+      // めずらしい物：[0, 基本) はたまたま、[基本, +でこぼこ) はまよいこんだ先、その先は得意のおかげ
+      final base =
+          IslandBalance.baseRare +
+          (atFavorite ? IslandBalance.favoriteRare : 0);
+      final skill =
+          (ability?.rareBonus ?? 0) +
+          (atFavorite ? ability?.favoriteRareBonus ?? 0 : 0);
+      final roll = r.next();
+      final rares = area.materials
+          .where((m) => IslandCatalog.material(m).rare)
+          .toList();
+      var normals = area.materials
+          .where((m) => !IslandCatalog.material(m).rare)
+          .toList();
+      final String material;
+      var lostWay = false;
+      if (rares.isNotEmpty && roll < base + eventRare + skill) {
+        material = rares.first;
+        lostWay = roll >= base && roll < base + eventRare;
+        if (roll >= base + eventRare) abilityUsed = true;
+      } else {
+        final foods = normals
+            .where((m) => IslandCatalog.material(m).use == MaterialUse.food)
+            .toList();
+        if (foods.isNotEmpty && r.next() < (ability?.preferFood ?? 0)) {
+          normals = foods;
+          abilityUsed = true;
+        }
+        material = normals[r.nextInt(normals.length)];
+      }
+      final m = IslandCatalog.material(material);
+      final event = mate == null
+          ? null
+          : IslandStory.event(kind!, who.name, mate.name, lostWay: lostWay);
       out.add(
         ExplorationFind(
           slot: slot,
           areaId: area.id,
           explorerId: who.id,
+          explorerName: who.name,
+          speciesId: who.speciesId,
           materialId: material,
           count: count,
-          partnerId: withId,
+          partnerId: mate?.id,
+          partnerName: mate?.name,
+          eventKind: kind,
           event: event,
+          abilityUsed: abilityUsed,
+          story: IslandStory.compose(
+            area: area,
+            name: who.name,
+            material: m,
+            count: count,
+            ability: abilityUsed ? ability?.name : null,
+            event: event,
+            variant: r.nextInt(3),
+          ),
         ),
       );
     }
     return out;
   }
+}
+
+/// 島のできごとの短い文（ペットが島で暮らしているように）
+class IslandStory {
+  static const _leads = <String, List<String>>{
+    'meadow': ['ひなたぼっこのついでに', '草のあいだをかきわけて', 'ちょうちょを追いかけていたら'],
+    'forest': ['きのこのかげをのぞいて', '森の小道をてくてく歩いて', '木の根っこをまたいだら'],
+    'river': ['川べりをてくてく歩いて', '水の音を聞きながら', '小石をとびこえたら'],
+    'hill': ['かぜにふかれながら', '丘のてっぺんでひと休みしたら', 'わたげを追いかけて'],
+    'cape': ['星をながめていたら', '夜の岬をそっと歩いて', '流れ星にお願いしたら'],
+    'lighthouse': ['灯台の階段をのぼって', '海をながめていたら', '古い木箱をのぞいたら'],
+  };
+
+  static String compose({
+    required IslandArea area,
+    required String name,
+    required IslandMaterial material,
+    required int count,
+    required int variant,
+    String? ability,
+    String? event,
+  }) {
+    final leads = _leads[area.id] ?? const ['島を歩いて'];
+    final lead = leads[variant % leads.length];
+    final found = material.rare
+        ? '${material.name}を見つけた！'
+        : '${material.name}を$countこ見つけた';
+    final rareCount = material.rare && count > 1 ? '（$countこ）' : '';
+    return [
+      '$nameは${area.name}へ。$lead、$found$rareCount',
+      if (ability != null) '「$ability」がはたらいた！',
+      ?event,
+    ].join('\n');
+  }
+
+  static String event(
+    IslandEventKind kind,
+    String who,
+    String mate, {
+    required bool lostWay,
+  }) => switch (kind) {
+    IslandEventKind.nakayoshi => '$mateといっしょに、なかよく探して いつもより多く見つけた。',
+    IslandEventKind.dekoboko =>
+      lostWay
+          ? '$mateと道のことで言い合いに…。でも、まよいこんだ先で めずらしい物を見つけた。'
+          : '$mateと道のことで言い合いに…。帰り道には、なぜか 歩くテンポがそろっていた。',
+    IslandEventKind.together => '$mateも とちゅうまでついてきた。',
+  };
+}
+
+/// 住人とのおしゃべり（Phase 3-4、暫定）。日付とペットで決まる
+class IslandTalk {
+  static const _bySpecies = <String, List<String>>{
+    'sanpodori': [
+      'おなかすいたなあ。草原にきのみ、あったよ！',
+      'あさのおさんぽ、気持ちよかった！',
+      'くんくん…どこかで、いいにおいがする',
+    ],
+    'ashipo': [
+      'きょうもあしあと、いっぱい見つけたよ',
+      'ねえねえ、あの足あと、だれのだと思う？',
+      'ゆっくり歩くと、いろんな物が見えるんだ',
+    ],
+    'arukinoko': [
+      '森はね、しっとりしてて落ちつくの',
+      'このかさの色、きょうはちょっとちがうでしょ',
+      'ふふ…森のことなら、まかせて',
+    ],
+  };
+  static const _common = ['島の風、気持ちいいね', 'また島のお話、聞かせてね', 'きょうはどこまで歩いたの？'];
+
+  static String line(String speciesId, String petId, String date) {
+    final lines = [...?_bySpecies[speciesId], ..._common];
+    return lines[_Rng('$date#$petId#talk').nextInt(lines.length)];
+  }
+
+  /// 相性のひとこと（なかよし・でこぼこの相手がいるとき）
+  static String? about(String speciesId, String mateSpecies, String mateName) =>
+      switch (IslandCatalog.compatOf(speciesId, mateSpecies)) {
+        IslandCompat.nakayoshi => '$mateNameとは、いっしょに探すと楽しいんだ',
+        IslandCompat.dekoboko => '$mateNameとは、よく道のことで言い合いになるけど…きらいじゃないよ',
+        null => null,
+      };
+}
+
+/// 保存した探索の結果（島のできごと）
+class IslandFindRecord {
+  const IslandFindRecord({
+    required this.date,
+    required this.slot,
+    required this.areaId,
+    required this.petId,
+    required this.petName,
+    required this.speciesId,
+    required this.materialId,
+    required this.count,
+    required this.story,
+    required this.claimed,
+    this.mateName,
+    this.eventKind,
+    this.abilityUsed = false,
+  });
+  final String date;
+  final int slot;
+  final String areaId;
+  final String petId;
+  final String petName;
+  final String speciesId;
+  final String materialId;
+  final int count;
+  final String story;
+  final bool claimed;
+  final String? mateName;
+  final IslandEventKind? eventKind;
+  final bool abilityUsed;
+}
+
+/// 受け取った結果（受け取りの表示用）
+class IslandClaim {
+  const IslandClaim({this.items = const {}, this.newMaterials = const []});
+  final Map<String, int> items;
+
+  /// はじめて手に入れた（図鑑に登録した）素材
+  final List<String> newMaterials;
+  bool get isEmpty => items.isEmpty;
+}
+
+/// 素材を使った結果
+class IslandUseResult {
+  const IslandUseResult({required this.gained, this.liked = false});
+  final int gained;
+
+  /// 好きな場所の物で、とくによろこんだ
+  final bool liked;
 }
 
 /// 端末・版で変わらない、文字列から決まる乱数（FNV-1a ＋ xorshift）

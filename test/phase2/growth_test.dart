@@ -394,8 +394,10 @@ void main() {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }
       await raw.execute('DROP TABLE discoveries');
-      // 版 4（島）の分も消して、版 2 の DB にそろえる（版 4 を足したので）
+      // 版 4・5（島）の分も消して、版 2 の DB にそろえる（版 4・5 を足したので）
       await raw.execute('DROP TABLE island_areas');
+      await raw.execute('DROP TABLE island_finds');
+      await raw.execute('DROP TABLE island_items');
       await raw.execute('ALTER TABLE meta DROP COLUMN island_points');
       await raw.execute('ALTER TABLE health.energy_grants DROP COLUMN applied');
       await raw.execute('PRAGMA health.user_version = 1');

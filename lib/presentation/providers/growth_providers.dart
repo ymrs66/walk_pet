@@ -27,6 +27,16 @@ final islandProvider = Provider<IslandState>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.island)),
 );
 
+/// 島のできごと（直近 7 日と、まだ受け取っていない分）
+final islandFindsProvider = Provider<List<IslandFindRecord>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.islandFinds)),
+);
+
+/// 持っている探索素材
+final islandItemsProvider = Provider<Map<String, int>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.islandItems)),
+);
+
 /// 新しい育成が使えるか（旧データで動いているときは false）
 final growthSupportedProvider = Provider<bool>(
   (ref) => ref.watch(gameStoreProvider).supportsGrowth,

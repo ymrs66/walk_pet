@@ -112,6 +112,8 @@ void main() {
         }
       });
 
+      // Phase 3-4 の指示（でこぼこが、なかよしより明らかに有利にならない）に合わせて
+      // 「でこぼこは必ずめずらしい物」をやめた。言葉と結果が合うことを確かめる
       test('相性のイベント：なかよしは少し多く、でこぼこはハプニング（罰はない）', () {
         final events = [
           for (var d = 1; d <= 28; d++) ...run(10000, 3, d: '2026-11-$d'),
@@ -119,14 +121,56 @@ void main() {
         expect(events, isNotEmpty);
         for (final f in events) {
           expect(f.count, greaterThanOrEqualTo(1), reason: '減らない');
-          if (f.event!.contains('言い合い')) {
+          if (f.event!.contains('まよいこんだ先で')) {
             expect(f.rare, isTrue, reason: 'でこぼこの言葉どおり、めずらしい物');
           }
+          expect(f.story, contains(f.event!), reason: 'できごとの文に入る');
         }
         final all = [
           for (var d = 1; d <= 28; d++) ...run(10000, 3, d: '2026-11-$d'),
         ];
-        expect(events.length / all.length, lessThan(0.3), reason: 'イベントはときどき');
+        expect(events.length / all.length, lessThan(0.4), reason: 'イベントはときどき');
+      });
+
+      test('バランス：でこぼこの得は、なかよしより小さい（めずらしい物＝4 として比べる）', () {
+        double value(List<String> species, double chance) {
+          var v = 0.0;
+          var n = 0;
+          for (var d = 0; d < 400; d++) {
+            final day =
+                '2026-${(d % 12 + 1).toString().padLeft(2, '0')}-'
+                '${(d % 28 + 1).toString().padLeft(2, '0')}#$d';
+            for (final f in IslandExploration.explore(
+              date: day,
+              steps: 10000,
+              unlocked: {'meadow', 'forest'},
+              explorers: [
+                for (var i = 0; i < species.length; i++)
+                  IslandExplorer(
+                    id: 'p$i',
+                    name: 'p$i',
+                    speciesId: species[i],
+                    stage: GrowthStage.adult,
+                  ),
+              ],
+              eventChance: chance,
+            )) {
+              v += f.count * (f.rare ? 4 : 1);
+              n++;
+            }
+          }
+          return v / n;
+        }
+
+        const naka = ['sanpodori', 'ashipo'];
+        const deko = ['sanpodori', 'arukinoko'];
+        final nakaGain = value(naka, 1) - value(naka, 0);
+        final dekoGain = value(deko, 1) - value(deko, 0);
+        // ignore: avoid_print
+        print('event gain per run: nakayoshi=$nakaGain dekoboko=$dekoGain');
+        expect(nakaGain, greaterThan(0));
+        expect(dekoGain, greaterThan(0), reason: 'でこぼこでも損はしない');
+        expect(dekoGain, lessThan(nakaGain), reason: 'でこぼこが有利すぎない');
       });
     });
   });

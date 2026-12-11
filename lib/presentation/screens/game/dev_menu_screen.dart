@@ -202,6 +202,56 @@ class DevMenuScreen extends ConsumerWidget {
                   ),
                 ],
               ),
+              _Section('島の探索・素材・住人（3-2〜3-4）'),
+              const Text(
+                '直近の日に歩いたことにして探索の結果を作る（ヘルスケア・歩数の記録には書かない）。'
+                '今のエリア・住人を使う。受け取りは しま → 島のできごと',
+                style: TextStyle(fontSize: 12),
+              ),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final (days, steps) in const [
+                    (1, 4000),
+                    (3, 10000),
+                    (7, 10000),
+                  ])
+                    FilledButton.tonal(
+                      onPressed: canEdit
+                          ? () => actions.devExploreDays(days, steps)
+                          : null,
+                      child: Text('$days日分 ${steps ~/ 2000}回/日'),
+                    ),
+                  FilledButton.tonal(
+                    onPressed: canEdit
+                        ? () => actions.devExploreDays(3, 10000, events: true)
+                        : null,
+                    child: const Text('交流イベントつき 3日分'),
+                  ),
+                  OutlinedButton(
+                    onPressed: canEdit ? actions.devClearIslandFinds : null,
+                    child: const Text('できごとを消す'),
+                  ),
+                  for (final sp in const ['sanpodori', 'ashipo', 'arukinoko'])
+                    OutlinedButton(
+                      onPressed: canEdit
+                          ? () => actions.devAddResident(sp)
+                          : null,
+                      child: Text('住人+ ${SpeciesCatalog.byId(sp).name}'),
+                    ),
+                  FilledButton.tonal(
+                    onPressed: canEdit
+                        ? () async {
+                            for (final m in IslandCatalog.materials) {
+                              await actions.devAddIslandItem(m.id, 3);
+                            }
+                          }
+                        : null,
+                    child: const Text('素材を全種類 +3（図鑑にも登録）'),
+                  ),
+                ],
+              ),
               _Section('表情（表示だけ・保存しない）'),
               Wrap(
                 spacing: 6,

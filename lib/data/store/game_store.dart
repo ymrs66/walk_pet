@@ -30,6 +30,8 @@ class GameSnapshot {
     this.pets = const [],
     this.discoveries = const {},
     this.island = const IslandState(),
+    this.islandFinds = const [],
+    this.islandItems = const {},
   });
 
   final Pet pet;
@@ -58,6 +60,12 @@ class GameSnapshot {
 
   /// あしあと島（Phase 3 簡易版）。旧データで動くときは最初の状態
   final IslandState island;
+
+  /// 島のできごと（直近 7 日と、まだ受け取っていない分。新しい日が先）
+  final List<IslandFindRecord> islandFinds;
+
+  /// 持っている探索素材（食材とは別）
+  final Map<String, int> islandItems;
 
   /// パートナーの育成の状態。旧データで動くときは旧 EXP の段階から作る（表示だけ）
   PetGrowth get growth {
@@ -93,6 +101,8 @@ class GameSnapshot {
     pets: pets,
     discoveries: discoveries,
     island: island,
+    islandFinds: islandFinds,
+    islandItems: islandItems,
   );
 }
 
@@ -238,6 +248,29 @@ abstract class GameStore {
 
   /// 島で新しく開いたエリアの演出を見せた
   Future<void> markIslandSeen() async {}
+
+  /// 島のできごとをまとめて受け取る（受け取る物がなければ空）
+  Future<IslandClaim> claimIslandFinds() async => const IslandClaim();
+
+  /// 探索素材を使う（たべもの・おくりもの）。使えなければ null
+  Future<IslandUseResult?> useIslandItem(String itemId, String petId) async =>
+      null;
+
+  /// 島の住人をなでる（1 日の上限まで、なかよし度 +1）。増えたら true
+  Future<bool> touchResident(String petId) async => false;
+
+  /// 島：直近 [days] 日に [steps] 歩ずつ歩いたことにして探索の結果を作る（健康データには書かない）。
+  /// 今のエリア・住人を使う。[events] なら交流が必ず起きる
+  Future<int> debugExploreDays(
+    int days,
+    int steps, {
+    bool events = false,
+  }) async => 0;
+  Future<void> debugAddIslandItem(String id, int n) async {}
+  Future<void> debugClearIslandFinds() async {}
+
+  /// 島：住人を足す（おとな、パートナーは替えない）
+  Future<void> debugAddResident(String speciesId) async {}
 
   // --- デバッグ用（開発用データでだけ使う） ---
   Future<void> debugAddEnergy(int amount) async {}

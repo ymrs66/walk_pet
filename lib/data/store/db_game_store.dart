@@ -121,6 +121,8 @@ class DbGameStore extends GameStore {
       pets: await GrowthOps.readPets(t, today: today),
       discoveries: await GrowthOps.readDiscoveries(t),
       island: await IslandOps.read(t),
+      islandFinds: await IslandOps.readFinds(t, today),
+      islandItems: await IslandOps.readItems(t),
     );
   }
 
@@ -304,6 +306,13 @@ class DbGameStore extends GameStore {
           (await GameDbReader.readHealthMeta(t))['ledger_start_date']
               as String? ??
           today;
+      // 0. 島の探索（直近 7 日、新しく届いた回だけ。受け取りは島のできごとの画面で）
+      await IslandOps.settleFinds(
+        t,
+        today: today,
+        nowIso: nowIso,
+        since: start,
+      );
 
       // 1. 歩数のおみやげ：台帳の日ごと（台帳を始めた日〜今日）、まだ付与していない分だけ。
       //    取得できていない日（steps が NULL で、前に取れた値もない）は max_steps = 0 → 付与しない
@@ -770,6 +779,74 @@ class DbGameStore extends GameStore {
   @override
   Future<void> markIslandSeen() =>
       _write('islandSeen', (w) => IslandOps.markSeen(w.txn));
+
+  @override
+  Future<IslandClaim> claimIslandFinds() =>
+      _write('islandClaim', (w) => IslandOps.claim(w.txn, _nowIso));
+
+  @override
+  Future<IslandUseResult?> useIslandItem(String itemId, String petId) =>
+      _write('islandUse', (w) => IslandOps.useItem(w.txn, itemId, petId));
+
+  @override
+  Future<bool> touchResident(String petId) => _write(
+    'islandTouch',
+    (w) =>
+        GrowthOps.touch(w.txn, petId, GameDatabase.dateString(AppClock.now())),
+  );
+
+  @override
+  Future<int> debugExploreDays(int days, int steps, {bool events = false}) =>
+      _write('debugIslandExplore', (w) {
+        final today = GameDatabase.dateString(AppClock.now());
+        return IslandOps.settleFinds(
+          w.txn,
+          today: today,
+          nowIso: _nowIso,
+          stepsByDate: {
+            for (var i = 0; i < days.clamp(1, IslandOps.settleDays); i++)
+              IslandOps.shiftDate(today, -i): steps,
+          },
+          currentAreas: true,
+          eventChance: events ? 1 : IslandBalance.eventChance,
+        );
+      });
+
+  @override
+  Future<void> debugAddIslandItem(String id, int n) => _write(
+    'debugIslandItem',
+    (w) async {
+      await IslandOps.addItem(w.txn, id, n);
+      await GrowthOps.discover(w.txn, IslandCatalog.discoveryKey(id), _nowIso);
+    },
+  );
+
+  @override
+  Future<void> debugClearIslandFinds() =>
+      _write('debugIslandClearFinds', (w) => w.txn.delete('island_finds'));
+
+  @override
+  Future<void> debugAddResident(String speciesId) =>
+      _write('debugResident', (w) async {
+        final species = SpeciesCatalog.byId(speciesId);
+        await w.txn.insert('pets', {
+          'id': 'pet_${GameDatabase.newId()}',
+          'species_id': speciesId,
+          'nickname': species.defaultName,
+          'stage': 'stage3',
+          'exp': 0,
+          'form': 'normal',
+          'is_partner': 0,
+          'created_at': _nowIso,
+          'updated_at': _nowIso,
+          'growth_stage': GrowthStage.adult.name,
+          'stage_seen': GrowthStage.adult.name,
+          'branch': species.branches.isEmpty ? null : species.branches.first.id,
+          'energy': GrowthConfig.current.adult,
+          'affinity': 0,
+        });
+        await GrowthOps.discoverExistingPets(w.txn, _nowIso);
+      });
 
   @override
   Future<void> debugAddIslandPoints(int n) => _write(

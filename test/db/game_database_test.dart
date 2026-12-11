@@ -49,7 +49,8 @@ void main() {
               row['name'] as String
           };
       // Phase 2a（DB 版 3）で図鑑の発見の記録 discoveries が増えた。
-      // Phase 3 簡易版（DB 版 4）で島の開いたエリア island_areas が増えた
+      // Phase 3 簡易版（DB 版 4）で島の開いたエリア island_areas が増えた。
+      // Phase 3-2・3-3（DB 版 5）で探索の結果 island_finds・探索素材 island_items が増えた
       expect(await tables('main'), {
         'meta',
         'pets',
@@ -59,6 +60,8 @@ void main() {
         'ad_events',
         'discoveries',
         'island_areas',
+        'island_finds',
+        'island_items',
       });
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});
