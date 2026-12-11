@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/build_flags.dart';
 import '../../data/db/dev_sandbox.dart';
+import '../../domain/achievements/achievements.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
@@ -48,6 +49,29 @@ final specialItemsProvider = Provider<Map<String, int>>(
 /// 使用中の効果（と、終わったことをまだ知らせていない効果）
 final boostsProvider = Provider<List<ActiveBoost>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.boosts)),
+);
+
+/// 達成した記録（Phase 4f）
+final achievementsProvider = Provider<List<AchievementRecord>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.achievements)),
+);
+
+/// 達成の判定に使う、いまのデータ（進み具合の表示用。認定は DB の書き込みのときに行う）
+final achievementFactsProvider = Provider<AchievementFacts>(
+  (ref) => AchievementFacts(
+    discoveries: ref.watch(discoveriesProvider),
+    pets: [
+      for (final p in ref.watch(petsProvider))
+        PetFact(
+          speciesId: p.speciesId,
+          stage: p.stage,
+          affinity: p.affinity,
+          isPartner: p.isPartner,
+        ),
+    ],
+    unlockedAreas: ref.watch(islandProvider).unlocked,
+    bestStreak: ref.watch(streakProvider).bestStreak,
+  ),
 );
 
 /// 新しい育成が使えるか（旧データで動いているときは false）

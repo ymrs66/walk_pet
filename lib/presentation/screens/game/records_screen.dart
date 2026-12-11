@@ -9,6 +9,7 @@ import '../../../domain/services/step_sync_coordinator.dart';
 import '../../../domain/services/streak_service.dart';
 import '../../widgets/home/home_dialogs.dart';
 import '../../providers/providers.dart';
+import 'achievements_view.dart';
 
 /// きろく（Phase 2b）：きょうの歩数・日ごとの歩数・カレンダー・かんたんなグラフ・連続記録。
 ///
@@ -120,6 +121,8 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
           ),
           const SizedBox(height: 12),
           const _Legend(),
+          const SizedBox(height: 20),
+          const AchievementsSection(),
         ],
       ),
     );

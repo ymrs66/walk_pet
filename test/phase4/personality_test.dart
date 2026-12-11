@@ -46,7 +46,11 @@ void main() {
               touchesToday: n - 1,
               sulkedToday: false,
             );
-            expect(o.gained, isTrue, reason: '${p.name} ${c.name} #$n');
+            // Phase 4f：警戒心が強い子は「出会ったばかり」のあいだ、なでても増えない（仕様の追加）
+            final noGain =
+                c.index < Personalities.profile(p).gainFrom.index;
+            expect(o.gained, !noGain, reason: '${p.name} ${c.name} #$n');
+            expect(o.reaction.negative, isFalse, reason: '${p.name} ${c.name} #$n');
           }
         }
       }
@@ -109,8 +113,9 @@ void main() {
           lessThanOrEqualTo(troubledAt(Personality.friendly, a)),
         );
       }
-      expect(troubledAt(Personality.easygoing, 0), 5);
-      expect(troubledAt(Personality.easygoing, 100), 5, reason: '一定回数');
+      // Phase 4f の指示で、マイペースは 4 回目で「軽く嫌がる」（4e では 5 回目で困る）
+      expect(troubledAt(Personality.easygoing, 0), 4);
+      expect(troubledAt(Personality.easygoing, 100), 4, reason: '一定回数');
     });
 
     test('嫌がっているのに続けると、一部の性格だけ怒る。困る前に怒らない', () {
@@ -125,10 +130,10 @@ void main() {
       expect(at(Personality.wary, 4), PatReaction.troubled);
       expect(at(Personality.wary, 5), PatReaction.troubled);
       expect(at(Personality.wary, 6), PatReaction.angry);
+      // Phase 4f：マイペース（あるきのこ）は怒る側に移った
       for (final p in [
         Personality.friendly,
         Personality.clingy,
-        Personality.easygoing,
         Personality.shy,
       ]) {
         expect(at(p, 40), PatReaction.troubled, reason: '${p.name} は怒らない');
@@ -157,8 +162,51 @@ void main() {
       );
       expect(o(sulked: true).sulked, isFalse, reason: '1 日 1 回まで');
       expect(o(affinity: 0).sulked, isFalse, reason: '0 未満にはしない');
-      expect(o(p: Personality.easygoing, streak: 40).sulked, isFalse);
+      expect(o(p: Personality.friendly, streak: 40).sulked, isFalse);
       expect(o().gained, isFalse);
+    });
+
+    test('あるきのこ（マイペース）：1〜3 平気・4 軽く嫌がる・5〜6 困る・7 怒って −1・以降は下がらない', () {
+      final seen = <PatReaction>[];
+      var sulked = false;
+      var downs = 0;
+      for (var n = 1; n <= 10; n++) {
+        final o = PatRules.react(
+          personality: Personalities.of('arukinoko'),
+          affinity: 10,
+          streak: n,
+          touchesToday: 3,
+          sulkedToday: sulked,
+        );
+        seen.add(o.reaction);
+        if (o.sulked) {
+          downs++;
+          sulked = true;
+          expect(n, 7);
+        }
+      }
+      expect(seen.take(3).every((r) => !r.negative), isTrue);
+      expect(seen[3], PatReaction.reluctant);
+      expect(seen[4], PatReaction.troubled);
+      expect(seen[5], PatReaction.troubled);
+      expect(seen[6], PatReaction.angry);
+      expect(downs, 1);
+    });
+
+    test('警戒心が強い子：出会ったばかりは なでても増えない。少し慣れたら増える。初期 3 種族は最初から増える', () {
+      PatOutcome o(Personality p, int affinity) => PatRules.react(
+        personality: p,
+        affinity: affinity,
+        streak: 1,
+        touchesToday: 0,
+        sulkedToday: false,
+      );
+      expect(o(Personality.wary, 0).gained, isFalse);
+      expect(o(Personality.wary, 0).reaction.negative, isFalse, reason: '嫌がってはいない');
+      expect(o(Personality.wary, 5).gained, isTrue);
+      for (final id in ['sanpodori', 'ashipo', 'arukinoko']) {
+        expect(o(Personalities.of(id), 0).gained, isTrue, reason: id);
+      }
     });
 
     test('時間をあけると続けて数えない（機嫌がなおる）', () {

@@ -258,6 +258,12 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       case PatReaction.delighted:
         _mood(PetExpression.delighted, const Duration(milliseconds: 3200));
         _cheer();
+      case PatReaction.reluctant:
+        // 軽く嫌がる：すこし身を引く
+        _mood(PetExpression.normal, d);
+        _tiltDir = 1;
+        if (!_reduced) _tilt.forward(from: 0);
+        _emit('💧', 1, const Color(0xFF6FA8DC));
       case PatReaction.troubled:
         _mood(PetExpression.troubled, d);
         _emit('💦', 2, const Color(0xFF6FA8DC));

@@ -279,6 +279,28 @@ class _ClaimDialog extends StatelessWidget {
                 ],
               ),
             ),
+          // 特別な発見（Phase 4f）：特殊アイテム
+          for (final e in claim.specialItems.entries)
+            Padding(
+              key: Key('claim-gift-${e.key}'),
+              padding: const EdgeInsets.symmetric(vertical: 3),
+              child: Row(
+                children: [
+                  Text(
+                    SpecialItems.byId(e.key)?.emoji ?? '✨',
+                    style: const TextStyle(fontSize: 22),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '特別な発見！ ${SpecialItems.byId(e.key)?.name ?? e.key}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  Text('×${e.value}'),
+                ],
+              ),
+            ),
           if (claim.newMaterials.isNotEmpty) ...[
             const SizedBox(height: 8),
             Text(

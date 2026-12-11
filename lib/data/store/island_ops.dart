@@ -112,6 +112,7 @@ class IslandOps {
     Map<String, int>? stepsByDate,
     bool currentAreas = false,
     double eventChance = IslandBalance.eventChance,
+    double giftChance = IslandBalance.specialFindChance,
   }) async {
     var from = shiftDate(today, -(settleDays - 1));
     if (since != null && since.compareTo(from) > 0) from = since;
@@ -207,8 +208,9 @@ class IslandOps {
             await t.rawInsert(
                   'INSERT OR IGNORE INTO island_finds (local_date, slot, area_id, '
                   'pet_id, pet_name, species_id, mate_id, mate_name, event_kind, '
-                  'material_id, count, ability, story, created_at, boost) '
-                  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                  'material_id, count, ability, story, created_at, boost, '
+                  'gift_item) '
+                  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                   [
                     date,
                     f.slot,
@@ -225,6 +227,8 @@ class IslandOps {
                     f.story,
                     nowIso,
                     _boostLabel(f, clover, bag),
+                    // 特別な発見（Phase 4f）：受け取るときに 1 回だけ足す
+                    IslandGift.roll(date, f.slot, chance: giftChance),
                   ],
                 ) >
                 0
@@ -319,11 +323,19 @@ class IslandOps {
   static Future<IslandClaim> claim(Transaction t, String nowIso) async {
     final rows = await t.query(
       'island_finds',
-      columns: ['material_id', 'count'],
+      columns: ['material_id', 'count', 'gift_item'],
       where: 'claimed_at IS NULL',
       orderBy: 'local_date, slot',
     );
     if (rows.isEmpty) return const IslandClaim();
+    final gifts = <String, int>{};
+    for (final r in rows) {
+      final g = r['gift_item'] as String?;
+      if (g != null) gifts[g] = (gifts[g] ?? 0) + 1;
+    }
+    for (final e in gifts.entries) {
+      await ItemOps.addItem(t, e.key, e.value);
+    }
     final found = await GrowthOps.readDiscoveries(t);
     final items = <String, int>{};
     for (final r in rows) {
@@ -342,7 +354,7 @@ class IslandOps {
     await t.update('island_finds', {
       'claimed_at': nowIso,
     }, where: 'claimed_at IS NULL');
-    return IslandClaim(items: items, newMaterials: fresh);
+    return IslandClaim(items: items, newMaterials: fresh, specialItems: gifts);
   }
 
   static Future<void> addItem(Transaction t, String id, int n) => t.rawInsert(

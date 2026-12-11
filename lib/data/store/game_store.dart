@@ -6,6 +6,7 @@ import '../models/pet.dart';
 import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
+import '../../domain/achievements/achievements.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
@@ -36,6 +37,7 @@ class GameSnapshot {
     this.islandItems = const {},
     this.specialItems = const {},
     this.boosts = const [],
+    this.achievements = const [],
   });
 
   final Pet pet;
@@ -77,6 +79,9 @@ class GameSnapshot {
   /// 使用中の効果と、終わったことをまだ知らせていない効果
   final List<ActiveBoost> boosts;
 
+  /// 達成した記録（Phase 4f。達成した順）
+  final List<AchievementRecord> achievements;
+
   /// パートナーの育成の状態。旧データで動くときは旧 EXP の段階から作る（表示だけ）
   PetGrowth get growth {
     for (final p in pets) {
@@ -115,6 +120,7 @@ class GameSnapshot {
     islandItems: islandItems,
     specialItems: specialItems,
     boosts: boosts,
+    achievements: achievements,
   );
 }
 
@@ -285,6 +291,12 @@ abstract class GameStore {
   /// 終わった効果を知らせた
   Future<void> markBoostEndsSeen() async {}
 
+  /// 達成記録のお知らせを見た（Phase 4f）
+  Future<void> markAchievementsSeen() async {}
+
+  /// 達成記録を消す（開発用データ。すぐにいまのデータで認定し直す）
+  Future<void> debugResetAchievements() async {}
+
   /// 特殊アイテムを足す（開発用データ）
   Future<void> debugAddSpecialItem(String id, int n) async {}
 
@@ -298,11 +310,12 @@ abstract class GameStore {
   Future<bool> touchResident(String petId) async => false;
 
   /// 島：直近 [days] 日に [steps] 歩ずつ歩いたことにして探索の結果を作る（健康データには書かない）。
-  /// 今のエリア・住人を使う。[events] なら交流が必ず起きる
+  /// 今のエリア・住人を使う。[events] なら交流が必ず起きる。[gifts] なら特別な発見が必ず起きる
   Future<int> debugExploreDays(
     int days,
     int steps, {
     bool events = false,
+    bool gifts = false,
   }) async => 0;
   Future<void> debugAddIslandItem(String id, int n) async {}
   Future<void> debugClearIslandFinds() async {}

@@ -17,6 +17,7 @@ import '../../widgets/pet2/day_background.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/island_explore_dev_screen.dart';
 import 'asset_gallery_screen.dart';
+import '../../../domain/achievements/achievements.dart';
 
 /// 開発メニュー（Phase 2a）。**デバッグビルドだけ**（正式公開版では開けない）。
 ///
@@ -150,6 +151,7 @@ class DevMenuScreen extends ConsumerWidget {
                 ],
               ),
               _PatSection(canEdit: canEdit),
+              _AchievementsDevSection(canEdit: canEdit),
               _Section('種族を替える（パートナー）'),
               Wrap(
                 spacing: 6,
@@ -236,6 +238,13 @@ class DevMenuScreen extends ConsumerWidget {
                         ? () => actions.devExploreDays(3, 10000, events: true)
                         : null,
                     child: const Text('交流イベントつき 3日分'),
+                  ),
+                  FilledButton.tonal(
+                    key: const Key('dev-explore-gift'),
+                    onPressed: canEdit
+                        ? () => actions.devExploreDays(1, 2000, gifts: true)
+                        : null,
+                    child: const Text('特別な発見つき 1回'),
                   ),
                   OutlinedButton(
                     onPressed: canEdit ? actions.devClearIslandFinds : null,
@@ -416,6 +425,40 @@ List<Widget> _specialItemsSection(
 
 /// BGM・SE の確認（Phase 4c）。設定（オン・オフ・音量）はふだんの設定と同じ（育成データではない）
 /// 性格・なでたときの反応（Phase 4e）。開発用データのときだけ動かせる
+/// 達成記録（Phase 4f）：いまの状態・消して認定し直す
+class _AchievementsDevSection extends ConsumerWidget {
+  const _AchievementsDevSection({required this.canEdit});
+  final bool canEdit;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final done = ref.watch(achievementsProvider);
+    final met = Achievements.metIds(ref.watch(achievementFactsProvider));
+    final items = ref.watch(specialItemsProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Section('ちいさな目標（達成記録）'),
+        Text(
+          '達成 ${done.length}/${Achievements.all.length}　'
+          'いまの条件で満たす ${met.length}\n'
+          '達成：${done.map((r) => '${r.id}${r.reward == null ? '' : '→${r.reward}'}${r.seen ? '' : '（未通知）'}').join('、')}\n'
+          'どうぐ：${items.entries.map((e) => '${e.key}×${e.value}').join('、')}',
+          key: const Key('dev-achievements-status'),
+          style: const TextStyle(fontSize: 12),
+        ),
+        OutlinedButton(
+          key: const Key('dev-achievements-reset'),
+          onPressed: canEdit
+              ? () => ref.read(gameActionsProvider).devResetAchievements()
+              : null,
+          child: const Text('達成記録を消して認定し直す（ごほうびも もう一度）'),
+        ),
+      ],
+    );
+  }
+}
+
 class _PatSection extends ConsumerStatefulWidget {
   const _PatSection({required this.canEdit});
   final bool canEdit;

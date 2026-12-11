@@ -421,6 +421,8 @@ void main() {
       await raw.execute('DROP TABLE special_items');
       await raw.execute('DROP TABLE item_boosts');
       await raw.execute('DROP TABLE boost_grants');
+      // 版 8（Phase 4f・達成記録）の表も消す（版 8 を足したので）
+      await raw.execute('DROP TABLE achievements');
       await raw.execute('DROP TABLE island_items');
       await raw.execute('ALTER TABLE meta DROP COLUMN island_points');
       await raw.execute('ALTER TABLE health.energy_grants DROP COLUMN applied');

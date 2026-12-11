@@ -146,6 +146,10 @@ class IslandBalance {
   /// ほかの子が一緒に来る確率
   static const eventChance = 0.25;
 
+  /// 探索の 1 回で「特別な発見」（しあわせのクローバー）がある確率（Phase 4f・暫定）。
+  /// 1 日 5 回まで探索できるので、よく歩く人で 1〜2 週間に 1 回くらい
+  static const specialFindChance = 0.02;
+
   /// でこぼこ：まよいこんだ先で、めずらしい物が見つかる確率に足す（必ずではない）
   static const dekobokoRare = 0.25;
 
@@ -758,12 +762,19 @@ class IslandFindRecord {
 
 /// 受け取った結果（受け取りの表示用）
 class IslandClaim {
-  const IslandClaim({this.items = const {}, this.newMaterials = const []});
+  const IslandClaim({
+    this.items = const {},
+    this.newMaterials = const [],
+    this.specialItems = const {},
+  });
   final Map<String, int> items;
+
+  /// 特別な発見でもらった特殊アイテム（Phase 4f）
+  final Map<String, int> specialItems;
 
   /// はじめて手に入れた（図鑑に登録した）素材
   final List<String> newMaterials;
-  bool get isEmpty => items.isEmpty;
+  bool get isEmpty => items.isEmpty && specialItems.isEmpty;
 }
 
 /// 素材を使った結果
@@ -773,6 +784,19 @@ class IslandUseResult {
 
   /// 好きな場所の物で、とくによろこんだ
   final bool liked;
+}
+
+/// 探索中の「特別な発見」（Phase 4f）。
+/// 日付と回から決まる（同じ回を何度計算しても同じ）。ほかの抽選（素材・できごと）とは別の乱数なので、
+/// これを足しても今までの結果は変わらない
+class IslandGift {
+  static const itemId = 'lucky_clover';
+
+  static String? roll(
+    String date,
+    int slot, {
+    double chance = IslandBalance.specialFindChance,
+  }) => _Rng('$date#$slot#gift').next() < chance ? itemId : null;
 }
 
 /// 端末・版で変わらない、文字列から決まる乱数（FNV-1a ＋ xorshift）

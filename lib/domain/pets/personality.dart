@@ -63,6 +63,9 @@ enum PatReaction {
   /// 甘える・大喜び
   delighted,
 
+  /// 軽く嫌がる（困る手前。Phase 4f）
+  reluctant,
+
   /// 困る（なですぎ）
   troubled,
 
@@ -71,7 +74,7 @@ enum PatReaction {
 
   /// 表情（素材の表情 ID）
   PetExpression get expression => switch (this) {
-    wary || calm => PetExpression.normal,
+    wary || calm || reluctant => PetExpression.normal,
     shy => PetExpression.shy,
     happy => PetExpression.happy,
     delighted => PetExpression.delighted,
@@ -80,7 +83,18 @@ enum PatReaction {
   };
 
   /// 嫌がっている（なかよし度は増えない）
-  bool get negative => this == troubled || this == angry;
+  bool get negative => this == reluctant || this == troubled || this == angry;
+
+  /// 気持ちを表す記号（画像がない表情を補う。ホーム・島で共通）
+  String get symbol => switch (this) {
+    wary => '…',
+    calm => '♪',
+    shy => '♡ ///',
+    happy || delighted => '♥',
+    reluctant => '💧',
+    troubled => '💦',
+    angry => '💢',
+  };
 }
 
 /// 性格 1 つ分のマスターデータ
@@ -89,8 +103,10 @@ class PersonalityProfile {
   const PersonalityProfile({
     required this.base,
     required this.tolerance,
+    this.reluctantSteps = 0,
     this.angerMargin,
     this.canSulk = false,
+    this.gainFrom = Closeness.stranger,
     this.lines = const {},
   });
 
@@ -101,8 +117,15 @@ class PersonalityProfile {
   /// 1 日の加算（3 回）をじゃましないよう、どれも [PatRules.minTolerance] 以上
   final List<int> tolerance;
 
-  /// 困ってから、さらに何回なでると怒るか（null は怒らない）
+  /// 平気な回数を超えてから、困る前に「軽く嫌がる」回数（0 なら すぐ困る）
+  final int reluctantSteps;
+
+  /// 平気な回数を超えてから、さらに何回なでると怒るか（null は怒らない）。
+  /// [reluctantSteps] を含めて数える
   final int? angerMargin;
+
+  /// この段階より前は、なでてもなかよし度が増えない（警戒心が強い子。ごはん・おくりものでは増える）
+  final Closeness gainFrom;
 
   /// 怒ったとき、なかよし度が少し下がることがある（1 日 1 回・−1・0 未満にはならない）
   final bool canSulk;
@@ -141,6 +164,7 @@ class Personalities {
         PatReaction.troubled: ['ちょっとだけ、きゅうけい……', 'あとで また なでてね'],
       },
     ),
+    // マイペース（あるきのこ）：1〜3 回は平気・4 回目で軽く嫌がる・5〜6 回目で困る・7 回目で怒って −1
     Personality.easygoing: PersonalityProfile(
       base: [
         PatReaction.calm,
@@ -148,11 +172,16 @@ class Personalities {
         PatReaction.happy,
         PatReaction.happy,
       ],
-      tolerance: [4, 4, 4, 4],
+      tolerance: [3, 3, 3, 3],
+      reluctantSteps: 1,
+      angerMargin: 3,
+      canSulk: true,
       lines: {
         PatReaction.calm: ['……ん〜？', 'のんびり〜', 'ふわぁ……'],
         PatReaction.happy: ['……きもちいい〜', 'ぽかぽか〜'],
+        PatReaction.reluctant: ['……ん〜、もう いいかな〜', 'ちょっと、まったり したいな〜'],
         PatReaction.troubled: ['いまは、ぼーっとしたいの……', 'ちょっと、ひとりの じかん〜'],
+        PatReaction.angry: ['もう〜！ ほうしが でちゃう！', 'むぅ〜、しつこいの きらい〜'],
       },
     ),
     Personality.shy: PersonalityProfile(
@@ -178,8 +207,14 @@ class Personalities {
       tolerance: [3, 3, 4, 6],
       angerMargin: 2,
       canSulk: true,
+      // 出会ったばかりは、なでても なかよし度が増えない（ごはん・おくりものから仲良くなる）
+      gainFrom: Closeness.warming,
       lines: {
-        PatReaction.wary: ['……だれ？', '……（じっと みている）', '……ちかい'],
+        PatReaction.wary: [
+          '……だれ？（まだ なでられるのは にがてみたい）',
+          '……（じっと みている）',
+          '……ちかい',
+        ],
         PatReaction.shy: ['……すこしだけなら', '……べつに、いやじゃない'],
         PatReaction.troubled: ['……もう いい', '……やめて'],
         PatReaction.angry: ['もう！ しらない！', 'しつこい！'],
@@ -253,6 +288,7 @@ class PatLines {
     PatReaction.shy: ['え、えへへ……', 'てれるなぁ'],
     PatReaction.happy: ['くすぐったい！', 'えへへ', 'もっとなでて〜'],
     PatReaction.delighted: ['だいすき！', 'しあわせ〜！'],
+    PatReaction.reluctant: ['……ん、もう いいかな', 'ちょっとだけ、まって'],
     PatReaction.troubled: ['ちょっと つかれちゃった……', 'すこし やすませて〜'],
     PatReaction.angry: ['もう！', 'ぷんぷん！'],
   };
@@ -364,8 +400,10 @@ class PatRules {
     final PatReaction reaction;
     if (margin != null && streak > tol + margin) {
       reaction = PatReaction.angry;
-    } else if (streak > tol) {
+    } else if (streak > tol + profile.reluctantSteps) {
       reaction = PatReaction.troubled;
+    } else if (streak > tol) {
+      reaction = PatReaction.reluctant;
     } else if (personality == Personality.fickle && streak.isEven) {
       // きまぐれ：なでるたびに、きぶんがころころ変わる
       reaction = profile.base[closeness.index] == PatReaction.calm
@@ -374,7 +412,10 @@ class PatRules {
     } else {
       reaction = profile.base[closeness.index];
     }
-    final gained = !reaction.negative && touchesToday < dailyLimit;
+    final gained =
+        !reaction.negative &&
+        touchesToday < dailyLimit &&
+        closeness.index >= profile.gainFrom.index;
     final sulked =
         reaction == PatReaction.angry &&
         profile.canSulk &&

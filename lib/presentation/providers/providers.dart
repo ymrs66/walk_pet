@@ -635,6 +635,14 @@ class GameActions {
   /// 終わった効果を知らせた
   Future<void> markBoostEndsSeen() => _store.markBoostEndsSeen();
 
+  /// 達成記録のお知らせを見た（Phase 4f）
+  Future<void> markAchievementsSeen() => _store.markAchievementsSeen();
+
+  /// 開発用データのときだけ：達成記録を消して、いまのデータで認定し直す
+  Future<void> devResetAchievements() async {
+    if (_devEditable) await _store.debugResetAchievements();
+  }
+
   /// 開発用データのときだけ：特殊アイテムを足す・仮想の歩数（歩いた扱い）・効果を終わらせる
   Future<void> devAddSpecialItem(String id, int n) async {
     if (_devEditable) await _store.debugAddSpecialItem(id, n);
@@ -659,9 +667,13 @@ class GameActions {
   Future<bool> touchResident(String petId) => _store.touchResident(petId);
 
   /// 島（開発用データのときだけ）：探索の結果を作る・素材を足す・住人を足す
-  Future<int> devExploreDays(int days, int steps, {bool events = false}) async =>
-      _devEditable
-      ? await _store.debugExploreDays(days, steps, events: events)
+  Future<int> devExploreDays(
+    int days,
+    int steps, {
+    bool events = false,
+    bool gifts = false,
+  }) async => _devEditable
+      ? await _store.debugExploreDays(days, steps, events: events, gifts: gifts)
       : 0;
 
   Future<void> devAddIslandItem(String id, int n) async {

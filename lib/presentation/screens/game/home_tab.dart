@@ -9,6 +9,7 @@ import '../../../data/models/food.dart';
 import '../../../data/models/pet_emotion.dart';
 import '../../../domain/pets/food_taste.dart';
 import '../items/special_items_view.dart';
+import 'achievements_view.dart';
 import '../../../domain/audio/audio_catalog.dart';
 import '../../providers/audio_providers.dart';
 import '../../../domain/pets/growth.dart';
@@ -65,6 +66,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
 
   /// 終わったことを知らせたどうぐの効果
   final _endNoticed = <int>{};
+  final _achNoticed = <String>{};
 
   @override
   void initState() {
@@ -95,6 +97,8 @@ class _HomeTabState extends ConsumerState<HomeTab> {
       _pet.celebrate();
     } finally {
       _evolving = false;
+      // 演出のあいだ待たせていたお知らせ（ちいさな目標）を出す
+      if (mounted) setState(() {});
     }
   }
 
@@ -228,6 +232,32 @@ class _HomeTabState extends ConsumerState<HomeTab> {
             ),
           );
         ref.read(gameActionsProvider).markBoostEndsSeen();
+      });
+    }
+    // ちいさな目標を達成した（ホームが前面のときに 1 回知らせる。Phase 4f）
+    final freshDone = ref
+        .watch(achievementsProvider)
+        .where((r) => !r.seen && !_achNoticed.contains(r.id))
+        .toList();
+    // 進化の演出があるときは、演出を閉じてから出す（演出の下に隠れないように）
+    if (freshDone.isNotEmpty &&
+        widget.active &&
+        !_evolving &&
+        !g.evolutionPending) {
+      _achNoticed.addAll(freshDone.map((r) => r.id));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              key: const Key('achievement-done'),
+              content: Text(achievementNotice(freshDone)),
+              duration: const Duration(seconds: 5),
+            ),
+          );
+        playSe(ref, SoundEffect.reward);
+        ref.read(gameActionsProvider).markAchievementsSeen();
       });
     }
     // 進化の演出（エネルギーで段階が進んでいたら、ホームが前面のときに 1 回）

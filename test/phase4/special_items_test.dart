@@ -95,11 +95,18 @@ void main() {
       final e0 = pet(id).energy;
       final p0 = snap().island.points;
       await store().debugAddSpecialItem('boost_shoes', 1);
+      // Phase 4f：5,000 歩でたまごがかえり「はじめての ふ化」でシューズを 1 つもらっているので、
+      // 個数は「使う前から 1 つ減る」で確かめる（4d では 0 になるのを確かめていた）
+      final n0 = snap().specialItems['boost_shoes'] ?? 0;
       final r = await use('boost_shoes');
       expect(r.status, ItemUseStatus.used);
       expect(r.startsTomorrow, isFalse);
       expect(pet(id).energy, e0, reason: '使う前の 5,000 歩には効かない');
-      expect(snap().specialItems['boost_shoes'], isNull, reason: '1 つ減って 0');
+      expect(
+        snap().specialItems['boost_shoes'] ?? 0,
+        n0 - 1,
+        reason: '1 つ減る',
+      );
 
       await walk(6000); // +1,000 歩 → +1,000 ＋ 追加 1,000
       expect(pet(id).energy, e0 + 2000);

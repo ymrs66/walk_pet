@@ -271,14 +271,7 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
             ),
             if (_pat != null)
               Text(
-                switch (_pat!.reaction) {
-                  PatReaction.troubled => '💦',
-                  PatReaction.angry => '💢',
-                  PatReaction.shy => '♡ ///',
-                  PatReaction.wary => '…',
-                  PatReaction.happy || PatReaction.delighted => '♥',
-                  PatReaction.calm => '♪',
-                },
+                _pat!.reaction.symbol,
                 key: const Key('resident-mood'),
                 style: const TextStyle(fontSize: 18),
               ),

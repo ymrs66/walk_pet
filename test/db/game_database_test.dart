@@ -52,6 +52,7 @@ void main() {
       // Phase 3 簡易版（DB 版 4）で島の開いたエリア island_areas が増えた。
       // Phase 3-2・3-3（DB 版 5）で探索の結果 island_finds・探索素材 island_items が増えた。
       // Phase 4d（DB 版 6）で特殊アイテム special_items・効果 item_boosts・追加分の記録 boost_grants が増えた
+      // Phase 4f（DB 版 8）で達成記録 achievements が増えた
       expect(await tables('main'), {
         'meta',
         'pets',
@@ -66,6 +67,7 @@ void main() {
         'special_items',
         'item_boosts',
         'boost_grants',
+        'achievements',
       });
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});
@@ -99,7 +101,7 @@ void main() {
           throwsA(isA<DbConfigurationError>()));
     });
 
-    test('版 5 の DB を上書き更新：表と列が足され、育成・島のデータはそのまま（Phase 4d・4e）', () async {
+    test('版 5 の DB を上書き更新：表と列が足され、育成・島のデータはそのまま（Phase 4d・4e・4f）', () async {
       await Directory(p.dirname(loc.gameDbPath)).create(recursive: true);
       final old = await testDbFactory.openDatabase(
         loc.gameDbPath,
@@ -168,6 +170,9 @@ void main() {
       final find = (await r.query('island_finds')).single;
       expect(find['story'], 'むかしの探索');
       expect(find['boost'], isNull);
+      // 版 8（Phase 4f）：特別な発見の列は前の回ではなし。達成記録は開いただけでは作らない
+      expect(find['gift_item'], isNull);
+      expect(await count(r, 'achievements'), 0);
       expect(await count(r, 'special_items'), 0);
       expect(await count(r, 'item_boosts'), 0);
     });

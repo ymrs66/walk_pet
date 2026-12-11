@@ -24,6 +24,7 @@ import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
 import 'game_store.dart';
+import 'achievement_ops.dart';
 import 'growth_ops.dart';
 import 'island_ops.dart';
 import 'item_ops.dart';
@@ -81,6 +82,9 @@ class DbGameStore extends GameStore {
   ) async {
     final r = await db.write(operation, (w) async {
       final value = await body(w);
+      // 達成記録（Phase 4f）：どの書き込みのあとでも同じトランザクションで判定する。
+      // 達成の行を初めて書けたときだけごほうびを足すので、二重にならない
+      await AchievementOps.evaluate(w.txn, _nowIso);
       return (value, await _readSnapshot(w.txn));
     });
     _publish(r.value.$2, r.revision);
@@ -129,6 +133,7 @@ class DbGameStore extends GameStore {
       islandItems: await IslandOps.readItems(t),
       specialItems: await ItemOps.readItems(t),
       boosts: await ItemOps.readBoosts(t),
+      achievements: await AchievementOps.read(t),
     );
   }
 
@@ -840,6 +845,16 @@ class DbGameStore extends GameStore {
       _write('boostSeen', (w) => ItemOps.markEndSeen(w.txn));
 
   @override
+  Future<void> markAchievementsSeen() =>
+      _write('achievementSeen', (w) => AchievementOps.markSeen(w.txn));
+
+  @override
+  Future<void> debugResetAchievements() => _write(
+    'debugAchievements',
+    (w) => w.txn.delete('achievements'),
+  );
+
+  @override
   Future<void> debugAddSpecialItem(String id, int n) =>
       _write('debugSpecialItem', (w) => ItemOps.addItem(w.txn, id, n));
 
@@ -874,7 +889,12 @@ class DbGameStore extends GameStore {
       (await pat(petId))?.gained ?? false;
 
   @override
-  Future<int> debugExploreDays(int days, int steps, {bool events = false}) =>
+  Future<int> debugExploreDays(
+    int days,
+    int steps, {
+    bool events = false,
+    bool gifts = false,
+  }) =>
       _write('debugIslandExplore', (w) {
         final today = GameDatabase.dateString(AppClock.now());
         return IslandOps.settleFinds(
@@ -887,6 +907,7 @@ class DbGameStore extends GameStore {
           },
           currentAreas: true,
           eventChance: events ? 1 : IslandBalance.eventChance,
+          giftChance: gifts ? 1 : IslandBalance.specialFindChance,
         );
       });
 

@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 7;
+  static const gameVersion = 8;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -211,6 +211,21 @@ CREATE TABLE boost_grants (
     'ALTER TABLE pets ADD COLUMN sulk_date TEXT',
   ];
 
+  /// ゲーム用 DB（版 8、Phase 4f）：達成記録・探索の特別な発見。表と列を足すだけ。
+  /// - `achievements`：達成した記録。ID が主キーなので 1 つの達成は 1 行だけ。
+  ///   この行を初めて書けたときだけ `reward_item` のアイテムを足す（二重にもらわない）
+  /// - `island_finds.gift_item`：その回の特別な発見（受け取るときに 1 回だけ足す）
+  static const gameV8 = <String>[
+    '''
+CREATE TABLE achievements (
+  id TEXT PRIMARY KEY,
+  achieved_at TEXT NOT NULL,
+  reward_item TEXT,
+  seen INTEGER NOT NULL DEFAULT 0
+)''',
+    'ALTER TABLE island_finds ADD COLUMN gift_item TEXT',
+  ];
+
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[
     '''
@@ -272,5 +287,6 @@ CREATE TABLE health.energy_grants (
     'special_items',
     'item_boosts',
     'boost_grants',
+    'achievements',
   ];
 }
