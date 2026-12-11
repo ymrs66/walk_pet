@@ -8,6 +8,8 @@ import '../../../domain/items/special_items.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/species.dart';
+import '../../../domain/audio/audio_catalog.dart';
+import '../../providers/audio_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/day_background.dart';
@@ -74,6 +76,7 @@ class DevMenuScreen extends ConsumerWidget {
                 ],
               ),
               ..._specialItemsSection(context, ref, canEdit),
+              const _SoundSection(),
               _Section('食材を足す（ごはん・変身の演出を見る）'),
               Wrap(
                 spacing: 8,
@@ -406,4 +409,83 @@ List<Widget> _specialItemsSection(
       ],
     ),
   ];
+}
+
+/// BGM・SE の確認（Phase 4c）。設定（オン・オフ・音量）はふだんの設定と同じ（育成データではない）
+class _SoundSection extends ConsumerStatefulWidget {
+  const _SoundSection();
+
+  @override
+  ConsumerState<_SoundSection> createState() => _SoundSectionState();
+}
+
+class _SoundSectionState extends ConsumerState<_SoundSection> {
+  @override
+  Widget build(BuildContext context) {
+    final audio = ref.watch(audioServiceProvider);
+    final s = ref.watch(audioSettingsProvider);
+    final c = ref.read(audioSettingsProvider.notifier);
+    Future<void> then(Future<void> f) async {
+      await f;
+      if (mounted) setState(() {});
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Section('BGM・効果音'),
+        Text(
+          '設定：BGM ${s.bgmOn ? 'オン' : 'オフ'} ${(s.bgmVolume * 100).round()}%　'
+          '効果音 ${s.seOn ? 'オン' : 'オフ'} ${(s.seVolume * 100).round()}%\n'
+          '場面：${audio.scene?.name ?? 'なし'}　再生中：${audio.bgmPlaying ? audio.loadedBgm : 'なし'}'
+          '${audio.suspendReasons.isEmpty ? '' : '（止めている理由：${audio.suspendReasons.join('・')}）'}\n'
+          '音源：${audio.available.isEmpty ? '（まだ読んでいない／ない）' : audio.available.values.join(' ')}',
+          style: const TextStyle(fontSize: 12),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            FilledButton.tonal(
+              onPressed: () =>
+                  then(c.update(s.copyWith(bgmOn: !s.bgmOn, seOn: !s.bgmOn))),
+              child: Text(s.bgmOn ? 'BGM・SE をオフ' : 'BGM・SE をオン'),
+            ),
+            for (final t in BgmTrack.values)
+              if (t.loop)
+                OutlinedButton(
+                  onPressed: () => then(audio.setScene(t)),
+                  child: Text(t.file),
+                ),
+            OutlinedButton(
+              onPressed: () => then(audio.jingle()),
+              child: const Text('ジングル'),
+            ),
+            OutlinedButton(
+              onPressed: () => then(audio.setScene(null)),
+              child: const Text('BGM を止める'),
+            ),
+            OutlinedButton(
+              onPressed: () => then(audio.suspend('ad')),
+              child: const Text('広告の表示中にする'),
+            ),
+            OutlinedButton(
+              onPressed: () => then(audio.resume('ad')),
+              child: const Text('広告が閉じた'),
+            ),
+          ],
+        ),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final se in SoundEffect.values)
+              OutlinedButton(
+                onPressed: () => then(audio.play(se)),
+                child: Text(se.file),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
 }

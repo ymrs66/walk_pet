@@ -1,0 +1,284 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+import 'audio_catalog.dart';
+
+/// 音を鳴らす部分（実機は audioplayers。テストでは差し替える）
+abstract class AudioBackend {
+  /// 音の扱いを決める（iOS：消音スイッチに従い、ほかのアプリの音楽と重ねる。
+  /// Android：音声フォーカスを取らない＝ほかのアプリの音楽を止めない）
+  Future<void> configure();
+  Future<void> playBgm(
+    String path, {
+    required bool loop,
+    required double volume,
+  });
+  Future<void> setBgmVolume(double volume);
+  Future<void> pauseBgm();
+  Future<void> resumeBgm();
+  Future<void> stopBgm();
+  Future<void> playSe(String path, double volume);
+  Future<void> stopSe();
+  Future<void> dispose();
+}
+
+/// BGM・SE の再生（Phase 4c。報告書 85）。
+///
+/// - BGM は 1 曲だけ。切り替えはフェードアウト → フェードイン。ループする。
+/// - 止める理由（全画面広告・バックグラウンド）が 1 つでもあれば一時停止し、すべてなくなったら再開する。
+/// - 設定（オン・オフ・音量）は [apply] で変える。最初はどちらもオフ。
+/// - 音源がない・再生に失敗した → 鳴らさないだけ（ゲームは止めない）。
+/// - 画面は「いまの場面の曲」を [setScene] で伝えるだけ（曲を直接は鳴らさない）。
+class AudioService with WidgetsBindingObserver {
+  AudioService({
+    required AudioBackend backend,
+    AudioSettings settings = AudioSettings.initial,
+    Future<Iterable<String>> Function()? listAssets,
+    this.fade = const Duration(milliseconds: 600),
+    this.seThrottle = const Duration(milliseconds: 100),
+    DateTime Function()? now,
+  }) : _backend = backend,
+       _settings = settings,
+       _listAssets = listAssets ?? _bundleAssets,
+       _now = now ?? DateTime.now;
+
+  final AudioBackend _backend;
+  final Future<Iterable<String>> Function() _listAssets;
+  final DateTime Function() _now;
+
+  /// 曲の切り替え・再開のフェードの長さ（0 ならすぐ）
+  final Duration fade;
+
+  /// 同じ SE をこの間隔より短く続けて鳴らさない（連打対策）
+  final Duration seThrottle;
+
+  AudioSettings _settings;
+  AudioSettings get settings => _settings;
+
+  Map<String, String>? _available;
+  bool _configured = false;
+  BgmTrack? _scene;
+  final _suspend = <String>{};
+
+  /// 読み込んでいる BGM のファイル（一時停止中も残る）
+  String? _loaded;
+  bool _paused = false;
+  int _gen = 0;
+  Future<void> _queue = Future.value();
+  final _lastSe = <SoundEffect, DateTime>{};
+  Timer? _duckEnd;
+
+  /// 確認用（開発メニュー・テスト）
+  BgmTrack? get scene => _scene;
+  String? get loadedBgm => _loaded;
+  bool get bgmPlaying => _loaded != null && !_paused;
+  Set<String> get suspendReasons => Set.unmodifiable(_suspend);
+  Map<String, String> get available => _available ?? const {};
+
+  static Future<Iterable<String>> _bundleAssets() async =>
+      (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets();
+
+  void attachLifecycle() => WidgetsBinding.instance.addObserver(this);
+  void detachLifecycle() => WidgetsBinding.instance.removeObserver(this);
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.paused:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.detached:
+        suspend('background');
+      case AppLifecycleState.resumed:
+        resume('background');
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  /// 設定を変える（保存は呼ぶ側）
+  Future<void> apply(AudioSettings s) {
+    final volumeOnly =
+        s.bgmOn == _settings.bgmOn && s.bgmVolume != _settings.bgmVolume;
+    _settings = s;
+    if (!s.seOn) _run(_backend.stopSe);
+    if (volumeOnly && bgmPlaying) {
+      return _run(() => _backend.setBgmVolume(s.bgmVolume));
+    }
+    return _sync();
+  }
+
+  /// いまの場面の曲（null なら BGM なし）
+  Future<void> setScene(BgmTrack? track) {
+    if (_scene == track) return _queue;
+    _scene = track;
+    return _sync();
+  }
+
+  /// 鳴らさない理由を足す（'ad'・'background' など）
+  Future<void> suspend(String reason) {
+    if (!_suspend.add(reason)) return _queue;
+    _run(_backend.stopSe);
+    return _sync();
+  }
+
+  Future<void> resume(String reason) {
+    if (!_suspend.remove(reason)) return _queue;
+    return _sync();
+  }
+
+  /// 効果音。オフ・止める理由がある・音源がない・連打 → 鳴らさない
+  Future<void> play(SoundEffect se) async {
+    if (!_settings.seOn || _suspend.isNotEmpty) return;
+    final now = _now();
+    final last = _lastSe[se];
+    if (last != null && now.difference(last) < seThrottle) return;
+    _lastSe[se] = now;
+    final path = (await _assets())[se.file];
+    if (path == null) return;
+    await _ensureConfigured();
+    await _run(() => _backend.playSe(path, _settings.seVolume));
+  }
+
+  /// 進化・発見のジングル。BGM を少し下げて重ねる（BGM がオフでも、SE がオンなら鳴らす）
+  Future<void> jingle({Duration length = const Duration(seconds: 4)}) async {
+    if (_suspend.isNotEmpty) return;
+    if (!_settings.seOn && !_settings.bgmOn) return;
+    final path = (await _assets())[BgmTrack.evolve.file];
+    if (path == null) return;
+    await _ensureConfigured();
+    final vol = _settings.bgmOn ? _settings.bgmVolume : _settings.seVolume;
+    if (bgmPlaying) {
+      await _run(() => _backend.setBgmVolume(_settings.bgmVolume * 0.3));
+      _duckEnd?.cancel();
+      _duckEnd = Timer(length, () {
+        if (bgmPlaying) _run(() => _backend.setBgmVolume(_settings.bgmVolume));
+      });
+    }
+    await _run(() => _backend.playSe(path, vol));
+  }
+
+  Future<void> dispose() async {
+    _duckEnd?.cancel();
+    _gen++;
+    await _run(_backend.dispose);
+  }
+
+  // ---------------------------------------------------------------------------
+
+  Future<Map<String, String>> _assets() async {
+    if (_available != null) return _available!;
+    try {
+      _available = AudioCatalog.resolve(await _listAssets());
+    } catch (e) {
+      debugPrint('[Audio] 音源の一覧を読めない: $e');
+      _available = const {};
+    }
+    return _available!;
+  }
+
+  Future<void> _ensureConfigured() async {
+    if (_configured) return;
+    _configured = true;
+    await _run(_backend.configure);
+  }
+
+  /// 失敗しても止めない。順番に 1 つずつ
+  Future<void> _run(Future<void> Function() f) =>
+      _queue = _queue.then((_) async {
+        try {
+          await f();
+        } catch (e) {
+          debugPrint('[Audio] 再生の失敗（鳴らさずに続ける）: $e');
+        }
+      });
+
+  /// いま鳴っているべき曲にそろえる
+  Future<void> _sync() async {
+    final gen = ++_gen;
+    String? target;
+    var loop = true;
+    if (_settings.bgmOn && _scene != null) {
+      final assets = await _assets();
+      if (gen != _gen) return;
+      for (BgmTrack? t = _scene; t != null; t = t.fallback) {
+        if (assets[t.file] case final path?) {
+          target = path;
+          loop = t.loop;
+          break;
+        }
+      }
+    }
+    final suspended = _suspend.isNotEmpty;
+    if (target == null) {
+      if (_loaded != null) {
+        final was = _loaded;
+        _loaded = null;
+        _paused = false;
+        await _fadeOut(gen, was);
+        // 途中で別の曲が始まっていたら止めない
+        if (_loaded == null) await _run(_backend.stopBgm);
+      }
+      return;
+    }
+    if (suspended) {
+      if (_loaded != null && !_paused) {
+        _paused = true;
+        await _run(_backend.pauseBgm);
+      }
+      return;
+    }
+    await _ensureConfigured();
+    if (_loaded == target) {
+      if (_paused) {
+        _paused = false;
+        await _run(() => _backend.setBgmVolume(0));
+        await _run(_backend.resumeBgm);
+        await _fadeIn(gen);
+      } else {
+        // フェードの途中で同じ曲に戻った → 音量を戻す
+        await _run(() => _backend.setBgmVolume(_settings.bgmVolume));
+      }
+      return;
+    }
+    if (_loaded != null && !_paused) await _fadeOut(gen, _loaded);
+    if (gen != _gen) return;
+    _loaded = target;
+    _paused = false;
+    final path = target;
+    await _run(
+      () => _backend.playBgm(
+        path,
+        loop: loop,
+        volume: fade == Duration.zero ? _settings.bgmVolume : 0,
+      ),
+    );
+    await _fadeIn(gen);
+  }
+
+  static const _fadeSteps = 8;
+
+  Future<void> _fadeIn(int gen) async {
+    if (fade == Duration.zero) {
+      await _run(() => _backend.setBgmVolume(_settings.bgmVolume));
+      return;
+    }
+    for (var i = 1; i <= _fadeSteps; i++) {
+      if (gen != _gen) return;
+      final v = _settings.bgmVolume * i / _fadeSteps;
+      await _run(() => _backend.setBgmVolume(v));
+      await Future<void>.delayed(fade ~/ _fadeSteps);
+    }
+  }
+
+  Future<void> _fadeOut(int gen, String? what) async {
+    if (fade == Duration.zero || what == null) return;
+    for (var i = _fadeSteps - 1; i >= 0; i--) {
+      if (gen != _gen) return;
+      final v = _settings.bgmVolume * i / _fadeSteps;
+      await _run(() => _backend.setBgmVolume(v));
+      await Future<void>.delayed(fade ~/ _fadeSteps);
+    }
+  }
+}

@@ -9,6 +9,8 @@ import '../../../data/models/food.dart';
 import '../../../data/models/pet_emotion.dart';
 import '../../../domain/pets/food_taste.dart';
 import '../items/special_items_view.dart';
+import '../../../domain/audio/audio_catalog.dart';
+import '../../providers/audio_providers.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/pet_lines.dart';
@@ -87,6 +89,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
     _evolving = true;
     try {
+      ref.read(audioServiceProvider).jingle();
       await showEvolution(context, pet: g, from: g.stageSeen);
       await ref.read(gameActionsProvider).markEvolutionSeen(g.id);
       _pet.celebrate();
@@ -96,6 +99,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
   }
 
   Future<void> _touch() async {
+    playSe(ref, SoundEffect.pet);
     final grew = await ref.read(gameActionsProvider).touchPet();
     if (!mounted) return;
     _say(PetLines.pick(grew ? PetLines.touched : PetLines.touchedLimit));
@@ -120,8 +124,10 @@ class _HomeTabState extends ConsumerState<HomeTab> {
           : FoodTaste.normal;
       if (taste == FoodTaste.love) {
         _pet.cheer();
+        playSe(ref, SoundEffect.love);
       } else {
         _pet.celebrate();
+        playSe(ref, SoundEffect.feed);
       }
       _say(
         FoodTastes.reaction(taste, food?.name ?? '') ??
@@ -173,6 +179,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _pet.cheer();
+        playSe(ref, SoundEffect.reward);
         _say(joy.line);
       });
     }

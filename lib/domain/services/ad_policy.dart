@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/clock.dart';
@@ -166,14 +167,21 @@ class FullScreenAdGate {
 
   bool get busy => _busy;
 
+  /// 全画面広告の表示中か（BGM・SE を止めるため。Phase 4c）
+  final showing = ValueNotifier<bool>(false);
+
   /// 表示を始めてよければ true（他の全画面広告の表示中は false）
   bool tryAcquire() {
     if (_busy) return false;
     _busy = true;
+    showing.value = true;
     return true;
   }
 
-  void release() => _busy = false;
+  void release() {
+    _busy = false;
+    showing.value = false;
+  }
 }
 
 /// アプリの使い方を数える（インストール日・開いた回数・今回の利用・対象の操作）

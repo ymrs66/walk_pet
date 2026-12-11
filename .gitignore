@@ -120,3 +120,9 @@ app.*.symbols
 .fvm/
 # CocoaPods: lock file is tracked for reproducible iOS builds (Pods/ stays ignored)
 !ios/Podfile.lock
+
+# ----- サウンド（Phase 4c）-----
+# 正式音源（Suno など）は公開リポジトリに入れない。ビルドするマシンで assets/audio/ に置く。
+# 仮音源は tool/make_placeholder_audio.py で作る（自作の合成音。これも入れない）
+assets/audio/*
+!assets/audio/.gitkeep

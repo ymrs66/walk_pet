@@ -1,7 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/clock.dart';
+import '../../../domain/audio/audio_catalog.dart';
+import '../../../domain/audio/audio_service.dart';
 import '../../../domain/services/ads_bootstrap_service.dart';
+import '../../providers/audio_providers.dart';
+import '../../widgets/pet2/day_background.dart';
 import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
@@ -79,8 +84,44 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
     }
   }
 
+  /// いまの場面の BGM（Phase 4c）。ホーム（夜は夜の曲）・しまで切り替え、ほかのタブでは前の曲を続ける
+  BgmTrack? _scene;
+
+  void _syncBgm() {
+    final BgmTrack scene = switch (_tab) {
+      0 =>
+        (ref.read(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now())) ==
+                DayPhase.night
+            ? BgmTrack.homeNight
+            : BgmTrack.home,
+      _island => BgmTrack.island,
+      _ => _scene ?? BgmTrack.home,
+    };
+    if (scene == _scene) return;
+    _scene = scene;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(audioServiceProvider).setScene(_scene);
+    });
+  }
+
+  @override
+  void dispose() {
+    // 画面を閉じたら BGM も止める（ref は dispose の中では使えないので先に取る）
+    _audio?.setScene(null);
+    super.dispose();
+  }
+
+  AudioService? _audio;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _audio = ref.read(audioServiceProvider);
+  }
+
   @override
   Widget build(BuildContext context) {
+    _syncBgm();
     final hasSouvenirs = ref.watch(hasSouvenirsProvider).valueOrNull ?? false;
     return Scaffold(
       body: IndexedStack(

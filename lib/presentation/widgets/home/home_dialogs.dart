@@ -1,5 +1,6 @@
 // ホーム画面のダイアログ（Phase 1a 手順7で home_screen.dart から分割）
 import 'package:flutter/material.dart';
+import '../sound_settings_sheet.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -243,6 +244,21 @@ void showSettingsDialog(BuildContext context, WidgetRef ref) {
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          // サウンド（Phase 4c）
+          ListTile(
+            key: const Key('settings-sound'),
+            leading: Icon(Icons.music_note, color: Colors.green.shade400),
+            title: const Text('サウンド'),
+            subtitle: Text(
+              'BGM・効果音のオン・オフと音量',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              showSoundSettings(context);
+            },
+          ),
+          const Divider(height: 1),
           ListTile(
             leading: Icon(Icons.delete_forever, color: Colors.red.shade400),
             title: const Text('データを初期化'),

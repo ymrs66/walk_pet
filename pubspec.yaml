@@ -25,6 +25,7 @@ dependencies:
   permission_handler: ^11.3.1
   sqflite: ^2.4.6
   path: ^1.9.1
+  audioplayers: ^6.8.1
 
 dev_dependencies:
   flutter_test:
@@ -57,6 +58,8 @@ flutter:
     - assets/pets/werewolf/
     - assets/pets/dwarf/
     - assets/pets/_forms/
+    # Phase 4c：BGM・SE（正式音源はリポジトリに入れない。なければ鳴らさないだけ）
+    - assets/audio/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images

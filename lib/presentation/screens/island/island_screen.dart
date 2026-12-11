@@ -5,6 +5,8 @@ import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/species.dart';
+import '../../../domain/audio/audio_catalog.dart';
+import '../../providers/audio_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
@@ -68,6 +70,7 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
         _revealDone = false;
       });
       islandRevealShowing.value = true;
+      playSe(ref, SoundEffect.areaOpen);
       if (MediaQuery.of(context).disableAnimations) {
         _reveal.value = 1;
       } else {
