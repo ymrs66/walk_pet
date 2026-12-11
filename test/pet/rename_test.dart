@@ -10,6 +10,7 @@ import 'package:walk_pet/data/models/pet.dart';
 import 'package:walk_pet/domain/services/pet_name.dart';
 import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
+import 'package:walk_pet/presentation/providers/growth_providers.dart';
 import 'package:walk_pet/presentation/screens/home_screen.dart';
 
 import '../helpers/fake_clock.dart';
@@ -214,6 +215,9 @@ void main() {
         ProviderScope(
           overrides: [
             sharedPreferencesProvider.overrideWithValue(prefs),
+            // Phase 2a：ホームは新しいゲーム画面になった。この試験は旧ホーム
+            // （比較用に残す画面）の表示と操作を確かめる（新しいホームは test/phase2）
+            useOldHomeProvider.overrideWith((ref) => true),
             healthRepositoryProvider.overrideWithValue(
               FakeHealthRepository(steps: 1200),
             ),

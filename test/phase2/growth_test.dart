@@ -5,7 +5,6 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:walk_pet/data/db/game_database.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';

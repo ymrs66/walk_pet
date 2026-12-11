@@ -124,7 +124,10 @@ class SpeciesCatalog {
       defaultName: 'ぽっくん',
       description: 'おなかのポケットにおみやげをいれて届ける配達係。',
       stageNames: ['ミルクティー色のたまご', 'ちびぽっけ', 'ぽっけ'],
-      branches: [BranchDef('a', 'おとな（A）', '未定'), BranchDef('b', 'おとな（B）', '未定')],
+      branches: [
+        BranchDef('a', 'おとな（A）', '未定'),
+        BranchDef('b', 'おとな（B）', '未定'),
+      ],
       eggColor: Color(0xFFE8CFA8),
       eggPattern: Color(0xFF6F8FB8),
       accent: Color(0xFF6F8FB8),
@@ -150,7 +153,10 @@ class SpeciesCatalog {
       defaultName: 'もこな',
       description: 'ふわふわの毛玉。季節で色が変わる甘えん坊。',
       stageNames: ['ふわふわのたまご', 'ちびもふあし', 'もふあし'],
-      branches: [BranchDef('a', 'おとな（A）', '未定'), BranchDef('b', 'おとな（B）', '未定')],
+      branches: [
+        BranchDef('a', 'おとな（A）', '未定'),
+        BranchDef('b', 'おとな（B）', '未定'),
+      ],
       eggColor: Color(0xFFF8C8D4),
       eggPattern: Color(0xFFFFFFFF),
       accent: Color(0xFFF8C8D4),
@@ -162,7 +168,10 @@ class SpeciesCatalog {
       defaultName: 'きらり',
       description: '夜道を照らす小さな星。静かで物知り。',
       stageNames: ['星もようのたまご', 'ちびよみちぼし', 'よみちぼし'],
-      branches: [BranchDef('a', 'おとな（A）', '未定'), BranchDef('b', 'おとな（B）', '未定')],
+      branches: [
+        BranchDef('a', 'おとな（A）', '未定'),
+        BranchDef('b', 'おとな（B）', '未定'),
+      ],
       eggColor: Color(0xFF2E3A6B),
       eggPattern: Color(0xFFFFE27A),
       accent: Color(0xFFFFE27A),
@@ -174,7 +183,10 @@ class SpeciesCatalog {
       defaultName: 'ちずる',
       description: '巻き地図の冒険好き。育てる子か案内役かは未定。',
       stageNames: ['地図もようのたまご', 'ちびちずりん', 'ちずりん'],
-      branches: [BranchDef('a', 'おとな（A）', '未定'), BranchDef('b', 'おとな（B）', '未定')],
+      branches: [
+        BranchDef('a', 'おとな（A）', '未定'),
+        BranchDef('b', 'おとな（B）', '未定'),
+      ],
       eggColor: Color(0xFFF3E6C8),
       eggPattern: Color(0xFFE86A5C),
       accent: Color(0xFFE86A5C),
@@ -186,7 +198,10 @@ class SpeciesCatalog {
       defaultName: 'フルル',
       description: '花の妖精。明るくていたずら好き。（変身の「かわいい妖精」とは別の候補）',
       stageNames: ['花もようのたまご', 'ちび妖精', '妖精'],
-      branches: [BranchDef('a', 'おとな（A）', '未定'), BranchDef('b', 'おとな（B）', '未定')],
+      branches: [
+        BranchDef('a', 'おとな（A）', '未定'),
+        BranchDef('b', 'おとな（B）', '未定'),
+      ],
       eggColor: Color(0xFFF8D7E8),
       eggPattern: Color(0xFFB7E3A0),
       accent: Color(0xFFB7E3A0),
@@ -198,7 +213,10 @@ class SpeciesCatalog {
       defaultName: 'ウルフィ',
       description: '大きくてやさしい。少し怖がり。（変身の「優しい狼男」とは別の候補）',
       stageNames: ['月もようのたまご', 'ちび狼男', '狼男'],
-      branches: [BranchDef('a', 'おとな（A）', '未定'), BranchDef('b', 'おとな（B）', '未定')],
+      branches: [
+        BranchDef('a', 'おとな（A）', '未定'),
+        BranchDef('b', 'おとな（B）', '未定'),
+      ],
       eggColor: Color(0xFF9C6B45),
       eggPattern: Color(0xFFF3DDB8),
       accent: Color(0xFF3B4A7A),
@@ -209,7 +227,10 @@ class SpeciesCatalog {
       defaultName: 'トンコ',
       description: 'とんがり帽子の職人。おしゃべり。（変身の「おしゃべりな小人」とは別の候補）',
       stageNames: ['帽子もようのたまご', 'ちび小人', '小人'],
-      branches: [BranchDef('a', 'おとな（A）', '未定'), BranchDef('b', 'おとな（B）', '未定')],
+      branches: [
+        BranchDef('a', 'おとな（A）', '未定'),
+        BranchDef('b', 'おとな（B）', '未定'),
+      ],
       eggColor: Color(0xFFD9534F),
       eggPattern: Color(0xFFFFFFFF),
       accent: Color(0xFF4E7D3A),
@@ -221,8 +242,10 @@ class SpeciesCatalog {
       all.firstWhere((s) => s.id == id, orElse: () => all.first);
 
   /// 迎えられる種族（[includeCandidates] は開発中の確認用）
-  static List<SpeciesDef> available({bool includeCandidates = false}) =>
-      [for (final s in all) if (s.initial || includeCandidates) s];
+  static List<SpeciesDef> available({bool includeCandidates = false}) => [
+    for (final s in all)
+      if (s.initial || includeCandidates) s,
+  ];
 }
 
 /// 既存の一時変身（ゆめのすがた）。種族とは別に扱う

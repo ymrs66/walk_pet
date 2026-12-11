@@ -1,0 +1,797 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/clock.dart';
+import '../../../core/config/ad_config.dart';
+import '../../../data/models/food.dart';
+import '../../../data/models/pet_emotion.dart';
+import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/pet_assets.dart';
+import '../../../domain/pets/pet_lines.dart';
+import '../../../domain/pets/species.dart';
+import '../../../domain/services/reward_service.dart';
+import '../../../data/models/health_permission_status.dart';
+import '../../providers/growth_providers.dart';
+import '../../providers/providers.dart';
+import '../../widgets/food_helpers.dart';
+import '../../widgets/home/home_dialogs.dart';
+import '../../widgets/pet2/day_background.dart';
+import '../../widgets/pet2/lively_pet.dart';
+import 'branch_select_screen.dart';
+import 'dev_menu_screen.dart';
+import 'egg_select_screen.dart';
+import 'evolution_overlay.dart';
+import 'pets_screen.dart';
+
+/// 新しいホーム（Phase 2a）：ペットが主役。スクロールせずに 1 画面で見られるようにする。
+class HomeTab extends ConsumerStatefulWidget {
+  const HomeTab({
+    super.key,
+    required this.onWatchRewarded,
+    required this.onShowSouvenirs,
+    required this.onRequestPermission,
+    required this.hasSouvenirs,
+    this.active = true,
+  });
+
+  /// ホームのタブを表示している（ほかのタブの間は進化の演出を出さない）
+  final bool active;
+
+  final Future<void> Function() onWatchRewarded;
+  final Future<void> Function() onShowSouvenirs;
+  final Future<void> Function() onRequestPermission;
+  final bool hasSouvenirs;
+
+  @override
+  ConsumerState<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends ConsumerState<HomeTab> {
+  final _pet = LivelyPetController();
+  String? _line;
+  String? _lineKey;
+  bool _evolving = false;
+
+  DayPhase get _phase =>
+      ref.watch(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
+
+  void _say(String line) => setState(() => _line = line);
+
+  Future<void> _maybeShowEvolution(PetGrowth g) async {
+    if (_evolving || !g.evolutionPending || !widget.active) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    _evolving = true;
+    try {
+      await showEvolution(context, pet: g, from: g.stageSeen);
+      await ref.read(gameActionsProvider).markEvolutionSeen(g.id);
+      _pet.celebrate();
+    } finally {
+      _evolving = false;
+    }
+  }
+
+  Future<void> _touch() async {
+    final grew = await ref.read(gameActionsProvider).touchPet();
+    if (!mounted) return;
+    _say(PetLines.pick(grew ? PetLines.touched : PetLines.touchedLimit));
+  }
+
+  Future<void> _openFeed() async {
+    final foodId = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) => const _FeedSheet(),
+    );
+    if (foodId == null || !mounted) return;
+    final ok = await ref.read(gameActionsProvider).feedPet(foodId);
+    if (!mounted) return;
+    if (ok) {
+      _pet.celebrate();
+      _say(getFeedingReaction(foodId));
+    } else {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('いまは食べられません')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final g = ref.watch(growthProvider);
+    final emotion = ref.watch(emotionProvider);
+    final phase = _phase;
+    final sleeping = phase == DayPhase.night && emotion != PetEmotion.happy;
+    final species = SpeciesCatalog.byId(g.speciesId);
+    final override = ref.watch(expressionOverrideProvider);
+    final expression =
+        override ??
+        switch (emotion) {
+          PetEmotion.happy => PetExpression.happy,
+          PetEmotion.hungry => PetExpression.hungry,
+          PetEmotion.normal => PetExpression.normal,
+        };
+    // 進化の演出（エネルギーで段階が進んでいたら、ホームが前面のときに 1 回）
+    if (g.evolutionPending && !_evolving && widget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeShowEvolution(ref.read(growthProvider));
+      });
+    }
+    // 吹き出し：状況が変わったら言い直す
+    final key =
+        '${g.id}/${g.stage}/${g.hearts}/$emotion/$sleeping/${g.branchPending}/${widget.hasSouvenirs}';
+    if (key != _lineKey) {
+      _lineKey = key;
+      _line = PetLines.forPet(
+        g,
+        hungry: emotion == PetEmotion.hungry,
+        sleeping: sleeping,
+        branchPending: g.branchPending,
+        hasSouvenir: widget.hasSouvenirs,
+      );
+    }
+    final dark = phase.isDark;
+    final onBg = dark ? Colors.white : const Color(0xFF33402F);
+
+    return Stack(
+      children: [
+        Positioned.fill(child: DayBackground(phase: phase)),
+        SafeArea(
+          bottom: false,
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final petSize = math.max(
+                110.0,
+                math.min(box.maxWidth * 0.58, box.maxHeight * 0.32),
+              );
+              // ふつうは 1 画面に収まる。小さい画面・大きい文字で収まらないときだけスクロールする
+              return CustomScrollView(
+                slivers: [
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Column(
+                      children: [
+                        _TopBar(
+                          onRequestPermission: widget.onRequestPermission,
+                          dark: dark,
+                        ),
+                        // 吹き出しとペット
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              if (_line != null) _SpeechBubble(text: _line!),
+                              const SizedBox(height: 4),
+                              LivelyPet(
+                                key: ValueKey(g.id),
+                                pet: g,
+                                expression: expression,
+                                size: petSize,
+                                sleeping: sleeping,
+                                onTap: _touch,
+                                controller: _pet,
+                              ),
+                            ],
+                          ),
+                        ),
+                        _NamePlate(
+                          pet: g,
+                          species: species,
+                          color: onBg,
+                          onRename: () => showRenamePetDialog(context, ref),
+                        ),
+                        const SizedBox(height: 6),
+                        _StatusCard(pet: g),
+                        if (g.branchPending)
+                          _CallToAction(
+                            icon: Icons.auto_awesome,
+                            text: '進化のときが来たよ！ どちらに育てる？',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const BranchSelectScreen(),
+                              ),
+                            ),
+                          )
+                        else if (g.grownUp)
+                          _CallToAction(
+                            icon: Icons.egg_alt_outlined,
+                            text: '新しいたまごをむかえられるよ',
+                            onTap: () => Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => const EggSelectScreen(),
+                              ),
+                            ),
+                          ),
+                        _ActionRow(
+                          onFeed: _openFeed,
+                          onSouvenir: widget.onShowSouvenirs,
+                          hasSouvenirs: widget.hasSouvenirs,
+                          onWatchRewarded: widget.onWatchRewarded,
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+
+class _TopBar extends ConsumerWidget {
+  const _TopBar({required this.onRequestPermission, required this.dark});
+  final Future<void> Function() onRequestPermission;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final permission = ref.watch(healthPermissionProvider);
+    final stepAsync = ref.watch(stepProvider);
+    final streak = ref.watch(streakProvider);
+    final statuses = ref.watch(rewardStatusListProvider);
+    final step = stepAsync.valueOrNull;
+    final known = step != null && !step.loadFailed;
+    // 次の目標（まだ届いていないおみやげのうち、いちばん近いもの）
+    final locked = [
+      for (final s in statuses)
+        if (s.status == RewardStatusType.locked) s.food.requiredSteps,
+    ]..sort();
+    final goal = locked.isEmpty
+        ? allFoods.map((f) => f.requiredSteps).reduce(math.max)
+        : locked.first;
+
+    Widget stepsBody;
+    if (!permission.canReadSteps) {
+      stepsBody = TextButton.icon(
+        onPressed: onRequestPermission,
+        icon: const Icon(Icons.directions_walk),
+        label: const Text('歩数を使う許可'),
+      );
+    } else {
+      stepsBody = Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                const Text('きょう ', style: TextStyle(fontSize: 12)),
+                Text(
+                  known ? _fmt(step.steps) : '？',
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const Text(' 歩', style: TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: LinearProgressIndicator(
+              value: known ? (step.steps / goal).clamp(0.0, 1.0) : 0,
+              minHeight: 6,
+              backgroundColor: Colors.black12,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            !known
+                ? (step == null ? '歩数を確認しています' : '歩数を取得できませんでした')
+                : locked.isEmpty
+                ? 'きょうのおみやげ ぜんぶ見つけた！'
+                : 'つぎのおみやげまで ${_fmt(goal - step.steps)} 歩',
+            style: const TextStyle(fontSize: 11),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: _Glass(child: stepsBody)),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 110),
+            child: _Glass(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '🔥 ${streak.currentStreak}日',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '🎫 おやすみ券 ${streak.restTickets}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Column(
+            children: [
+              IconButton(
+                tooltip: '設定',
+                color: dark ? Colors.white : null,
+                icon: const Icon(Icons.settings),
+                onPressed: () => showSettingsDialog(context, ref),
+              ),
+              if (DevTools.enabled)
+                IconButton(
+                  tooltip: '開発メニュー',
+                  color: dark ? Colors.white : null,
+                  icon: const Icon(Icons.construction),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const DevMenuScreen()),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _fmt(int n) {
+  final s = n.toString();
+  final b = StringBuffer();
+  for (var i = 0; i < s.length; i++) {
+    if (i > 0 && (s.length - i) % 3 == 0) b.write(',');
+    b.write(s[i]);
+  }
+  return b.toString();
+}
+
+class _Glass extends StatelessWidget {
+  const _Glass({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: Colors.white.withValues(alpha: 0.85),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: DefaultTextStyle.merge(
+      style: const TextStyle(color: Color(0xFF33402F)),
+      child: child,
+    ),
+  );
+}
+
+class _SpeechBubble extends StatelessWidget {
+  const _SpeechBubble({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 280),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 4)],
+    ),
+    child: AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: Text(
+        text,
+        key: ValueKey(text),
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 14, color: Color(0xFF33402F)),
+      ),
+    ),
+  );
+}
+
+class _NamePlate extends StatelessWidget {
+  const _NamePlate({
+    required this.pet,
+    required this.species,
+    required this.color,
+    required this.onRename,
+  });
+  final PetGrowth pet;
+  final SpeciesDef species;
+  final Color color;
+  final VoidCallback onRename;
+
+  @override
+  Widget build(BuildContext context) {
+    final form = pet.form != 'normal'
+        ? DreamForm.all.firstWhere((f) => f.id == pet.form).name
+        : species.formName(pet.stage, pet.branch);
+    return GestureDetector(
+      onTap: onRename,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 24),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.9),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    pet.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(Icons.edit, size: 14, color: Colors.grey.shade500),
+              ],
+            ),
+            Text(
+              '${species.name}・$form${pet.stars > 0 ? '  ${'★' * math.min(pet.stars, 5)}' : ''}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({required this.pet});
+  final PetGrowth pet;
+
+  @override
+  Widget build(BuildContext context) {
+    final lo = pet.previousThreshold();
+    final hi = pet.nextThreshold();
+    final waiting = pet.branchPending;
+    final progress = waiting
+        ? 1.0
+        : ((pet.energy - lo) / math.max(1, hi - lo)).clamp(0.0, 1.0);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: _Glass(
+        child: Row(
+          children: [
+            // なかよし度
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('なかよし', style: TextStyle(fontSize: 11)),
+                Text(
+                  '${'♥' * pet.hearts}${'♡' * (5 - pet.hearts)}',
+                  style: const TextStyle(
+                    fontSize: 16,
+                    color: Color(0xFFEF6C8B),
+                    letterSpacing: 1,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 16),
+            // そだち（育成エネルギー）
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text('そだち', style: TextStyle(fontSize: 11)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          waiting
+                              ? '進化を待っています'
+                              : '${_fmt(pet.energy)} / ${_fmt(hi)}',
+                          textAlign: TextAlign.right,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 8,
+                      color: const Color(0xFF8CC26B),
+                      backgroundColor: Colors.black12,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CallToAction extends StatelessWidget {
+  const _CallToAction({
+    required this.icon,
+    required this.text,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: Material(
+      color: const Color(0xFFFFF1C9),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, color: const Color(0xFFC98A12)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  text,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _ActionRow extends ConsumerWidget {
+  const _ActionRow({
+    required this.onFeed,
+    required this.onSouvenir,
+    required this.hasSouvenirs,
+    required this.onWatchRewarded,
+  });
+  final VoidCallback onFeed;
+  final Future<void> Function() onSouvenir;
+  final bool hasSouvenirs;
+  final Future<void> Function() onWatchRewarded;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final foods = ref.watch(inventoryProvider).fold(0, (n, i) => n + i.count);
+    final remaining = ref.watch(adRewardsRemainingProvider);
+    final pets = ref.watch(petsProvider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+      child: Row(
+        children: [
+          _RoundAction(
+            emoji: '🍙',
+            label: 'ごはん',
+            badge: foods > 0 ? '$foods' : null,
+            onTap: onFeed,
+          ),
+          _RoundAction(
+            emoji: '🎁',
+            label: 'おみやげ',
+            badge: hasSouvenirs ? '!' : null,
+            onTap: () async {
+              if (!hasSouvenirs) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('いまは新しいおみやげはありません。歩くと届きます')),
+                );
+                return;
+              }
+              await onSouvenir();
+            },
+          ),
+          if (AdConfig.adsEnabled)
+            _RoundAction(
+              emoji: '🎬',
+              label: '動画で食材',
+              badge: remaining > 0 ? '$remaining' : null,
+              enabled: remaining > 0,
+              onTap: onWatchRewarded,
+            ),
+          _RoundAction(
+            emoji: '🐾',
+            label: 'なかま',
+            badge: pets.length > 1 ? '${pets.length}' : null,
+            onTap: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const PetsScreen())),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RoundAction extends StatelessWidget {
+  const _RoundAction({
+    required this.emoji,
+    required this.label,
+    required this.onTap,
+    this.badge,
+    this.enabled = true,
+  });
+  final String emoji;
+  final String label;
+  final VoidCallback onTap;
+  final String? badge;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Opacity(
+      opacity: enabled ? 1 : 0.45,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: enabled ? onTap : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 54,
+                    height: 54,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.92),
+                      shape: BoxShape.circle,
+                      boxShadow: const [
+                        BoxShadow(color: Colors.black12, blurRadius: 4),
+                      ],
+                    ),
+                    child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                  ),
+                  if (badge != null)
+                    Positioned(
+                      right: -4,
+                      top: -4,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 1,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFEF6C5B),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          badge!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.8),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// ごはんを選ぶ
+class _FeedSheet extends ConsumerWidget {
+  const _FeedSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inv = ref.watch(inventoryProvider);
+    if (inv.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(24, 8, 24, 40),
+        child: Text('食材がありません。おさんぽして見つけよう！', textAlign: TextAlign.center),
+      );
+    }
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'なにをあげる？',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'ごはんで なかよし度 が上がります（育ち方は歩いた歩数で決まります）',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final item in inv)
+                  ActionChip(
+                    avatar: Text(foodEmoji(item.foodId)),
+                    label: Text(
+                      '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}',
+                    ),
+                    onPressed: () => Navigator.pop(context, item.foodId),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

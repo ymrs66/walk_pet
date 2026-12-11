@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,8 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'app_startup.dart';
 import 'data/datasources/local_datasource.dart';
+import 'data/db/dev_sandbox.dart';
 import 'data/db/storage_bootstrap.dart';
 import 'data/db/storage_locations.dart';
+import 'data/store/db_game_store.dart';
 import 'data/store/legacy_game_store.dart';
 import 'presentation/providers/providers.dart';
 import 'presentation/screens/onboarding_screen.dart';
@@ -60,6 +63,42 @@ class _AppRootState extends State<AppRoot> {
   late StartupResult _startup = widget.startup;
   int _generation = 0;
 
+  /// 開発用データの保存先（デバッグビルドの開発メニューから切り替えたときだけ）
+  DbGameStore? _sandbox;
+
+  @override
+  void initState() {
+    super.initState();
+    DevSandbox.active.addListener(_onSandboxChanged);
+  }
+
+  @override
+  void dispose() {
+    DevSandbox.active.removeListener(_onSandboxChanged);
+    super.dispose();
+  }
+
+  Future<void> _onSandboxChanged() async {
+    final on = DevSandbox.active.value;
+    final loc = _startup.locations;
+    if (!kDebugMode || loc == null) return;
+    if (on && _sandbox == null) {
+      final store = await DevSandbox.open(databaseFactory, loc);
+      if (!mounted) return;
+      setState(() {
+        _sandbox = store;
+        _generation++;
+      });
+    } else if (!on && _sandbox != null) {
+      final old = _sandbox!;
+      setState(() {
+        _sandbox = null;
+        _generation++;
+      });
+      await old.db.close();
+    }
+  }
+
   Future<void> _retry() async {
     final r = await _startStorage(widget.prefs);
     if (mounted) {
@@ -93,7 +132,9 @@ class _AppRootState extends State<AppRoot> {
       key: ValueKey(_generation),
       overrides: [
         sharedPreferencesProvider.overrideWithValue(widget.prefs),
-        if (_startup.store != null)
+        if (_sandbox != null)
+          gameStoreProvider.overrideWithValue(_sandbox!)
+        else if (_startup.store != null)
           gameStoreProvider.overrideWithValue(_startup.store!)
         else
           // 旧データのまま動く：新しい歩数はバックアップ対象の場所に保存しない

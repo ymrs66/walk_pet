@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../domain/services/ads_bootstrap_service.dart';
+import '../../providers/ad_providers.dart';
+import '../../providers/growth_providers.dart';
+import '../../providers/providers.dart';
+import '../../widgets/ads/anchored_banner_ad.dart';
+import '../inventory_screen.dart';
+import 'evolution_overlay.dart';
+import 'home_tab.dart';
+import 'records_screen.dart';
+import 'zukan_screen.dart';
+
+/// 届いていて、まだ見せていないおみやげがあるか
+final hasSouvenirsProvider = FutureProvider.autoDispose<bool>((ref) async {
+  ref.watch(gameStateProvider.select((s) => s.revision));
+  final s = await ref.read(gameActionsProvider).pendingSouvenirs();
+  return !s.isEmpty;
+});
+
+/// 新しいゲーム画面の土台（Phase 2a）：ホーム・もちもの・図鑑・きろく と、下に固定のバナー。
+///
+/// 同期・おみやげ・広告の準備は、これまでと同じく [HomeScreen] が行う（ルールは 1 つ）。
+class GameHomeShell extends ConsumerStatefulWidget {
+  const GameHomeShell({
+    super.key,
+    required this.adsReady,
+    required this.onWatchRewarded,
+    required this.onShowSouvenirs,
+    required this.onRequestPermission,
+  });
+
+  final bool adsReady;
+  final Future<void> Function() onWatchRewarded;
+  final Future<void> Function() onShowSouvenirs;
+  final Future<void> Function() onRequestPermission;
+
+  @override
+  ConsumerState<GameHomeShell> createState() => _GameHomeShellState();
+}
+
+class _GameHomeShellState extends ConsumerState<GameHomeShell> {
+  int _tab = 0;
+  DateTime? _fedAtWhenOpened;
+
+  void _select(int i) {
+    final from = _tab;
+    setState(() => _tab = i);
+    if (i == 1) _fedAtWhenOpened = ref.read(gameStateProvider).lastFedAt;
+    // もちものでごはんをあげてからホームに戻ったとき：条件を満たせばインタースティシャル
+    // （回数・間隔の上限は従来どおり。進化の演出中・演出待ちは出さない）
+    if (from == 1 && i == 0) {
+      final fed = ref.read(gameStateProvider).lastFedAt;
+      if (fed != null && fed != _fedAtWhenOpened) {
+        ref
+            .read(interstitialControllerProvider)
+            .maybeShow(
+              placement: 'inventory_to_home',
+              screenBusy:
+                  evolutionShowing.value ||
+                  ref.read(growthProvider).evolutionPending,
+              canStillShow: () =>
+                  WidgetsBinding.instance.lifecycleState ==
+                      AppLifecycleState.resumed &&
+                  !evolutionShowing.value,
+            );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasSouvenirs = ref.watch(hasSouvenirsProvider).valueOrNull ?? false;
+    return Scaffold(
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          TickerMode(
+            enabled: _tab == 0,
+            child: HomeTab(
+              active: _tab == 0,
+              onWatchRewarded: widget.onWatchRewarded,
+              onShowSouvenirs: widget.onShowSouvenirs,
+              onRequestPermission: widget.onRequestPermission,
+              hasSouvenirs: hasSouvenirs,
+            ),
+          ),
+          // ほかのタブは、選んでいる間だけ動かす（アニメーションを止める）
+          TickerMode(enabled: _tab == 1, child: const InventoryScreen()),
+          TickerMode(enabled: _tab == 2, child: const ZukanScreen()),
+          TickerMode(enabled: _tab == 3, child: const RecordsScreen()),
+        ],
+      ),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // バナー広告：画面の下に固定（ナビの上）。ホームが他の画面に隠れている間は破棄する
+          ValueListenableBuilder<int>(
+            valueListenable: AdsBootstrapService.consentRevision,
+            builder: (context, revision, _) => ValueListenableBuilder<bool>(
+              valueListenable: AdsBootstrapService.adsAllowed,
+              builder: (context, allowed, _) => AnchoredBannerAd(
+                key: ValueKey(revision),
+                enabled:
+                    widget.adsReady &&
+                    allowed &&
+                    (ModalRoute.of(context)?.isCurrent ?? true),
+              ),
+            ),
+          ),
+          NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: _select,
+            height: 64,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home),
+                label: 'ホーム',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.inventory_2_outlined),
+                selectedIcon: Icon(Icons.inventory_2),
+                label: 'もちもの',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.menu_book_outlined),
+                selectedIcon: Icon(Icons.menu_book),
+                label: '図鑑',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.event_note_outlined),
+                selectedIcon: Icon(Icons.event_note),
+                label: 'きろく',
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

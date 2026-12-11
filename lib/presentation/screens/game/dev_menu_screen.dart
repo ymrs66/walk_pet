@@ -1,0 +1,219 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/config/ad_config.dart';
+import '../../../data/db/dev_sandbox.dart';
+import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/pet_assets.dart';
+import '../../../domain/pets/species.dart';
+import '../../providers/growth_providers.dart';
+import '../../providers/providers.dart';
+import '../../widgets/pet2/day_background.dart';
+import 'asset_gallery_screen.dart';
+
+/// 開発メニュー（Phase 2a）。**デバッグビルドだけ**（正式公開版では開けない）。
+///
+/// - 育成を変える操作（仮想の歩数・段階・なかよし度・種族）は「開発用データ」のときだけ。
+///   ふだんの保存データには触れない。ヘルスケア・Health Connect には書き込まない。
+/// - 見た目の確認（時間帯・表情・素材の一覧・旧ホームとの比較）は、どちらでも使える（保存しない）。
+class DevMenuScreen extends ConsumerWidget {
+  const DevMenuScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!DevTools.enabled) {
+      return const Scaffold(body: Center(child: Text('開発用の機能はありません')));
+    }
+    return ValueListenableBuilder<bool>(
+      valueListenable: DevSandbox.active,
+      builder: (context, sandbox, _) {
+        final g = ref.watch(growthProvider);
+        final actions = ref.read(gameActionsProvider);
+        final store = ref.read(gameStoreProvider);
+        final canEdit = sandbox && store.supportsGrowth;
+        final species = SpeciesCatalog.byId(g.speciesId);
+        return Scaffold(
+          appBar: AppBar(title: const Text('開発メニュー')),
+          body: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Card(
+                color: sandbox ? const Color(0xFFFFF1C9) : null,
+                child: SwitchListTile(
+                  title: const Text('開発用データで動かす'),
+                  subtitle: Text(
+                    sandbox
+                        ? '開発用のファイル（dev_sandbox）で動いています。ふだんのデータは変わりません'
+                        : 'ふだんのデータで動いています（育成を変える操作は使えません）',
+                  ),
+                  value: sandbox,
+                  onChanged: (v) {
+                    Navigator.of(context).popUntil((r) => r.isFirst);
+                    DevSandbox.active.value = v;
+                  },
+                ),
+              ),
+              _Section('いまのパートナー'),
+              Text(
+                '${g.name}（${species.name}・${species.formName(g.stage, g.branch)}）\n'
+                'エネルギー ${g.energy}　なかよし度 ${g.affinity}（♥${g.hearts}）　'
+                '${g.branchPending ? '分岐を選べる' : ''}',
+              ),
+              _Section('仮想の歩数（育成エネルギーだけ。ヘルスケアには書き込まない）'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final n in const [1000, 3000, 10000, 100000])
+                    FilledButton.tonal(
+                      onPressed: canEdit ? () => actions.devAddEnergy(n) : null,
+                      child: Text('+$n'),
+                    ),
+                ],
+              ),
+              _Section('段階を見る'),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (final s in GrowthStage.values)
+                    if (s.index < GrowthStage.adult.index)
+                      OutlinedButton(
+                        onPressed: canEdit
+                            ? () => actions.devSetGrowth(s, null)
+                            : null,
+                        child: Text(species.formName(s, null)),
+                      )
+                    else
+                      for (final b in species.branches)
+                        OutlinedButton(
+                          onPressed: canEdit
+                              ? () => actions.devSetGrowth(s, b.id)
+                              : null,
+                          child: Text(species.formName(s, b.id)),
+                        ),
+                  OutlinedButton(
+                    onPressed: canEdit
+                        ? () async {
+                            await actions.devSetGrowth(GrowthStage.child, null);
+                            await actions.devAddEnergy(
+                              GrowthConfig.current.adult -
+                                  GrowthConfig.current.child,
+                            );
+                          }
+                        : null,
+                    child: const Text('分岐の直前（こども＋エネルギー十分）'),
+                  ),
+                ],
+              ),
+              _Section('なかよし度'),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final a in Affinity.levels)
+                    OutlinedButton(
+                      onPressed: canEdit
+                          ? () => actions.devSetAffinity(a)
+                          : null,
+                      child: Text('♥${Affinity.hearts(a)}（$a）'),
+                    ),
+                ],
+              ),
+              _Section('種族を替える（パートナー）'),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final s in SpeciesCatalog.all)
+                    ChoiceChip(
+                      label: Text(s.name),
+                      selected: s.id == g.speciesId,
+                      onSelected: canEdit
+                          ? (_) => actions.devSetSpecies(s.id)
+                          : null,
+                    ),
+                ],
+              ),
+              _Section('表情（表示だけ・保存しない）'),
+              Wrap(
+                spacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: const Text('ふだん'),
+                    selected: ref.watch(expressionOverrideProvider) == null,
+                    onSelected: (_) =>
+                        ref.read(expressionOverrideProvider.notifier).state =
+                            null,
+                  ),
+                  for (final x in PetExpression.values)
+                    ChoiceChip(
+                      label: Text(x.name),
+                      selected: ref.watch(expressionOverrideProvider) == x,
+                      onSelected: (_) =>
+                          ref.read(expressionOverrideProvider.notifier).state =
+                              x,
+                    ),
+                ],
+              ),
+              _Section('時間帯（表示だけ）'),
+              Wrap(
+                spacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: const Text('端末の時刻'),
+                    selected: ref.watch(dayPhaseOverrideProvider) == null,
+                    onSelected: (_) =>
+                        ref.read(dayPhaseOverrideProvider.notifier).state =
+                            null,
+                  ),
+                  for (final p in DayPhase.values)
+                    ChoiceChip(
+                      label: Text(p.label),
+                      selected: ref.watch(dayPhaseOverrideProvider) == p,
+                      onSelected: (_) =>
+                          ref.read(dayPhaseOverrideProvider.notifier).state = p,
+                    ),
+                ],
+              ),
+              _Section('画面'),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('旧ホームで表示する（比較用）'),
+                subtitle: const Text('データ・ルールは同じ。表示だけ旧ホームに戻す'),
+                value: ref.watch(useOldHomeProvider),
+                onChanged: (v) {
+                  ref.read(useOldHomeProvider.notifier).state = v;
+                  Navigator.of(context).pop();
+                },
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('素材の一覧'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const AssetGalleryScreen()),
+                ),
+              ),
+              _Section('広告'),
+              Text(
+                '広告：${AdConfig.adsEnabled ? '有効' : '無効（この動作モードでは表示しない）'}　'
+                'テスト広告：${AdConfig.useTestAds ? 'はい（テスト用 ID）' : 'いいえ（本番 ID）'}',
+              ),
+              const SizedBox(height: 24),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(0, 18, 0, 6),
+    child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+  );
+}

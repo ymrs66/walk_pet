@@ -165,7 +165,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                         const SizedBox(width: 8),
                                         Expanded(
                                           child: Text(
-                                            '$reaction  EXP +${food.expValue}',
+                                            '$reaction  なかよし +${food.expValue}',
                                             style: const TextStyle(
                                               fontSize: 14,
                                             ),
@@ -338,7 +338,11 @@ class _FoodItemTile extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 4),
-                  Row(
+                  // 小さい画面・大きい文字では折り返す（Phase 2a の確認で修正）
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Container(
                         padding: const EdgeInsets.symmetric(
@@ -353,7 +357,7 @@ class _FoodItemTile extends StatelessWidget {
                         ),
                         child: Text(
                           food.kind == FoodKind.normal
-                              ? 'EXP +${food.expValue}'
+                              ? 'なかよし +${food.expValue}'
                               : '✨ 変身アイテム',
                           style: TextStyle(
                             fontSize: 12,
@@ -364,7 +368,6 @@ class _FoodItemTile extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
                       Text(
                         '×$count',
                         style: TextStyle(

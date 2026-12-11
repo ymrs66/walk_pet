@@ -1,0 +1,41 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../domain/pets/growth.dart';
+import '../../domain/pets/pet_assets.dart';
+import '../widgets/pet2/day_background.dart';
+import 'providers.dart';
+
+/// パートナーの育成の状態（Phase 2a）
+final growthProvider = Provider<PetGrowth>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.growth)),
+);
+
+/// 一緒に暮らすペット（パートナーが先頭）
+final petsProvider = Provider<List<PetGrowth>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.pets)),
+);
+
+/// 図鑑の発見の記録
+final discoveriesProvider = Provider<Set<String>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.discoveries)),
+);
+
+/// 新しい育成が使えるか（旧データで動いているときは false）
+final growthSupportedProvider = Provider<bool>(
+  (ref) => ref.watch(gameStoreProvider).supportsGrowth,
+);
+
+/// 開発用の機能（デバッグビルドだけ。正式公開版では使えない）
+class DevTools {
+  static bool get enabled => kDebugMode;
+}
+
+/// 開発用：旧ホームで表示する（比較用。デバッグビルドだけ）
+final useOldHomeProvider = StateProvider<bool>((ref) => false);
+
+/// 開発用：時間帯を固定する（null = 端末の時刻）
+final dayPhaseOverrideProvider = StateProvider<DayPhase?>((ref) => null);
+
+/// 開発用：表情を固定する（null = ふだんの表情）
+final expressionOverrideProvider = StateProvider<PetExpression?>((ref) => null);

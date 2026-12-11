@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/data/db/game_database.dart';
 import 'package:walk_pet/app_startup.dart';
 import 'package:walk_pet/data/models/pet.dart';
 import 'package:walk_pet/data/db/legacy_migrator.dart';
@@ -245,7 +246,7 @@ void main() {
       // Phase 2a で変更：歩数が育成エネルギーとしてペットに反映されるようになったため、
       // 今日の分をもう一度数えるとペットが二重に育つ。今日の分を反映済みなら明日から数える
       // （Phase 1b では今日から数え直し、今日の 4,000 歩がもう一度合計に入っていた。報告書73）
-      expect(c.read(gameStateProvider).stepsCountedSince, '2026-12-11');
+      expect(c.read(gameStateProvider).stepsCountedSince, GameDatabase.nextDate(today));
       await c.read(gameActionsProvider).sync(SyncReason.manual);
       expect(c.read(totalStepsProvider), 0);
     });

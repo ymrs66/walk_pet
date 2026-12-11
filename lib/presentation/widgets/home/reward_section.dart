@@ -127,7 +127,7 @@ class RewardTile extends StatelessWidget {
 
   String _subtitleText(Food food, RewardStatusType status) {
     final effectLabel = food.kind == FoodKind.normal
-        ? 'EXP +${food.expValue}'
+        ? 'なかよし +${food.expValue}'
         : '変身アイテム';
     switch (status) {
       case RewardStatusType.claimed:

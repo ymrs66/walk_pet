@@ -22,6 +22,8 @@ import '../widgets/home/pet_section.dart';
 import '../../domain/services/interstitial_ad_manager.dart';
 import '../../domain/services/rewarded_reward_flow.dart';
 import 'inventory_screen.dart';
+import 'game/game_home_shell.dart';
+import '../providers/growth_providers.dart';
 
 /// ホーム画面
 ///
@@ -156,8 +158,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.dispose();
   }
 
+  /// 新しいホームのおみやげボタン：届いていれば表示する（ホームが前面のとき）
+  Future<void> _showSouvenirsFromButton() => _showSouvenirsIfAny();
+
   @override
   Widget build(BuildContext context) {
+    // Phase 2a：新しいゲーム画面。旧ホームは開発メニューから比較用に表示するだけ
+    // （データ・ルールは同じ。同期・おみやげ・広告の準備はこの画面が行う）
+    if (!(DevTools.enabled && ref.watch(useOldHomeProvider))) {
+      return GameHomeShell(
+        adsReady: _adsReady,
+        onWatchRewarded: _watchRewardedAd,
+        onShowSouvenirs: _showSouvenirsFromButton,
+        onRequestPermission: _requestPermission,
+      );
+    }
+    return _buildOldHome(context);
+  }
+
+  Widget _buildOldHome(BuildContext context) {
     final pet = ref.watch(petProvider);
     final stepAsync = ref.watch(stepProvider);
     final rewardStatuses = ref.watch(rewardStatusListProvider);
@@ -297,7 +316,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           valueListenable: AdsBootstrapService.adsAllowed,
           builder: (context, allowed, _) => AnchoredBannerAd(
             key: ValueKey(revision),
-            enabled: _adsReady &&
+            enabled:
+                _adsReady &&
                 allowed &&
                 (ModalRoute.of(context)?.isCurrent ?? true),
           ),

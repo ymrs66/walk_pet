@@ -1,0 +1,285 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/species.dart';
+import '../../providers/growth_providers.dart';
+import '../../widgets/pet2/pet_sprite.dart';
+import 'egg_select_screen.dart';
+
+/// 開発用：未発見も見せる
+final _revealAllProvider = StateProvider<bool>((ref) => false);
+
+/// 図鑑（Phase 2b）：種族・段階・分岐の発見の記録と、ゆめのすがた（一時変身）。
+class ZukanScreen extends ConsumerWidget {
+  const ZukanScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final found = ref.watch(discoveriesProvider);
+    final reveal = ref.watch(_revealAllProvider);
+    // 正式に出す種族は後で決める。開発中は 11 種類すべて
+    final list = SpeciesCatalog.available(includeCandidates: DevTools.enabled);
+    final foundCount = list
+        .where((s) => found.contains(DiscoveryKey.species(s.id)))
+        .length;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('図鑑  $foundCount / ${list.length}'),
+        actions: [
+          if (DevTools.enabled)
+            Row(
+              children: [
+                const Text('全部見る', style: TextStyle(fontSize: 12)),
+                Switch(
+                  value: reveal,
+                  onChanged: (v) =>
+                      ref.read(_revealAllProvider.notifier).state = v,
+                ),
+              ],
+            ),
+        ],
+      ),
+      body: CustomScrollView(
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.all(12),
+            sliver: SliverGrid.count(
+              crossAxisCount: 3,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.8,
+              children: [
+                for (final s in list)
+                  _SpeciesCard(
+                    species: s,
+                    known: reveal || found.contains(DiscoveryKey.species(s.id)),
+                  ),
+              ],
+            ),
+          ),
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                'ゆめのすがた（ふしぎな食材での一時的な変身）',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+              child: Row(
+                children: [
+                  for (final f in DreamForm.all)
+                    Expanded(
+                      child: Column(
+                        children: [
+                          PetSprite(
+                            speciesId: 'sanpodori',
+                            stage: GrowthStage.child,
+                            branch: null,
+                            form: f.id,
+                            size: 90,
+                            silhouette:
+                                !reveal &&
+                                !found.contains(DiscoveryKey.form(f.id)),
+                          ),
+                          Text(
+                            reveal || found.contains(DiscoveryKey.form(f.id))
+                                ? f.name
+                                : '？？？',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          if (found.contains(DiscoveryKey.form(f.id)))
+                            const Text(
+                              '変身できた！',
+                              style: TextStyle(
+                                fontSize: 10,
+                                color: Color(0xFF6A9F3C),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpeciesCard extends StatelessWidget {
+  const _SpeciesCard({required this.species, required this.known});
+  final SpeciesDef species;
+  final bool known;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(16),
+    onTap: known
+        ? () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => SpeciesDetailScreen(species: species),
+            ),
+          )
+        : null,
+    child: Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade300),
+      ),
+      padding: const EdgeInsets.all(6),
+      child: Column(
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, c) => PetSprite(
+                speciesId: species.id,
+                stage: GrowthStage.child,
+                branch: null,
+                size: c.maxHeight,
+                silhouette: !known,
+                showBadge: false,
+              ),
+            ),
+          ),
+          Text(
+            known ? species.name : '？？？',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          ),
+          if (!species.initial)
+            const PreparingBadge(small: true, label: '開発中のみ'),
+        ],
+      ),
+    ),
+  );
+}
+
+/// 種族のくわしい図鑑：段階・分岐・説明・育てた子
+class SpeciesDetailScreen extends ConsumerWidget {
+  const SpeciesDetailScreen({super.key, required this.species});
+  final SpeciesDef species;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final found = ref.watch(discoveriesProvider);
+    final reveal = ref.watch(_revealAllProvider);
+    final mine = ref
+        .watch(petsProvider)
+        .where((p) => p.speciesId == species.id)
+        .toList();
+    final entries = <(GrowthStage, String?)>[
+      (GrowthStage.egg, null),
+      (GrowthStage.baby, null),
+      (GrowthStage.child, null),
+      for (final b in species.branches) (GrowthStage.adult, b.id),
+      for (final b in species.branches) (GrowthStage.light, b.id),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(species.name)),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(species.description, style: const TextStyle(height: 1.5)),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 10,
+            runSpacing: 12,
+            children: [
+              for (final (stage, branch) in entries)
+                _StageTile(
+                  species: species,
+                  stage: stage,
+                  branch: branch,
+                  known:
+                      reveal ||
+                      found.contains(
+                        DiscoveryKey.stage(species.id, stage, branch),
+                      ),
+                ),
+            ],
+          ),
+          if (mine.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            const Text('育てた子', style: TextStyle(fontWeight: FontWeight.w700)),
+            for (final p in mine)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: PetSprite(
+                  speciesId: p.speciesId,
+                  stage: p.stage,
+                  branch: p.branch,
+                  size: 44,
+                  showBadge: false,
+                ),
+                title: Text(p.name),
+                subtitle: Text(stageLabel(p)),
+                trailing: p.isPartner ? const Text('パートナー') : null,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _StageTile extends StatelessWidget {
+  const _StageTile({
+    required this.species,
+    required this.stage,
+    required this.branch,
+    required this.known,
+  });
+  final SpeciesDef species;
+  final GrowthStage stage;
+  final String? branch;
+  final bool known;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 100,
+    child: Column(
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFF4F8EE),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          // 未発見の段階は「？」だけ（ほかの段階の絵の影で、すがたを先に見せない）
+          child: known
+              ? PetSprite(
+                  speciesId: species.id,
+                  stage: stage,
+                  branch: branch,
+                  size: 96,
+                )
+              : SizedBox(
+                  width: 96,
+                  height: 96,
+                  child: Center(
+                    child: Text(
+                      '？',
+                      style: TextStyle(
+                        fontSize: 40,
+                        color: Colors.grey.shade400,
+                      ),
+                    ),
+                  ),
+                ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          known ? species.formName(stage, branch) : '？？？',
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 12),
+        ),
+      ],
+    ),
+  );
+}

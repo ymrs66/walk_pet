@@ -11,6 +11,8 @@ import '../../data/repositories/game_repository.dart';
 import '../../data/repositories/save_repository.dart';
 import '../../data/db/legacy_migrator.dart';
 import '../../data/store/game_store.dart';
+import '../../data/db/dev_sandbox.dart';
+import '../../domain/pets/growth.dart';
 import '../../data/store/legacy_game_store.dart';
 import '../../core/config/debug_config.dart';
 import '../../core/pet_dialogue_resolver.dart';
@@ -497,6 +499,55 @@ class GameActions {
     // 前日の歩数で今日の連続記録を付けない（取得中に日付が変わった場合）
     if (stepState.loadFailed || stepState.date != _today()) return const [];
     return _store.updateStreak(stepState.steps, stepState.date);
+  }
+
+  // =============================================================
+  // 新しい育成（Phase 2a・2b）
+  // =============================================================
+
+  Future<bool> chooseBranch(String petId, String branch) =>
+      _store.chooseBranch(petId, branch);
+
+  Future<void> markEvolutionSeen(String petId) =>
+      _store.markEvolutionSeen(petId);
+
+  /// ふれあい。なかよし度が増えたら true（1 日の上限の後はリアクションだけ）
+  Future<bool> touchPet() => _store.touchPet();
+
+  /// 新しいたまごを迎える。先に同期して、ここまでの歩数を今のパートナーに入れてから
+  /// （歩数が複数のペットに入らないように）
+  Future<String?> adoptEgg(String speciesId, String name) async {
+    await sync(SyncReason.manual);
+    return _store.adoptEgg(speciesId, name);
+  }
+
+  /// パートナーを替える。先に同期して、ここまでの歩数を今のパートナーに入れてから
+  Future<bool> setPartner(String petId) async {
+    await sync(SyncReason.manual);
+    return _store.setPartner(petId);
+  }
+
+  Future<List<StepDayRecord>> stepDays(String from, String to) =>
+      _store.stepDays(from, to);
+
+  /// 開発メニュー：育成を変える操作は、デバッグビルドで開発用データのときだけ
+  /// （ふだんのデータ・ヘルスケアには触れない）
+  bool get _devEditable => kDebugMode && DevSandbox.active.value;
+
+  Future<void> devAddEnergy(int amount) async {
+    if (_devEditable) await _store.debugAddEnergy(amount);
+  }
+
+  Future<void> devSetGrowth(GrowthStage stage, String? branch) async {
+    if (_devEditable) await _store.debugSetGrowth(stage, branch);
+  }
+
+  Future<void> devSetAffinity(int affinity) async {
+    if (_devEditable) await _store.debugSetAffinity(affinity);
+  }
+
+  Future<void> devSetSpecies(String speciesId) async {
+    if (_devEditable) await _store.debugSetSpecies(speciesId);
   }
 
   // =============================================================
