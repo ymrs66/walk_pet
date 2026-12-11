@@ -41,15 +41,20 @@ Future<StartupResult> _startStorage(SharedPreferences prefs) async {
   final r = await AppStartup.run(
     prefs: prefs,
     factory: databaseFactory,
-    locate: PlatformStorageLocations.resolve,
+    locate: _locateStorage,
   );
   debugPrint('[main] 保存先: ${r.mode}（${r.reason}）${r.elapsed.inMilliseconds}ms');
-  final loc = r.locations;
-  if (BuildFlags.internalTest && loc != null) {
-    final ok = await InternalTestBackup.exclude([loc.gameDbPath]);
-    debugPrint('[main] 内部テスト版：ゲーム用 DB をバックアップの対象外に $ok');
-  }
   return r;
+}
+
+/// 保存先を決める。内部テスト版（iOS）は、DB を開く前にゲーム用 DB のフォルダごと
+/// バックアップの対象外にする（できなければ DB を使わない：[InternalTestBackup]）
+Future<StorageLocations> _locateStorage() async {
+  final loc = await PlatformStorageLocations.resolve();
+  if (!BuildFlags.internalTest) return loc;
+  final checked = await InternalTestBackup.requireGameDirExcluded(loc);
+  debugPrint('[main] 内部テスト版：ゲーム用 DB のフォルダをバックアップの対象外にした');
+  return checked;
 }
 
 /// 保存先の準備の結果で、ゲームか復旧の画面を出す
@@ -88,10 +93,19 @@ class _AppRootState extends State<AppRoot> {
     if (!BuildFlags.devTools || loc == null) return;
     if (on && _sandbox == null) {
       final store = await DevSandbox.open(databaseFactory, loc);
-      // 開発用データ（仮想の歩数など）もバックアップしない
-      await InternalTestBackup.exclude([
-        p.dirname(DevSandbox.locationsFor(loc).gameDbPath),
-      ]);
+      // 開発用データ（仮想の歩数など）もバックアップしない。内部テスト版では
+      // 親のフォルダごと対象外になっているが、ここでも確かめ、できなければ使わない
+      if (BuildFlags.internalTest) {
+        final ok = await InternalTestBackup.exclude([
+          p.dirname(DevSandbox.locationsFor(loc).gameDbPath),
+        ]);
+        if (!ok) {
+          debugPrint('[main] 開発用データをバックアップの対象外にできない → 使わない');
+          await store.db.close();
+          DevSandbox.active.value = false;
+          return;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _sandbox = store;

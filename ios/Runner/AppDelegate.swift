@@ -56,10 +56,17 @@ import UIKit
   }
 
   /// 指定したファイル・フォルダに isExcludedFromBackup を付ける（移動・削除はしない）。
-  /// 存在しないものは飛ばす。すべて付けられたら true。
+  /// すべてに付けられ、付いていることを読み直して確かめられたら true。
+  /// 存在しないパス・空の指定は false（「付けた」と誤って報告しない）。
+  /// フォルダに付けると、その下のファイル（後からできるものも）も対象外になる。
   static func excludeFromBackup(_ paths: [String]) -> Bool {
+    if paths.isEmpty { return false }
     var ok = true
-    for path in paths where FileManager.default.fileExists(atPath: path) {
+    for path in paths {
+      guard FileManager.default.fileExists(atPath: path) else {
+        ok = false
+        continue
+      }
       var url = URL(fileURLWithPath: path)
       var values = URLResourceValues()
       values.isExcludedFromBackup = true
