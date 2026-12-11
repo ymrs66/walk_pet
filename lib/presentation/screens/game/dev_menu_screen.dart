@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/ad_config.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../../domain/island/island.dart';
+import '../../../domain/items/special_items.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/species.dart';
@@ -72,6 +73,7 @@ class DevMenuScreen extends ConsumerWidget {
                     ),
                 ],
               ),
+              ..._specialItemsSection(context, ref, canEdit),
               _Section('食材を足す（ごはん・変身の演出を見る）'),
               Wrap(
                 spacing: 8,
@@ -335,4 +337,73 @@ class _Section extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(0, 18, 0, 6),
     child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
   );
+}
+
+/// 特殊アイテム・ブースト（Phase 4d）。開発用データのときだけ変えられる
+List<Widget> _specialItemsSection(
+  BuildContext context,
+  WidgetRef ref,
+  bool canEdit,
+) {
+  final actions = ref.read(gameActionsProvider);
+  final items = ref.watch(specialItemsProvider);
+  final boosts = ref.watch(boostsProvider);
+  final island = ref.watch(islandProvider);
+  final g = ref.watch(growthProvider);
+  return [
+    _Section('特殊アイテム（どうぐ）'),
+    Text(
+      'エネルギー ${g.energy}　探索ポイント ${island.points}\n'
+      '持っている：${items.isEmpty ? 'なし' : items.entries.map((e) => '${SpecialItems.byId(e.key)?.emoji ?? e.key}×${e.value}').join(' ')}\n'
+      '効果：${boosts.isEmpty ? 'なし' : boosts.map((b) => '${b.item?.emoji ?? b.itemId} ${b.used}/${b.total}${b.ended ? '（終了・未通知）' : ''}${b.petId == null ? '' : ' pet=${b.petId}'} 開始${b.startDate}').join('\n　　')}',
+      style: const TextStyle(fontSize: 12),
+    ),
+    const SizedBox(height: 6),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        FilledButton.tonal(
+          key: const Key('dev-items-all'),
+          onPressed: canEdit
+              ? () async {
+                  for (final i in SpecialItems.all) {
+                    await actions.devAddSpecialItem(i.id, 1);
+                  }
+                }
+              : null,
+          child: const Text('ぜんぶ +1'),
+        ),
+        for (final i in SpecialItems.all)
+          OutlinedButton(
+            onPressed: canEdit
+                ? () => actions.devAddSpecialItem(i.id, 1)
+                : null,
+            child: Text('${i.emoji} +1'),
+          ),
+      ],
+    ),
+    const SizedBox(height: 6),
+    Text(
+      '歩いた扱いの仮想の歩数（今日の分。島の探索ポイント・ブーストもふつうと同じ道筋で動く。'
+      'ヘルスケアには書かない）',
+      style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+    ),
+    Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: [
+        for (final n in const [500, 1000, 3000])
+          FilledButton.tonal(
+            key: Key('dev-walk-$n'),
+            onPressed: canEdit ? () => actions.devWalk(n) : null,
+            child: Text('歩いた +$n'),
+          ),
+        OutlinedButton(
+          onPressed: canEdit ? actions.devEndBoosts : null,
+          child: const Text('効果を終わらせる'),
+        ),
+      ],
+    ),
+  ];
 }

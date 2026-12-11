@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/build_flags.dart';
 import '../../data/db/dev_sandbox.dart';
 import '../../domain/island/island.dart';
+import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_assets.dart';
 import '../widgets/pet2/day_background.dart';
@@ -37,6 +38,16 @@ final islandFindsProvider = Provider<List<IslandFindRecord>>(
 /// 持っている探索素材
 final islandItemsProvider = Provider<Map<String, int>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.islandItems)),
+);
+
+/// 持っている特殊アイテム（Phase 4d）
+final specialItemsProvider = Provider<Map<String, int>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.specialItems)),
+);
+
+/// 使用中の効果（と、終わったことをまだ知らせていない効果）
+final boostsProvider = Provider<List<ActiveBoost>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.boosts)),
 );
 
 /// 新しい育成が使えるか（旧データで動いているときは false）

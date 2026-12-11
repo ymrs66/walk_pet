@@ -5,6 +5,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../domain/pets/growth.dart';
 import '../db/db_schema.dart';
 import 'island_ops.dart';
+import 'item_ops.dart';
 
 /// 新しい育成（Phase 2a・2b）の DB 操作。すべてトランザクションの中で呼ぶ。
 ///
@@ -117,6 +118,19 @@ class GrowthOps {
     }
     // 歩いた分は島の探索ポイントにも（同じ印で二重にしない）
     await IslandOps.accrueUnapplied(t, nowIso);
+    // 特殊アイテムのブースト（Phase 4d）：同じ印で二重にしない。追加分は別の記録に残す
+    final boosted = await ItemOps.applyStepBoosts(t, nowIso);
+    for (final e in boosted.entries) {
+      if (e.value <= 0) continue;
+      final exists = await t.query(
+        'pets',
+        columns: ['id'],
+        where: 'id = ? AND growth_stage IS NOT NULL',
+        whereArgs: [e.key],
+      );
+      if (exists.isEmpty) continue;
+      add.update(e.key, (n) => n + e.value, ifAbsent: () => e.value);
+    }
     await t.rawUpdate(
       'UPDATE $_h.energy_grants SET applied = 1 WHERE applied = 0',
     );

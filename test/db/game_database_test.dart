@@ -50,7 +50,8 @@ void main() {
           };
       // Phase 2a（DB 版 3）で図鑑の発見の記録 discoveries が増えた。
       // Phase 3 簡易版（DB 版 4）で島の開いたエリア island_areas が増えた。
-      // Phase 3-2・3-3（DB 版 5）で探索の結果 island_finds・探索素材 island_items が増えた
+      // Phase 3-2・3-3（DB 版 5）で探索の結果 island_finds・探索素材 island_items が増えた。
+      // Phase 4d（DB 版 6）で特殊アイテム special_items・効果 item_boosts・追加分の記録 boost_grants が増えた
       expect(await tables('main'), {
         'meta',
         'pets',
@@ -62,6 +63,9 @@ void main() {
         'island_areas',
         'island_finds',
         'island_items',
+        'special_items',
+        'item_boosts',
+        'boost_grants',
       });
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});
@@ -93,6 +97,75 @@ void main() {
       await db.rawDatabase.rawQuery('PRAGMA health.journal_mode = WAL');
       expect(() => GameDatabase.verifyConfiguration(db.reader),
           throwsA(isA<DbConfigurationError>()));
+    });
+
+    test('版 5 の DB を上書き更新：表と列が足され、育成・島のデータはそのまま（Phase 4d）', () async {
+      await Directory(p.dirname(loc.gameDbPath)).create(recursive: true);
+      final old = await testDbFactory.openDatabase(
+        loc.gameDbPath,
+        options: OpenDatabaseOptions(
+          version: 5,
+          onCreate: (db, _) async {
+            for (final sql in [
+              ...DbSchema.gameV1,
+              ...DbSchema.gameV2,
+              ...DbSchema.gameV3,
+              ...DbSchema.gameV4,
+              ...DbSchema.gameV5,
+            ]) {
+              await db.execute(sql);
+            }
+            await db.insert('meta', {
+              'id': 1,
+              'pair_id': 'pair-old',
+              'created_at': '2026-12-01T00:00:00.000',
+              'island_points': 12345,
+            });
+            await db.insert('streak', {'id': 1});
+            await db.insert('pets', {
+              'id': 'pet_001',
+              'species_id': 'sanpodori',
+              'nickname': 'ぴよすけ',
+              'stage': 'stage2',
+              'exp': 0,
+              'form': 'normal',
+              'is_partner': 1,
+              'created_at': '2026-12-01T00:00:00.000',
+              'updated_at': '2026-12-01T00:00:00.000',
+              'growth_stage': 'child',
+              'stage_seen': 'child',
+              'energy': 40000,
+              'affinity': 77,
+            });
+            await db.insert('island_finds', {
+              'local_date': '2026-12-09',
+              'slot': 0,
+              'area_id': 'meadow',
+              'pet_id': 'pet_001',
+              'pet_name': 'ぴよすけ',
+              'species_id': 'sanpodori',
+              'material_id': 'clover',
+              'count': 1,
+              'story': 'むかしの探索',
+              'created_at': '2026-12-09T10:00:00.000',
+            });
+          },
+        ),
+      );
+      await old.close();
+      final db = await open();
+      final r = db.reader;
+      expect((await r.rawQuery('PRAGMA main.user_version')).first.values.first,
+          DbSchema.gameVersion);
+      final pet = (await r.query('pets')).single;
+      expect(pet['energy'], 40000);
+      expect(pet['affinity'], 77);
+      expect((await r.query('meta')).single['island_points'], 12345);
+      final find = (await r.query('island_finds')).single;
+      expect(find['story'], 'むかしの探索');
+      expect(find['boost'], isNull);
+      expect(await count(r, 'special_items'), 0);
+      expect(await count(r, 'item_boosts'), 0);
     });
 
     test('2 回目に開いたときは作り直さない（同じ組の ID・データが残る）', () async {

@@ -9,6 +9,7 @@ import '../providers/ad_providers.dart';
 import '../providers/growth_providers.dart';
 import '../providers/providers.dart';
 import 'island/island_items.dart';
+import 'items/special_items_view.dart';
 import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
 import '../../data/models/food.dart';
@@ -91,7 +92,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
         if (didPop) _onLeave();
       },
       child: DefaultTabController(
-        length: islandTab ? 2 : 1,
+        length: islandTab ? 3 : 1,
         child: Scaffold(
           appBar: AppBar(
             title: const Text('もちもの'),
@@ -101,6 +102,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     tabs: [
                       Tab(text: '食材'),
                       Tab(text: '島の素材'),
+                      // 特殊アイテム（Phase 4d）
+                      Tab(text: 'どうぐ'),
                     ],
                   )
                 : null,
@@ -248,8 +251,11 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     );
   }
 
-  Widget _withIslandTab(bool on, Widget foods) =>
-      on ? TabBarView(children: [foods, const IslandItemsView()]) : foods;
+  Widget _withIslandTab(bool on, Widget foods) => on
+      ? TabBarView(
+          children: [foods, const IslandItemsView(), const SpecialItemsView()],
+        )
+      : foods;
 
   void _showStageUpDialog(BuildContext context, Pet pet) {
     final config = PetStageConfig.forStage(pet.stage);

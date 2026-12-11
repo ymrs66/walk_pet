@@ -7,6 +7,7 @@ import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
 import '../../domain/island/island.dart';
+import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/services/ad_policy.dart';
 import '../../domain/services/streak_service.dart';
@@ -32,6 +33,8 @@ class GameSnapshot {
     this.island = const IslandState(),
     this.islandFinds = const [],
     this.islandItems = const {},
+    this.specialItems = const {},
+    this.boosts = const [],
   });
 
   final Pet pet;
@@ -66,6 +69,12 @@ class GameSnapshot {
 
   /// 持っている探索素材（食材とは別）
   final Map<String, int> islandItems;
+
+  /// 持っている特殊アイテム（Phase 4d。食材・探索素材とは別）
+  final Map<String, int> specialItems;
+
+  /// 使用中の効果と、終わったことをまだ知らせていない効果
+  final List<ActiveBoost> boosts;
 
   /// パートナーの育成の状態。旧データで動くときは旧 EXP の段階から作る（表示だけ）
   PetGrowth get growth {
@@ -103,6 +112,8 @@ class GameSnapshot {
     island: island,
     islandFinds: islandFinds,
     islandItems: islandItems,
+    specialItems: specialItems,
+    boosts: boosts,
   );
 }
 
@@ -255,6 +266,24 @@ abstract class GameStore {
   /// 探索素材を使う（たべもの・おくりもの）。使えなければ null
   Future<IslandUseResult?> useIslandItem(String itemId, String petId) async =>
       null;
+
+  /// 特殊アイテムを使う（Phase 4d）。[stepsConfirmed]：直前の同期で今日の歩数を確認できた
+  Future<ItemUseResult> useSpecialItem(
+    String itemId, {
+    required bool stepsConfirmed,
+  }) async => const ItemUseResult(ItemUseStatus.none);
+
+  /// 終わった効果を知らせた
+  Future<void> markBoostEndsSeen() async {}
+
+  /// 特殊アイテムを足す（開発用データ）
+  Future<void> debugAddSpecialItem(String id, int n) async {}
+
+  /// 実際に歩いた扱いの仮想の歩数（開発用データ。健康データには書かない）。ブースト・探索ポイントの確認用
+  Future<void> debugWalk(int steps) async {}
+
+  /// 使用中の効果をすべて終わらせる（開発用データ）
+  Future<void> debugEndBoosts() async {}
 
   /// 島の住人をなでる（1 日の上限まで、なかよし度 +1）。増えたら true
   Future<bool> touchResident(String petId) async => false;

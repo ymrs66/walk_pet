@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/island/island.dart';
+import '../../../domain/items/special_items.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../providers/growth_providers.dart';
@@ -210,6 +211,13 @@ class _FindCard extends StatelessWidget {
                         const _Chip('でこぼこ', color: Color(0xFFE6DAFF)),
                       if (kind == IslandEventKind.together)
                         const _Chip('いっしょ', color: Color(0xFFDDF2DD)),
+                      // この回に効いたどうぐ（Phase 4d）
+                      for (final id in (find.boost ?? '').split(','))
+                        if (SpecialItems.byId(id) case final item?)
+                          _Chip(
+                            '${item.emoji} ${item.name}',
+                            color: const Color(0xFFFFF1C9),
+                          ),
                     ],
                   ),
                 ],

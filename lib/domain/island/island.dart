@@ -465,6 +465,8 @@ class ExplorationFind {
     this.eventKind,
     this.event,
     this.abilityUsed = false,
+    this.rareBoosted = false,
+    this.extraByItem = 0,
   });
   final int slot;
   final String areaId;
@@ -488,6 +490,12 @@ class ExplorationFind {
   /// 種族の得意がはたらいた
   final bool abilityUsed;
 
+  /// めずらしい物が出やすくなるアイテム（しあわせのクローバー）が効いた回
+  final bool rareBoosted;
+
+  /// 素材を増やすアイテム（おみやげバッグ）で増えた数（[count] に含む）
+  final int extraByItem;
+
   bool get rare => IslandCatalog.material(materialId).rare;
 }
 
@@ -506,6 +514,10 @@ class IslandExploration {
     int fromSlot = 0,
     double eventChance = IslandBalance.eventChance,
     IslandConfig config = IslandConfig.current,
+    int rareBoostSlots = 0,
+    double rareBoost = 0,
+    int extraSlots = 0,
+    int extraCount = 0,
   }) {
     final team = explorers.where((e) => e.canExplore).toList();
     final areas = IslandCatalog.areas
@@ -514,6 +526,11 @@ class IslandExploration {
     if (team.isEmpty || areas.isEmpty) return const [];
     final out = <ExplorationFind>[];
     for (var slot = fromSlot; slot < config.slotsFor(steps); slot++) {
+      // アイテムの効果（Phase 4d）：この呼び出しで新しく作る回の先頭から。
+      // 乱数の引き方は変えない（効果があってもなくても、同じ回の担当・エリアは同じ）
+      final made = slot - fromSlot;
+      final boost = made < rareBoostSlots ? rareBoost : 0.0;
+      final bag = made < extraSlots ? extraCount : 0;
       final r = _Rng('$date#$slot');
       final area = areas[r.nextInt(areas.length)];
       // その場所が好きな子がいれば、その子が行きやすい
@@ -567,10 +584,12 @@ class IslandExploration {
           .toList();
       final String material;
       var lostWay = false;
-      if (rares.isNotEmpty && roll < base + eventRare + skill) {
+      if (rares.isNotEmpty && roll < base + eventRare + skill + boost) {
         material = rares.first;
         lostWay = roll >= base && roll < base + eventRare;
-        if (roll >= base + eventRare) abilityUsed = true;
+        if (roll >= base + eventRare && roll < base + eventRare + skill) {
+          abilityUsed = true;
+        }
       } else {
         final foods = normals
             .where((m) => IslandCatalog.material(m).use == MaterialUse.food)
@@ -581,6 +600,7 @@ class IslandExploration {
         }
         material = normals[r.nextInt(normals.length)];
       }
+      count += bag;
       final m = IslandCatalog.material(material);
       final event = mate == null
           ? null
@@ -599,6 +619,8 @@ class IslandExploration {
           eventKind: kind,
           event: event,
           abilityUsed: abilityUsed,
+          rareBoosted: made < rareBoostSlots,
+          extraByItem: bag,
           story: IslandStory.compose(
             area: area,
             name: who.name,
@@ -714,6 +736,7 @@ class IslandFindRecord {
     this.mateName,
     this.eventKind,
     this.abilityUsed = false,
+    this.boost,
   });
   final String date;
   final int slot;
@@ -728,6 +751,9 @@ class IslandFindRecord {
   final String? mateName;
   final IslandEventKind? eventKind;
   final bool abilityUsed;
+
+  /// この回に効いたアイテムの ID（カンマ区切り。なければ null）
+  final String? boost;
 }
 
 /// 受け取った結果（受け取りの表示用）

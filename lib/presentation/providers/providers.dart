@@ -14,6 +14,7 @@ import '../../data/db/legacy_migrator.dart';
 import '../../data/store/game_store.dart';
 import '../../data/db/dev_sandbox.dart';
 import '../../domain/island/island.dart';
+import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
 import '../../data/store/legacy_game_store.dart';
 import '../../core/config/debug_config.dart';
@@ -590,6 +591,45 @@ class GameActions {
 
   Future<void> devResetIsland() async {
     if (_devEditable) await _store.debugResetIsland();
+  }
+
+  // =============================================================
+  // 特殊アイテム（Phase 4d）
+  // =============================================================
+
+  /// 特殊アイテムを使う。歩数・探索に効く物は、先に同期して「ここまでの歩数」を効果なしで反映してから
+  /// 始める（使う前の歩数には効かない）。今日の歩数を確認できなかった（未許可・取得の失敗）ときは、
+  /// あしたの歩数から効く（安全側）。開発用データでは仮想の歩数で確かめるため、今日から効かせる
+  Future<ItemUseResult> useSpecialItem(String itemId) async {
+    final item = SpecialItems.byId(itemId);
+    if (item == null) return const ItemUseResult(ItemUseStatus.none);
+    var confirmed = true;
+    if (!item.effect.instant) {
+      final outcome = await _ref
+          .read(stepSyncCoordinatorProvider)
+          .sync(SyncReason.manual);
+      confirmed =
+          _devEditable ||
+          (_ref.read(healthPermissionProvider).canReadSteps &&
+              outcome.succeeded);
+    }
+    return _store.useSpecialItem(itemId, stepsConfirmed: confirmed);
+  }
+
+  /// 終わった効果を知らせた
+  Future<void> markBoostEndsSeen() => _store.markBoostEndsSeen();
+
+  /// 開発用データのときだけ：特殊アイテムを足す・仮想の歩数（歩いた扱い）・効果を終わらせる
+  Future<void> devAddSpecialItem(String id, int n) async {
+    if (_devEditable) await _store.debugAddSpecialItem(id, n);
+  }
+
+  Future<void> devWalk(int steps) async {
+    if (_devEditable) await _store.debugWalk(steps);
+  }
+
+  Future<void> devEndBoosts() async {
+    if (_devEditable) await _store.debugEndBoosts();
   }
 
   /// 島のできごとをまとめて受け取る。DB の中で 1 回だけ付与する（連打しても二重にならない）

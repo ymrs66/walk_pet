@@ -413,6 +413,10 @@ void main() {
       // 版 4・5（島）の分も消して、版 2 の DB にそろえる（版 4・5 を足したので）
       await raw.execute('DROP TABLE island_areas');
       await raw.execute('DROP TABLE island_finds');
+      // 版 6（Phase 4d・特殊アイテム）の分も消す（版 6 を足したので）
+      await raw.execute('DROP TABLE special_items');
+      await raw.execute('DROP TABLE item_boosts');
+      await raw.execute('DROP TABLE boost_grants');
       await raw.execute('DROP TABLE island_items');
       await raw.execute('ALTER TABLE meta DROP COLUMN island_points');
       await raw.execute('ALTER TABLE health.energy_grants DROP COLUMN applied');

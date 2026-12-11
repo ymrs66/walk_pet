@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 5;
+  static const gameVersion = 6;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -159,6 +159,49 @@ CREATE TABLE island_items (
 )''',
   ];
 
+  /// ゲーム用 DB（版 6、Phase 4d）：特殊アイテム・ブースト。表と列を足すだけ。
+  /// - `special_items`：持っている特殊アイテムの数（食材・探索素材とは別）。
+  /// - `item_boosts`：使った効果。同じ種類（effect）は同時に 1 つだけ（終わっていない行は 1 行）。
+  ///   `used` は効いた歩数・回数。`start_date` より前の日の歩数には効かない。
+  /// - `boost_grants`：ブーストで追加した分の記録（実際に歩いた分・補填・開発用とは別）。
+  /// - `island_finds.boost`：その回の結果に効いたアイテム（表示用。作った結果はあとから変えない）。
+  static const gameV6 = <String>[
+    '''
+CREATE TABLE special_items (
+  item_id TEXT PRIMARY KEY,
+  count INTEGER NOT NULL CHECK (count >= 0)
+)''',
+    '''
+CREATE TABLE item_boosts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  item_id TEXT NOT NULL,
+  effect TEXT NOT NULL,
+  pet_id TEXT,
+  start_date TEXT NOT NULL,
+  total INTEGER NOT NULL CHECK (total > 0),
+  used INTEGER NOT NULL DEFAULT 0,
+  rate INTEGER NOT NULL,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  end_seen INTEGER NOT NULL DEFAULT 0,
+  CHECK (used >= 0 AND used <= total)
+)''',
+    'CREATE UNIQUE INDEX item_boosts_one_active ON item_boosts (effect) '
+        'WHERE ended_at IS NULL',
+    '''
+CREATE TABLE boost_grants (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  boost_id INTEGER NOT NULL,
+  target TEXT NOT NULL CHECK (target IN ('energy', 'island_points', 'island_find')),
+  pet_id TEXT,
+  local_date TEXT,
+  base INTEGER NOT NULL CHECK (base >= 0),
+  extra INTEGER NOT NULL CHECK (extra >= 0),
+  created_at TEXT NOT NULL
+)''',
+    'ALTER TABLE island_finds ADD COLUMN boost TEXT',
+  ];
+
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[
     '''
@@ -217,5 +260,8 @@ CREATE TABLE health.energy_grants (
     'island_areas',
     'island_finds',
     'island_items',
+    'special_items',
+    'item_boosts',
+    'boost_grants',
   ];
 }

@@ -8,6 +8,7 @@ import '../../../core/config/ad_config.dart';
 import '../../../data/models/food.dart';
 import '../../../data/models/pet_emotion.dart';
 import '../../../domain/pets/food_taste.dart';
+import '../items/special_items_view.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/pet_lines.dart';
@@ -59,6 +60,9 @@ class _HomeTabState extends ConsumerState<HomeTab> {
 
   /// 再生済みの大よろこび（[petJoyProvider]）。作った時点のものは再生しない
   int _joySeen = 0;
+
+  /// 終わったことを知らせたどうぐの効果
+  final _endNoticed = <int>{};
 
   @override
   void initState() {
@@ -172,6 +176,32 @@ class _HomeTabState extends ConsumerState<HomeTab> {
         _say(joy.line);
       });
     }
+    // どうぐの効果が終わった（ホームが前面のときに 1 回知らせる）
+    final ended = ref
+        .watch(boostsProvider)
+        .where((b) => b.ended && !_endNoticed.contains(b.id))
+        .toList();
+    if (ended.isNotEmpty && widget.active) {
+      _endNoticed.addAll(ended.map((b) => b.id));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final names = ended
+            .map((b) {
+              final i = b.item;
+              return i == null ? b.itemId : '${i.emoji} ${i.name}';
+            })
+            .join('・');
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              key: const Key('boost-ended'),
+              content: Text('$namesの効果がおわったよ。ありがとう！'),
+            ),
+          );
+        ref.read(gameActionsProvider).markBoostEndsSeen();
+      });
+    }
     // 進化の演出（エネルギーで段階が進んでいたら、ホームが前面のときに 1 回）
     if (g.evolutionPending && !_evolving && widget.active) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -228,6 +258,8 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                           padding: EdgeInsets.only(top: 4),
                           child: PreparingBadge(label: '開発用データで動いています'),
                         ),
+                      // 使用中のどうぐ（Phase 4d。使っていなければ何も出さない）
+                      const _BoostChips(),
                       // 吹き出しとペット
                       Expanded(
                         child: LayoutBuilder(
@@ -922,3 +954,38 @@ String _tasteMark(FoodTaste t) => switch (t) {
   FoodTaste.meh => '  ちょっとにがて',
   FoodTaste.normal => '',
 };
+
+/// 使用中のどうぐ（ホームの上に小さく、残りの歩数・回数）
+class _BoostChips extends ConsumerWidget {
+  const _BoostChips();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final boosts = ref.watch(boostsProvider).where((b) => !b.ended).toList();
+    if (boosts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, left: 12, right: 12),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 6,
+        runSpacing: 4,
+        children: [
+          for (final b in boosts)
+            Container(
+              key: Key('boost-chip-${b.itemId}'),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.85),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFF2C94C)),
+              ),
+              child: Text(
+                '${b.item?.emoji ?? '✨'} ${boostRemainingText(b)}',
+                style: const TextStyle(fontSize: 11, color: Color(0xFF5A4A1E)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}

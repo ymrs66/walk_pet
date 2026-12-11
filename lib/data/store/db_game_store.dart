@@ -25,6 +25,8 @@ import '../repositories/health_repository.dart';
 import 'game_store.dart';
 import 'growth_ops.dart';
 import 'island_ops.dart';
+import 'item_ops.dart';
+import '../../domain/items/special_items.dart';
 import 'step_ledger.dart';
 
 /// SQLite で動く [GameStore]（Phase 1b 1b-4・1b-5）。
@@ -124,6 +126,8 @@ class DbGameStore extends GameStore {
       island: await IslandOps.read(t),
       islandFinds: await IslandOps.readFinds(t, today),
       islandItems: await IslandOps.readItems(t),
+      specialItems: await ItemOps.readItems(t),
+      boosts: await ItemOps.readBoosts(t),
     );
   }
 
@@ -801,6 +805,55 @@ class DbGameStore extends GameStore {
   @override
   Future<IslandUseResult?> useIslandItem(String itemId, String petId) =>
       _write('islandUse', (w) => IslandOps.useItem(w.txn, itemId, petId));
+
+  @override
+  Future<ItemUseResult> useSpecialItem(
+    String itemId, {
+    required bool stepsConfirmed,
+  }) => _write('useItem', (w) {
+    final now = AppClock.now();
+    return ItemOps.use(
+      w.txn,
+      itemId,
+      today: GameDatabase.dateString(now),
+      stepsConfirmed: stepsConfirmed,
+      now: now,
+    );
+  });
+
+  @override
+  Future<void> markBoostEndsSeen() =>
+      _write('boostSeen', (w) => ItemOps.markEndSeen(w.txn));
+
+  @override
+  Future<void> debugAddSpecialItem(String id, int n) =>
+      _write('debugSpecialItem', (w) => ItemOps.addItem(w.txn, id, n));
+
+  /// 実際に歩いた扱い（source = measured・今日）の記録を足して反映する。
+  /// 開発用データの DB にだけ書く（健康データ・ヘルスケアには書かない）。
+  /// 探索ポイント・ブーストが、ふつうに歩いたときと同じ道筋で動くのを確かめるため
+  @override
+  Future<void> debugWalk(int steps) => _write('debugWalk', (w) async {
+    final id = await GrowthOps.partnerId(w.txn);
+    if (id == null || steps <= 0) return;
+    await w.txn.insert('$_h.energy_grants', {
+      'pet_id': id,
+      'local_date': GameDatabase.dateString(AppClock.now()),
+      'source': 'measured',
+      'amount': steps,
+      'created_at': _nowIso,
+    });
+    await GrowthOps.applyEnergy(w.txn, _nowIso);
+  });
+
+  @override
+  Future<void> debugEndBoosts() => _write(
+    'debugEndBoosts',
+    (w) => w.txn.rawUpdate(
+      'UPDATE item_boosts SET ended_at = ? WHERE ended_at IS NULL',
+      [_nowIso],
+    ),
+  );
 
   @override
   Future<bool> touchResident(String petId) => _write(

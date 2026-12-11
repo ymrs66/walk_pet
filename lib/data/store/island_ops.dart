@@ -4,6 +4,8 @@ import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../db/db_schema.dart';
 import 'growth_ops.dart';
+import 'item_ops.dart';
+import '../../domain/items/special_items.dart';
 
 /// あしあと島（Phase 3 簡易版）の DB 操作。すべてトランザクションの中で呼ぶ。
 ///
@@ -136,6 +138,11 @@ class IslandOps {
       columns: ['area_id', 'unlocked_at'],
     );
     final now = currentAreas ? (await read(t)).unlocked : null;
+    // 特殊アイテム（Phase 4d）：これから作る回にだけ効く（作った回は変えない）
+    final boosts = [
+      for (final b in await ItemOps.activeFindBoosts(t))
+        Map<String, Object?>.of(b),
+    ];
     var made = 0;
     for (final date in steps.keys.toList()..sort()) {
       final have =
@@ -168,6 +175,21 @@ class IslandOps {
               stage: GrowthStage.values.byName(p['growth_stage'] as String),
             ),
       ];
+      Map<String, Object?>? usable(SpecialEffect e) {
+        for (final b in boosts) {
+          if (b['effect'] == e.name &&
+              (b['used'] as int) < (b['total'] as int) &&
+              date.compareTo(b['start_date'] as String) >= 0) {
+            return b;
+          }
+        }
+        return null;
+      }
+
+      final clover = usable(SpecialEffect.rareBoost);
+      final bag = usable(SpecialEffect.extraMaterial);
+      int left(Map<String, Object?>? b) =>
+          b == null ? 0 : (b['total'] as int) - (b['used'] as int);
       final finds = IslandExploration.explore(
         date: date,
         steps: steps[date]!,
@@ -175,14 +197,18 @@ class IslandOps {
         explorers: team,
         fromSlot: have,
         eventChance: eventChance,
+        rareBoostSlots: left(clover),
+        rareBoost: clover == null ? 0 : (clover['rate'] as int) / 100,
+        extraSlots: left(bag),
+        extraCount: bag == null ? 0 : bag['rate'] as int,
       );
       for (final f in finds) {
         made +=
             await t.rawInsert(
                   'INSERT OR IGNORE INTO island_finds (local_date, slot, area_id, '
                   'pet_id, pet_name, species_id, mate_id, mate_name, event_kind, '
-                  'material_id, count, ability, story, created_at) '
-                  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                  'material_id, count, ability, story, created_at, boost) '
+                  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                   [
                     date,
                     f.slot,
@@ -198,14 +224,51 @@ class IslandOps {
                     f.abilityUsed ? 1 : 0,
                     f.story,
                     nowIso,
+                    _boostLabel(f, clover, bag),
                   ],
                 ) >
                 0
             ? 1
             : 0;
       }
+      final boostedRare = finds.where((f) => f.rareBoosted).toList();
+      if (clover != null && boostedRare.isNotEmpty) {
+        await ItemOps.consumeFinds(
+          t,
+          clover,
+          boostedRare.length,
+          date,
+          boostedRare.where((f) => f.rare).length,
+          nowIso,
+        );
+        clover['used'] = (clover['used'] as int) + boostedRare.length;
+      }
+      final bagged = finds.where((f) => f.extraByItem > 0).toList();
+      if (bag != null && bagged.isNotEmpty) {
+        await ItemOps.consumeFinds(
+          t,
+          bag,
+          bagged.length,
+          date,
+          bagged.fold(0, (n, f) => n + f.extraByItem),
+          nowIso,
+        );
+        bag['used'] = (bag['used'] as int) + bagged.length;
+      }
     }
     return made;
+  }
+
+  static String? _boostLabel(
+    ExplorationFind f,
+    Map<String, Object?>? clover,
+    Map<String, Object?>? bag,
+  ) {
+    final ids = [
+      if (f.rareBoosted && clover != null) clover['item_id'] as String,
+      if (f.extraByItem > 0 && bag != null) bag['item_id'] as String,
+    ];
+    return ids.isEmpty ? null : ids.join(',');
   }
 
   /// 島のできごと：直近 7 日の分と、まだ受け取っていない分（新しい日が先）
@@ -236,6 +299,7 @@ class IslandOps {
             mateName: r['mate_name'] as String?,
             eventKind: IslandEventKind.values.asNameMap()[r['event_kind']],
             abilityUsed: r['ability'] == 1,
+            boost: r['boost'] as String?,
           ),
     ];
   }
