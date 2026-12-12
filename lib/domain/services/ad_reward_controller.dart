@@ -34,12 +34,17 @@ class AdRewardController {
     required this.gate,
     required this.shower,
     required int Function() remaining,
-  }) : _remaining = remaining;
+    bool Function()? specialItemsAllowed,
+  }) : _remaining = remaining,
+       _specialItemsAllowed = specialItemsAllowed ?? (() => false);
 
   final GameStore store;
   final FullScreenAdGate gate;
   final RewardedShower shower;
   final int Function() _remaining;
+
+  /// 特殊アイテムの広告報酬を使ってよいか（Phase 4k）。既定は使えない
+  final bool Function() _specialItemsAllowed;
 
   /// 後から届いた報酬を渡した結果（表示中の画面がメッセージを出す）
   void Function(RewardFlowResult result)? onLateResult;
@@ -58,10 +63,21 @@ class AdRewardController {
     ),
   );
 
-  /// 動画を見る（[placement] は `home`・`inventory`）
-  Future<RewardFlowResult> watch(String placement) async {
+  /// 動画を見る（[placement] は `home`・`inventory`・`special_items`）。
+  ///
+  /// [specialItemId]：見る前に選んだ特殊アイテム（Phase 4k）。使ってよい場面でなければ、
+  /// 広告を表示せずに失敗にする（見たのにもらえない、をなくすため、必ず表示の前に確かめる）
+  Future<RewardFlowResult> watch(
+    String placement, {
+    String? specialItemId,
+  }) async {
+    if (specialItemId != null &&
+        (!_specialItemsAllowed() ||
+            !RewardedRewardFlow.specialItems.contains(specialItemId))) {
+      return const RewardFlowResult(RewardFlowStatus.failed);
+    }
     _nextPlacement = placement;
-    final result = await flow.run();
+    final result = await flow.run(specialItemId: specialItemId);
     if (result.status == RewardFlowStatus.notReady) shower.loadRewarded();
     return result;
   }

@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/config/ad_config.dart';
+import '../../core/config/build_flags.dart';
+import '../../data/db/dev_sandbox.dart';
 import '../../domain/services/ad_policy.dart';
 import '../../domain/services/ad_reward_controller.dart';
 import '../../domain/services/ad_service.dart';
@@ -28,6 +30,17 @@ final rewardedShowerProvider = Provider<RewardedShower>((ref) {
   return service;
 });
 
+/// 動画で特殊アイテムをもらえるか（Phase 4k）。
+/// **ストアのポリシーの確認と公開の判断が終わるまで、開発用データ ＋ テスト広告だけ**。
+/// 本番ビルドでは `BuildFlags.devTools` が false なので、どの条件でも使えない
+final specialAdRewardsEnabledProvider = Provider<bool>(
+  (ref) =>
+      BuildFlags.devTools &&
+      DevSandbox.active.value &&
+      AdConfig.adsEnabled &&
+      AdConfig.useTestAds,
+);
+
 /// 「動画を見て食材をもらう」（1 日の上限はホームともちもので共有）
 final adRewardControllerProvider = Provider<AdRewardController>(
   (ref) => AdRewardController(
@@ -35,6 +48,7 @@ final adRewardControllerProvider = Provider<AdRewardController>(
     gate: ref.watch(fullScreenAdGateProvider),
     shower: ref.watch(rewardedShowerProvider),
     remaining: () => ref.read(adRewardsRemainingProvider),
+    specialItemsAllowed: () => ref.read(specialAdRewardsEnabledProvider),
   ),
 );
 
@@ -61,6 +75,20 @@ void refreshAdsAfterConsentChange(
   rewarded.loadRewarded();
   if (interstitial is InterstitialAdManager) interstitial.load();
 }
+
+/// インタースティシャルの表示候補を試すスイッチ（開発メニュー。最初はオフ・保存しない）
+final interstitialTrialSwitchProvider = StateProvider<bool>((ref) => false);
+
+/// 候補（[InterstitialCandidate]）で動かすか。特殊アイテムの広告と同じ条件：
+/// 開発機能のあるビルド ＋ 開発用データ ＋ テスト広告のときだけ
+final interstitialTrialProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(interstitialTrialSwitchProvider) &&
+      ref.watch(specialAdRewardsEnabledProvider),
+);
+
+/// 候補の直近の結果（開発メニューに出す）
+final interstitialTrialResultProvider = StateProvider<String?>((ref) => null);
 
 final interstitialControllerProvider = Provider<InterstitialController>(
   (ref) => InterstitialController(

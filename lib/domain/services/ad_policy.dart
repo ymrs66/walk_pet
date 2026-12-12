@@ -61,6 +61,18 @@ class AdPolicyConfig {
   static const standard = AdPolicyConfig();
 }
 
+/// インタースティシャルの表示場所の**候補**（報告書 104 §4。まだ採用していない）。
+///
+/// もちもの・図鑑・しま・きろくを [minStay] 以上見てから、ホームに戻ったとき。
+/// 開発用データ ＋ テスト広告 ＋ 開発メニューのスイッチがそろったときだけ試せる。
+/// 出してよいかの最後の判断（1 日 3 回・5 分の間隔など）は、いままでどおり [AdPolicy]。
+class InterstitialCandidate {
+  static const minStay = Duration(seconds: 20);
+
+  /// 通りすぎただけの画面では出さず、操作の回数にも数えない
+  static bool stayedEnough(Duration stay) => stay >= minStay;
+}
+
 /// 広告の履歴（SQLite の `ad_events` から作る。健康データは使わない）
 class AdHistoryStats {
   const AdHistoryStats({this.interstitialsToday = 0, this.lastFullScreenAt});

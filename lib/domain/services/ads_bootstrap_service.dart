@@ -28,7 +28,14 @@ class UmpAdConsent implements AdConsent {
   const UmpAdConsent();
 
   @override
-  Future<void> gather() {
+  Future<void> gather() async {
+    // 待つ時間の上限は、通信する「情報の更新」だけ。同意の画面を読んでいる時間は切らない
+    // （切ると、同意したのにその起動の間ずっと広告が出なくなる）
+    final updated = await _update().timeout(
+      const Duration(seconds: 30),
+      onTimeout: () => false,
+    );
+    if (!updated) return;
     final done = Completer<void>();
     void finish(FormError? e) {
       if (e != null) {
@@ -37,10 +44,21 @@ class UmpAdConsent implements AdConsent {
       if (!done.isCompleted) done.complete();
     }
 
+    ConsentForm.loadAndShowConsentFormIfRequired(finish);
+    return done.future;
+  }
+
+  Future<bool> _update() {
+    final done = Completer<bool>();
     ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(),
-      () => ConsentForm.loadAndShowConsentFormIfRequired(finish),
-      finish,
+      () {
+        if (!done.isCompleted) done.complete(true);
+      },
+      (e) {
+        debugPrint('[AdConsent] ${e.errorCode}: ${e.message}');
+        if (!done.isCompleted) done.complete(false);
+      },
     );
     return done.future;
   }
@@ -61,7 +79,7 @@ class UmpAdConsent implements AdConsent {
 
 /// 広告ブートストラップサービス（Phase 1b-Ads で同意の確認を追加）
 ///
-/// 順番：同意（UMP）→ 広告を要求してよいか確認 → iOS の ATT（初回のみ）→ AdMob の初期化。
+/// 順番：同意（UMP）→ 広告を要求してよいか確認 → iOS の ATT（まだ答えていないときだけ）→ AdMob の初期化。
 /// - 同意の取得に失敗しても、ゲームはそのまま使える（広告を出さないだけ）。
 /// - ATT で「許可しない」を選んでも、機能や報酬は変わらない。
 /// - 健康データは使わない。
@@ -79,38 +97,39 @@ class AdsBootstrapService {
   /// 設定に「広告のプライバシー設定」を出すか
   static bool get privacyOptionsRequired => _privacyOptionsRequired;
 
-  static const _prefKey = 'ads_bootstrap_done';
-
   /// 1 回の起動で 1 回だけ実行する（複数の画面から呼んでも同じ結果を待つ）。
   /// 広告を要求してよければ true。
-  static Future<bool> ensureInitialized(
-    BuildContext context, {
-    SharedPreferences? prefs,
-  }) {
+  static Future<bool> ensureInitialized(BuildContext context) {
     // 広告を使わないビルド・Android と iOS 以外（Windows のテストなど）は何もしない
     if (!AdConfig.adsEnabled || !(Platform.isAndroid || Platform.isIOS)) {
       return Future.value(false);
     }
-    return _running ??= _run(context, prefs);
+    return _running ??= _run(context);
   }
 
-  static Future<bool> _run(
-    BuildContext context,
-    SharedPreferences? prefs,
-  ) async {
-    final sp = prefs ?? await SharedPreferences.getInstance();
+  static Future<bool> _run(BuildContext context) async {
     final can = await prepare(
       consent: consent,
       beforeInit: () async {
-        if (Platform.isIOS && !(sp.getBool(_prefKey) ?? false)) {
-          if (context.mounted) await _showAttExplanationDialog(context);
-          await AppTrackingTransparency.requestTrackingAuthorization();
+        if (!Platform.isIOS) return;
+        final status =
+            await AppTrackingTransparency.trackingAuthorizationStatus;
+        if (!shouldAskAtt(
+          undecided: status == TrackingStatus.notDetermined,
+          tcf: await _readTcf(),
+        )) {
+          return;
         }
+        if (context.mounted) await _showAttExplanationDialog(context);
+        await AppTrackingTransparency.requestTrackingAuthorization();
       },
       initSdk: () async {
         // 広告の内容の上限は、初期化より前・どの広告の要求よりも前に設定する
         await MobileAds.instance.updateRequestConfiguration(
-          RequestConfiguration(maxAdContentRating: AdConfig.maxAdContentRating),
+          RequestConfiguration(
+            maxAdContentRating: AdConfig.maxAdContentRating,
+            testDeviceIds: AdConfig.testDeviceIds,
+          ),
         );
         await MobileAds.instance.initialize();
       },
@@ -121,9 +140,37 @@ class AdsBootstrapService {
     } catch (_) {
       _privacyOptionsRequired = false;
     }
-    if (can) await sp.setBool(_prefKey, true);
     debugPrint('[AdsBootstrap] 広告の要求: $can (testAds=${AdConfig.useTestAds})');
     return can;
+  }
+
+  /// iOS の「追跡の許可」を聞くか。
+  ///
+  /// - 聞くのは、端末の状態が「まだ答えていない」ときだけ（アプリ側の記録には頼らない。
+  ///   機種変更でアプリの設定だけが戻っても、新しい端末で正しく聞ける）
+  /// - 欧州などの同意の画面で「端末への保存・読み出し」（IAB TCF の目的 1）を断った人には、
+  ///   重ねて聞かない。同意の記録（[tcf]）が読めないときは、聞く
+  static bool shouldAskAtt({
+    required bool undecided,
+    ({int? gdprApplies, String? purposes})? tcf,
+  }) {
+    if (!undecided) return false;
+    if (tcf == null || tcf.gdprApplies != 1) return true;
+    return tcf.purposes?.startsWith('1') ?? false;
+  }
+
+  /// UMP が端末に残す同意の記録（IAB TCF の決まった名前。前置きのない名前なので Async で読む）
+  static Future<({int? gdprApplies, String? purposes})?> _readTcf() async {
+    try {
+      final p = SharedPreferencesAsync();
+      return (
+        gdprApplies: await p.getInt('IABTCF_gdprApplies'),
+        purposes: await p.getString('IABTCF_PurposeConsents'),
+      );
+    } catch (e) {
+      debugPrint('[AdsBootstrap] 同意の記録が読めない: $e');
+      return null;
+    }
   }
 
   /// 同意 → 確認 → 初期化の順番（SDK に依存しない部分。テストする）
@@ -131,7 +178,8 @@ class AdsBootstrapService {
     required AdConsent consent,
     required Future<void> Function() initSdk,
     Future<void> Function()? beforeInit,
-    Duration timeout = const Duration(seconds: 30),
+    // 同意の画面を読む時間を含む。画面が返ってこないときの、最後の歯止め
+    Duration timeout = const Duration(minutes: 10),
   }) async {
     try {
       await consent.gather().timeout(timeout);

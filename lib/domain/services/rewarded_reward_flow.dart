@@ -84,7 +84,10 @@ class RewardFlowResult {
   /// 受け取った食材のID（granted のときだけ）
   final String? foodId;
 
-  const RewardFlowResult(this.status, [this.foodId]);
+  /// 受け取った特殊アイテムのID（Phase 4k。選んで見たときだけ）
+  final String? specialItemId;
+
+  const RewardFlowResult(this.status, [this.foodId, this.specialItemId]);
 }
 
 /// 動画で食材をもらう流れ（Phase 1a 手順12、Phase 1b で視聴ごとの ID を追加）
@@ -99,6 +102,14 @@ class RewardedRewardFlow {
   /// もらえる食材（変わらず、ふつうの食材3種からランダム）
   static const rewardFoods = ['kinomi', 'ninjin', 'osakana'];
 
+  /// 動画で選べる特殊アイテム（Phase 4k）。どれも「ゲームの中だけで使える・譲れない」もの。
+  /// 選んだ物を必ず渡す（ランダムではない）
+  static const specialItems = [
+    'boost_shoes',
+    'friendship_berry',
+    'souvenir_bag',
+  ];
+
   /// 今日まだ見られるか
   final bool Function() canWatch;
 
@@ -111,6 +122,9 @@ class RewardedRewardFlow {
   final math.Random _random;
   final String Function() _newSessionId;
 
+  /// 視聴ごとの、見る前に選んだ特殊アイテム（後から届いた報酬でも、その視聴で選んだ物を渡す）
+  final Map<String, String> _chosen = {};
+
   bool _running = false;
   String? _lastSessionId;
 
@@ -120,16 +134,20 @@ class RewardedRewardFlow {
     required this.grant,
     math.Random? random,
     String Function()? newSessionId,
-  })  : _random = random ?? math.Random(),
-        _newSessionId = newSessionId ?? _randomId;
+  }) : _random = random ?? math.Random(),
+       _newSessionId = newSessionId ?? _randomId;
 
   static String _randomId() {
     final r = math.Random.secure();
-    return List.generate(16, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'))
-        .join();
+    return List.generate(
+      16,
+      (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
   }
 
-  Future<RewardFlowResult> run() async {
+  /// [specialItemId]：見る前に選んだ特殊アイテム（null ならこれまでどおり食材からランダム）
+  Future<RewardFlowResult> run({String? specialItemId}) async {
+    assert(specialItemId == null || specialItems.contains(specialItemId));
     if (_running) return const RewardFlowResult(RewardFlowStatus.busy);
     if (!canWatch()) {
       return const RewardFlowResult(RewardFlowStatus.limitReached);
@@ -138,6 +156,7 @@ class RewardedRewardFlow {
     try {
       final sessionId = _newSessionId();
       _lastSessionId = sessionId;
+      if (specialItemId != null) _chosen[sessionId] = specialItemId;
       final outcome = await showAd(sessionId);
       switch (outcome) {
         case RewardedAdOutcome.notReady:
@@ -165,6 +184,19 @@ class RewardedRewardFlow {
       _grant(sessionId);
 
   Future<RewardFlowResult> _grant(String sessionId) async {
+    final special = _chosen[sessionId];
+    if (special != null) {
+      return switch (await grant(sessionId, special)) {
+        AdGrantResult.granted => RewardFlowResult(
+          RewardFlowStatus.granted,
+          null,
+          special,
+        ),
+        AdGrantResult.duplicate => const RewardFlowResult(
+          RewardFlowStatus.alreadyGranted,
+        ),
+      };
+    }
     final foodId = rewardFoods[_random.nextInt(rewardFoods.length)];
     switch (await grant(sessionId, foodId)) {
       case AdGrantResult.granted:
