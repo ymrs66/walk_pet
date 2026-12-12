@@ -640,11 +640,15 @@ class DbGameStore extends GameStore {
       final last = await t.rawQuery(
         "SELECT created_at FROM ad_events WHERE format IN ('interstitial', 'rewarded') AND event IN ('shown', 'dismissed', 'clock_reset') ORDER BY id DESC LIMIT 1",
       );
+      final lastAd = await t.rawQuery(
+        "SELECT created_at FROM ad_events WHERE format = 'interstitial' AND event IN ('shown', 'dismissed', 'clock_reset') ORDER BY id DESC LIMIT 1",
+      );
+      DateTime? at(List<Map<String, Object?>> r) =>
+          r.isEmpty ? null : DateTime.parse(r.first['created_at'] as String);
       return AdHistoryStats(
         interstitialsToday: count.first['n'] as int,
-        lastFullScreenAt: last.isEmpty
-            ? null
-            : DateTime.parse(last.first['created_at'] as String),
+        lastFullScreenAt: at(last),
+        lastInterstitialAt: at(lastAd),
       );
     });
     return r.value;

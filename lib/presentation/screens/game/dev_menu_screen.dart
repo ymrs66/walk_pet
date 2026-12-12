@@ -380,7 +380,9 @@ class DevMenuScreen extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text('全画面広告の表示候補を試す（テスト広告）'),
                 subtitle: Text(
-                  '20 秒以上見た画面からホームに戻ったとき。1 日 3 回・5 分の間隔は同じ\n'
+                  '20 秒以上見た画面からホームに戻ったとき。操作時間が合計 5 分から 1 回、'
+                  '合計 20 分・前回から 30 分で 2 回目（1 日 2 回まで）\n'
+                  '今日の操作時間：${_mmss(ref.read(adUsageTrackerProvider).usage.playToday)}\n'
                   '直近：${ref.watch(interstitialTrialResultProvider) ?? 'なし'}',
                   style: const TextStyle(fontSize: 12),
                 ),
@@ -748,3 +750,5 @@ class _SoundSectionState extends ConsumerState<_SoundSection> {
     );
   }
 }
+
+String _mmss(Duration d) => '${d.inMinutes} 分 ${d.inSeconds % 60} 秒';

@@ -19,9 +19,14 @@ final fullScreenAdGateProvider = Provider<FullScreenAdGate>(
 );
 
 /// アプリの使い方（インストール日・開いた回数・今回の利用・対象の操作）
-final adUsageTrackerProvider = Provider<AdUsageTracker>(
-  (ref) => AdUsageTracker(ref.watch(sharedPreferencesProvider)),
-);
+final adUsageTrackerProvider = Provider<AdUsageTracker>((ref) {
+  final tracker = AdUsageTracker(ref.watch(sharedPreferencesProvider));
+  // 広告を見ている時間は、操作時間に入れない
+  final showing = ref.watch(fullScreenAdGateProvider).showing;
+  showing.addListener(tracker.stopPlay);
+  ref.onDispose(() => showing.removeListener(tracker.stopPlay));
+  return tracker;
+});
 
 /// リワード広告の読み込み・表示（ホームともちもので 1 つを共有）
 final rewardedShowerProvider = Provider<RewardedShower>((ref) {

@@ -45,12 +45,14 @@ void main() {
       int opens = 5,
       Duration session = const Duration(minutes: 2),
       int actions = 3,
+      Duration play = const Duration(minutes: 5),
       DateTime? resumedAt,
     }) => AdUsage(
       firstUseDate: firstUse,
       openCount: opens,
       sessionStart: now.subtract(session),
       actionsToday: actions,
+      playToday: play,
       resumedAt: resumedAt,
     );
 
@@ -125,12 +127,34 @@ void main() {
       );
     });
 
-    test('1 日 3 回で止まる', () {
-      expect(check(h: const AdHistoryStats(interstitialsToday: 2)), isNull);
+    test('1 回目：今日の操作時間 4 分 59 秒 → 出さない、5 分 → 出す', () {
       expect(
-        check(h: const AdHistoryStats(interstitialsToday: 3)),
-        AdBlock.dailyLimit,
+        check(u: usage(play: const Duration(minutes: 4, seconds: 59))),
+        AdBlock.shortPlay,
       );
+      expect(check(u: usage(play: const Duration(minutes: 5))), isNull);
+    });
+
+    test('2 回目：操作時間 20 分以上 ＋ 前回から 30 分以上の両方がいる。3 回目はない', () {
+      AdBlock? second(Duration play, Duration since, {int shown = 1}) {
+        final at = now.subtract(since);
+        return check(
+          u: usage(play: play),
+          h: AdHistoryStats(
+            interstitialsToday: shown,
+            lastFullScreenAt: at,
+            lastInterstitialAt: at,
+          ),
+        );
+      }
+
+      const m = Duration(minutes: 1);
+      expect(second(m * 19, m * 40), AdBlock.shortPlay);
+      expect(second(m * 40, m * 29), AdBlock.interval);
+      expect(second(m * 20, m * 30), isNull);
+      expect(second(m * 300, m * 300, shown: 2), AdBlock.dailyLimit);
+      // 日付をまたいでも、前の日のインタースティシャルから 30 分は空ける
+      expect(second(m * 10, m * 29, shown: 0), AdBlock.interval);
     });
 
     test('時刻が前回の表示より前（時刻を戻した）→ 出さない', () {
@@ -217,6 +241,69 @@ void main() {
     });
   });
 
+  group('操作時間（画面に触れている間の、その日の合計）', () {
+    late SharedPreferences prefs;
+    late AdUsageTracker t;
+    setUp(() async {
+      prefs = await preparePrefs();
+      t = AdUsageTracker(prefs);
+    });
+    void play(int sec, {int every = 10}) {
+      t.touch();
+      for (var i = 0; i < sec ~/ every; i++) {
+        clock.advance(Duration(seconds: every));
+        t.touch();
+      }
+    }
+
+    test('触れている間を足す。置いたままは 60 秒まで。再起動しても続く', () {
+      play(120);
+      expect(t.usage.playToday, const Duration(minutes: 2));
+      clock.advance(const Duration(minutes: 25));
+      t.touch();
+      expect(t.usage.playToday, const Duration(minutes: 3));
+      expect(
+        AdUsageTracker(prefs).usage.playToday,
+        const Duration(minutes: 3),
+      );
+    });
+
+    test('アプリを離れている間・広告の間は足さない。日付が変わると 0', () async {
+      play(60);
+      t.onPaused();
+      clock.advance(const Duration(minutes: 5));
+      await t.onResumed();
+      play(60);
+      expect(t.usage.playToday, const Duration(minutes: 2));
+      final c = await _adContainer(prefs);
+      final tracker = c.read(adUsageTrackerProvider);
+      tracker.touch();
+      c.read(fullScreenAdGateProvider).tryAcquire();
+      clock.advance(const Duration(seconds: 30));
+      c.read(fullScreenAdGateProvider).release();
+      tracker.touch();
+      expect(tracker.usage.playToday, const Duration(minutes: 2));
+      clock.nextDay();
+      expect(tracker.usage.playToday, Duration.zero);
+      tracker.touch();
+      expect(tracker.usage.playToday, Duration.zero);
+    });
+
+    test('連打しても、時間は実際にたった分だけ', () {
+      for (var i = 0; i < 500; i++) {
+        t.touch();
+      }
+      expect(t.usage.playToday, Duration.zero);
+    });
+
+    test('時刻を戻しても減らない・増えない', () {
+      play(60);
+      clock.setTo(clock.now.subtract(const Duration(minutes: 30)));
+      t.touch();
+      expect(t.usage.playToday, const Duration(minutes: 1));
+    });
+  });
+
   test('FullScreenAdGate：表示中にもう 1 つは断る', () {
     final g = FullScreenAdGate();
     expect(g.tryAcquire(), isTrue);
@@ -240,6 +327,12 @@ void main() {
       );
     }
 
+    /// その日の操作時間を置く（数え方は別のテストで確かめる）
+    Future<void> setPlay(Duration d) async {
+      await prefs.setString('ad_play_date', AdPolicy.dateString(clock.now));
+      await prefs.setInt('ad_play_ms', d.inMilliseconds);
+    }
+
     InterstitialController controller() => InterstitialController(
       store: c.read(gameStoreProvider),
       tracker: tracker,
@@ -260,6 +353,7 @@ void main() {
       tracker = AdUsageTracker(prefs);
       await tracker.onLaunch();
       clock.advance(const Duration(minutes: 2));
+      await setPlay(const Duration(hours: 1));
       for (var i = 0; i < 3; i++) {
         await tracker.recordAction();
       }
@@ -283,24 +377,24 @@ void main() {
       expect(tracker.usage.actionsToday, 0);
     });
 
-    test('5 分の間隔・1 日 3 回。再起動しても回数と時刻は残る。日付が変わると戻る', () async {
+    test('30 分の間隔・1 日 2 回。再起動しても回数と時刻は残る。日付が変わると戻る', () async {
       final ctl = controller();
       expect(await ctl.maybeShow(placement: 'p'), isNull);
       await act3();
-      clock.advance(const Duration(minutes: 4));
+      clock.advance(const Duration(minutes: 29));
       expect(await ctl.maybeShow(placement: 'p'), AdBlock.interval);
       clock.advance(const Duration(minutes: 1));
+      await setPlay(const Duration(minutes: 19));
+      expect(await ctl.maybeShow(placement: 'p'), AdBlock.shortPlay);
+      await setPlay(const Duration(minutes: 20));
       expect(await ctl.maybeShow(placement: 'p'), isNull);
       await act3();
-      clock.advance(const Duration(minutes: 5));
-      expect(await ctl.maybeShow(placement: 'p'), isNull);
-      await act3();
-      clock.advance(const Duration(minutes: 5));
+      clock.advance(const Duration(minutes: 30));
       // 再起動
       await closeDbContainer(c);
       await openApp();
       expect(await controller().maybeShow(placement: 'p'), AdBlock.dailyLimit);
-      expect(ad.shows, 3);
+      expect(ad.shows, 2);
       clock.setTo(DateTime(2026, 12, 11, 9));
       final t2 = AdUsageTracker(prefs);
       await t2.onLaunch();
@@ -309,6 +403,8 @@ void main() {
         await t2.recordAction();
       }
       tracker = t2;
+      expect(await controller().maybeShow(placement: 'p'), AdBlock.shortPlay);
+      await setPlay(const Duration(minutes: 5));
       expect(await controller().maybeShow(placement: 'p'), isNull);
     });
 
@@ -333,7 +429,7 @@ void main() {
       expect(await controller().maybeShow(placement: 'p'), isNull);
     });
 
-    test('時刻を戻した：今の時刻に置き直し、そこから 5 分は出さない', () async {
+    test('時刻を戻した：今の時刻に置き直し、そこから 30 分は出さない', () async {
       expect(await controller().maybeShow(placement: 'p'), isNull);
       await act3();
       clock.setTo(clock.now.subtract(const Duration(hours: 3)));
@@ -343,7 +439,7 @@ void main() {
       );
       clock.advance(const Duration(minutes: 4));
       expect(await controller().maybeShow(placement: 'p'), AdBlock.interval);
-      clock.advance(const Duration(minutes: 1));
+      clock.advance(const Duration(minutes: 26));
       expect(await controller().maybeShow(placement: 'p'), isNull);
     });
 
@@ -383,10 +479,10 @@ void main() {
 
     test('データを初期化しても 1 日の回数は戻らない', () async {
       final ctl = controller();
-      for (var i = 0; i < 3; i++) {
+      for (var i = 0; i < 2; i++) {
         expect(await ctl.maybeShow(placement: 'p'), isNull);
         await act3();
-        clock.advance(const Duration(minutes: 5));
+        clock.advance(const Duration(minutes: 30));
       }
       await c.read(gameActionsProvider).resetAllData();
       expect(await controller().maybeShow(placement: 'p'), AdBlock.dailyLimit);
@@ -732,4 +828,12 @@ class FakeConsent implements AdConsent {
 
   @override
   Future<void> showPrivacyOptions() async {}
+}
+
+Future<ProviderContainer> _adContainer(SharedPreferences prefs) async {
+  final c = ProviderContainer(
+    overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
+  );
+  addTearDown(c.dispose);
+  return c;
 }

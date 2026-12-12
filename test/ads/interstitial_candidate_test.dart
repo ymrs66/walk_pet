@@ -26,6 +26,7 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
   var now = DateTime(2026, 12, 12, 7);
   var actions = 0, shown = 0, opens = 10;
   DateTime? last;
+  var play = Duration.zero;
   for (final session in day) {
     opens++;
     final start = now;
@@ -42,10 +43,12 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
             openCount: opens,
             sessionStart: start,
             actionsToday: actions,
+            playToday: play,
           ),
           history: AdHistoryStats(
             interstitialsToday: shown,
             lastFullScreenAt: last,
+            lastInterstitialAt: last,
           ),
           fullScreenBusy: false,
           screenBusy: false,
@@ -58,6 +61,7 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
         }
       }
       now = now.add(Duration(seconds: s.sec));
+      play += Duration(seconds: s.sec); // 多めに見て、全部を操作時間とする
       from = s.screen;
       stay = s.sec;
       fed = s.feeds > 0;
@@ -73,7 +77,7 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
 }
 
 void main() {
-  test('見積もり：短い利用・タブの連打では出ない。長く遊ぶ日でも 1 日 3 回まで', () {
+  test('見積もり：短い利用・タブの連打では出ない。ふつうは 1 回、長く遊ぶ日だけ 2 回', () {
     final quick = [
       for (var i = 0; i < 4; i++)
         [at('home', 15, feeds: 1), at('island', 10, claims: 1), at('home', 5)],
@@ -131,9 +135,9 @@ void main() {
     expect(result, {
       '短い確認 4 回': (0, 0),
       'タブの連打': (0, 0),
-      'ふつう 3 回': (0, 3),
-      'もちもので ごはん 3 回': (1, 3), // 操作 3 回は 2 回目の利用でたまる
-      '長く遊ぶ 5 回': (3, 3),
+      'ふつう 3 回': (0, 1),
+      'もちもので ごはん 3 回': (1, 1),
+      '長く遊ぶ 5 回': (2, 2),
     });
   });
 

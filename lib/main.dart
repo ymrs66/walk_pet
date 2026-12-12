@@ -12,8 +12,10 @@ import 'data/datasources/local_datasource.dart';
 import 'data/db/dev_sandbox.dart';
 import 'data/db/storage_bootstrap.dart';
 import 'data/db/storage_locations.dart';
+import 'data/db/transfer_file.dart';
 import 'data/store/db_game_store.dart';
 import 'data/store/legacy_game_store.dart';
+import 'presentation/providers/ad_providers.dart';
 import 'presentation/providers/providers.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/recovery_screen.dart';
@@ -49,14 +51,11 @@ Future<StartupResult> _startStorage(SharedPreferences prefs) async {
   return r;
 }
 
-/// 保存先を決める。内部テスト版（iOS）は、DB を開く前にゲーム用 DB のフォルダごと
-/// バックアップの対象外にする（できなければ DB を使わない：[InternalTestBackup]）
+/// 保存先を決める。iOS は、DB を開く前にゲーム用 DB のフォルダごと
+/// バックアップの対象外にする（できなければ DB を使わない：[GameDataBackup]）
 Future<StorageLocations> _locateStorage() async {
   final loc = await PlatformStorageLocations.resolve();
-  if (!BuildFlags.internalTest) return loc;
-  final checked = await InternalTestBackup.requireGameDirExcluded(loc);
-  debugPrint('[main] 内部テスト版：ゲーム用 DB のフォルダをバックアップの対象外にした');
-  return checked;
+  return GameDataBackup.requireGameDirExcluded(loc);
 }
 
 /// 保存先の準備の結果で、ゲームか復旧の画面を出す
@@ -70,7 +69,7 @@ class AppRoot extends StatefulWidget {
   State<AppRoot> createState() => _AppRootState();
 }
 
-class _AppRootState extends State<AppRoot> {
+class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
   late StartupResult _startup = widget.startup;
   int _generation = 0;
 
@@ -81,12 +80,31 @@ class _AppRootState extends State<AppRoot> {
   void initState() {
     super.initState();
     DevSandbox.active.addListener(_onSandboxChanged);
+    WidgetsBinding.instance.addObserver(this);
+    _exportTransfer();
   }
 
   @override
   void dispose() {
     DevSandbox.active.removeListener(_onSandboxChanged);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// 機種変更の引き継ぎ用のファイル（案D）を、アプリを離れるときに書き出す。
+  /// 開発用データは入れない（いつも、ふだんの保存データから作る）
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _exportTransfer();
+  }
+
+  TransferFile? _transfer;
+
+  void _exportTransfer() {
+    final path = _startup.locations?.transferPath;
+    final store = _startup.store;
+    if (path == null || store is! DbGameStore) return;
+    (_transfer ??= TransferFile(path)).export(store.db);
   }
 
   Future<void> _onSandboxChanged() async {
@@ -100,7 +118,7 @@ class _AppRootState extends State<AppRoot> {
       // iOS だけ（Android にはこの属性がない。exclude は常に false を返すため、
       // ここで確かめると Android の内部テスト版で開発用データが開けなくなる）
       if (BuildFlags.internalTest && Platform.isIOS) {
-        final ok = await InternalTestBackup.exclude([
+        final ok = await GameDataBackup.exclude([
           p.dirname(DevSandbox.locationsFor(loc).gameDbPath),
         ]);
         if (!ok) {
@@ -132,6 +150,7 @@ class _AppRootState extends State<AppRoot> {
         _startup = r;
         _generation++;
       });
+      _exportTransfer();
     }
   }
 
@@ -208,6 +227,12 @@ class WalkPetApp extends ConsumerWidget {
             borderRadius: BorderRadius.circular(16),
           ),
         ),
+      ),
+      // 操作時間（全画面広告の条件）を数える。触れた場所や内容は見ない
+      builder: (context, child) => Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => ref.read(adUsageTrackerProvider).touch(),
+        child: child,
       ),
       home: onboardingCompleted
           // 起動した時点で案内が済んでいれば（2回目以降）、タイトルから自動でホームへ（手順12）

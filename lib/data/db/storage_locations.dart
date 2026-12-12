@@ -5,17 +5,21 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import 'transfer_file.dart';
+
 /// DB ファイルの置き場所（Phase 1b、報告書61）。
 ///
-/// - ゲーム用 DB（[gameDbPath]）：ペット・もちもの・付与記録など。**OS のバックアップの対象**
-///   （機種変更でペットを引き継げるように）。
+/// - ゲーム用 DB（[gameDbPath]）：ペット・もちもの・付与記録など。歩数から計算した記録を含むので、
+///   **OS のバックアップの対象外**（Phase 6a 案D）。
 /// - 健康データ用 DB（[healthDbPath]）：日別の歩数・取得区間・累計・エネルギーの記録。
 ///   **OS のバックアップの対象外**のフォルダに置く。
+/// - 引き継ぎ用のファイル（[transferPath]）：**これだけが OS のバックアップの対象**（`TransferFile`）。
 class StorageLocations {
   const StorageLocations({
     required this.gameDbPath,
     required this.healthDbPath,
     required this.healthBackupExcluded,
+    this.transferPath,
   });
 
   final String gameDbPath;
@@ -24,6 +28,9 @@ class StorageLocations {
   /// 健康データ用のフォルダが OS のバックアップの対象外になっているか。
   /// 対象外にできなかった（ネイティブの処理がない・失敗した）ときは false。
   final bool healthBackupExcluded;
+
+  /// 引き継ぎ用のファイル。用意できなければ null（引き継ぎだけが使えない。ゲームは動く）
+  final String? transferPath;
 
   static const gameDbFileName = 'walkpet.db';
   static const healthDbFileName = 'walkpet_health.db';
@@ -39,6 +46,7 @@ class StorageLocations {
     gameDbPath: p.join(dir, gameDbFileName),
     healthDbPath: p.join(dir, 'no_backup', healthDbFileName),
     healthBackupExcluded: healthBackupExcluded,
+    transferPath: p.join(dir, 'transfer', TransferFile.fileName),
   );
 }
 
@@ -73,27 +81,37 @@ class PlatformStorageLocations {
     if (healthDir == null || r?['backupExcluded'] != true) {
       throw StorageUnavailable('健康データ用のフォルダをバックアップの対象外にできません: $r');
     }
+    String? transferDir;
+    try {
+      transferDir = await channel.invokeMethod<String>('transferDirectory');
+    } catch (e) {
+      debugPrint('[Storage] 引き継ぎ用のフォルダを用意できない: $e');
+    }
     return StorageLocations(
       gameDbPath: p.join(dbDir, StorageLocations.gameDbFileName),
       healthDbPath: p.join(healthDir, StorageLocations.healthDbFileName),
       healthBackupExcluded: true,
+      transferPath: transferDir == null
+          ? null
+          : p.join(transferDir, TransferFile.fileName),
     );
   }
 }
 
-/// 内部テスト版だけ：ゲーム用 DB も OS のバックアップの対象外にする（報告書80・81）。
+/// iOS：ゲーム用 DB も OS のバックアップの対象外にする（報告書80・81・106）。
+/// Android は `res/xml/data_extraction_rules.xml`・`backup_rules.xml` で同じことをする。
 ///
 /// ゲーム用 DB には歩数から計算した値（育成エネルギー・探索ポイント・日付ごとの探索回数）がある。
-/// 本番のバックアップの扱いは正式公開前に決めるため（報告書79 §3.1）、内部テスト版では
-/// 安全側（バックアップしない）にする。ファイルを移したり消したりはしない（属性を付けるだけ）。
+/// 引き継ぎに要る物は `TransferFile` だけに入れる（案D。内部テスト版も正式版も同じ）。
+/// ファイルを移したり消したりはしない（属性を付けるだけ）。
 ///
 /// - **DB を開く前に、ゲーム用 DB のフォルダごと**対象外にする。SQLite の一時ファイル
 ///   （`-journal`）・復旧時の退避ファイル（`.recovery-*`）・開発用データ（`dev_sandbox/`）も
 ///   同じフォルダの下にできるため、まとめて対象外になる。
 /// - **対象外にできたと確認できなければ [StorageUnavailable]**（そのフォルダに DB を置かない。
 ///   健康データ用のフォルダと同じ扱い。ログだけ出して保存を続けることはしない）。
-/// - 対象は iOS だけ（TestFlight）。Android・本番ビルドでは何もしない。
-class InternalTestBackup {
+/// - Android では何もしない。
+class GameDataBackup {
   /// ネイティブ（`AppDelegate.swift`）に属性を付けてもらう。すべて付けられ、
   /// 付いていることを確かめられたときだけ true（存在しないパスは false）。
   static Future<bool> exclude(List<String> paths) async {
@@ -105,12 +123,12 @@ class InternalTestBackup {
       );
       return ok ?? false;
     } catch (e) {
-      debugPrint('[InternalTestBackup] バックアップの対象外にできない: $e');
+      debugPrint('[GameDataBackup] バックアップの対象外にできない: $e');
       return false;
     }
   }
 
-  /// 内部テスト版の保存先：ゲーム用 DB のフォルダを作り、バックアップの対象外にしてから返す。
+  /// iOS の保存先：ゲーム用 DB のフォルダを作り、バックアップの対象外にしてから返す。
   /// できなければ [StorageUnavailable] を投げる（起動処理が旧データ・復旧の画面に切り替える）。
   static Future<StorageLocations> requireGameDirExcluded(
     StorageLocations loc, {
@@ -124,10 +142,10 @@ class InternalTestBackup {
       await Directory(dir).create(recursive: true);
       ok = await (excluder ?? exclude)([dir]);
     } catch (e) {
-      throw StorageUnavailable('内部テスト版：ゲーム用 DB のフォルダを用意できません: $e');
+      throw StorageUnavailable('ゲーム用 DB のフォルダを用意できません: $e');
     }
     if (!ok) {
-      throw StorageUnavailable('内部テスト版：ゲーム用 DB のフォルダをバックアップの対象外にできません');
+      throw StorageUnavailable('ゲーム用 DB のフォルダをバックアップの対象外にできません');
     }
     return loc;
   }

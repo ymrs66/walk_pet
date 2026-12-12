@@ -19,10 +19,18 @@ import UIKit
         name: "com.ymdev.walk_pet/storage", binaryMessenger: registrar.messenger())
       channel.setMethodCallHandler { call, result in
         if call.method == "excludeFromBackup" {
-          // 内部テスト版だけ（Dart 側が判断）：ゲーム用 DB なども対象外にする
+          // ゲーム用 DB のフォルダも対象外にする（案D。報告書106）
           let args = call.arguments as? [String: Any]
           let paths = args?["paths"] as? [String] ?? []
           result(AppDelegate.excludeFromBackup(paths))
+          return
+        }
+        if call.method == "transferDirectory" {
+          // 機種変更の引き継ぎ用のファイルだけを置くフォルダ（バックアップに入る）
+          let base = try? FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask,
+            appropriateFor: nil, create: true)
+          result(base?.appendingPathComponent("Transfer", isDirectory: true).path)
           return
         }
         guard call.method == "healthDataDirectory" else {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 以上：バックアップに入れるのは、引き継ぎ用のファイルだけ（報告書106）。
+     include を書くと、書いた物だけが対象になる。片方を省くとそちらは全部が対象になるので、必ず両方書く -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="transfer/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="transfer/" />
+    </device-transfer>
+</data-extraction-rules>

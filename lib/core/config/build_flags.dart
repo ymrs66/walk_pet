@@ -15,4 +15,10 @@ class BuildFlags {
 
   /// 開発メニュー・開発用データが使えるか（デバッグビルド または 内部テスト版）
   static bool get devTools => kDebugMode || internalTest;
+
+  /// 広告の同意（UMP）を「欧州にいる」ことにして確かめる。
+  /// デバッグビルド・内部テスト版に `--dart-define=WALKPET_CONSENT_TEST=eea` を付けたときだけ
+  static bool get consentTestEea =>
+      devTools &&
+      const String.fromEnvironment('WALKPET_CONSENT_TEST') == 'eea';
 }

@@ -4,6 +4,7 @@ import '../sound_settings_sheet.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../data/db/transfer_file.dart';
 import '../../../data/models/food.dart';
 import '../../../data/models/streak_state.dart';
 import '../../../data/store/game_store.dart';
@@ -25,6 +26,7 @@ void showIntroIfNeeded(
   WidgetRef ref, {
   required bool Function() isMounted,
 }) {
+  if (_showTransferNoticeIfNeeded(context, ref, isMounted)) return;
   final introShown = ref.read(introShownProvider);
   if (introShown) return;
 
@@ -69,6 +71,47 @@ void showIntroIfNeeded(
       ),
     );
   });
+}
+
+/// 機種変更・復元で引き継いだ直後に 1 回だけ（Phase 6a 案D）。「はじめまして」の代わりに出す
+bool _showTransferNoticeIfNeeded(
+  BuildContext context,
+  WidgetRef ref,
+  bool Function() isMounted,
+) {
+  final prefs = ref.read(localDatasourceProvider).prefs;
+  if (prefs.getBool(TransferFile.noticeKey) != true) return false;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!isMounted()) return;
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Text('おかえりなさい！'),
+        content: const SingleChildScrollView(
+          child: Text(
+            'ペット・もちもの・図鑑・しまを引き継ぎました。\n\n'
+            '歩数の記録は端末の外に保存しないため、合計歩数・連続記録・'
+            'おやすみ券は新しく数えはじめます。育ちぐあいは少しだけ'
+            '手前から始まることがあります。',
+            style: TextStyle(fontSize: 14, height: 1.6),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              prefs.remove(TransferFile.noticeKey);
+              ref.read(introShownProvider.notifier).markShown();
+              Navigator.of(c).pop();
+            },
+            child: const Text('わかった！', style: TextStyle(fontSize: 16)),
+          ),
+        ],
+      ),
+    );
+  });
+  return true;
 }
 
 /// おさんぽのおみやげ（Phase 1c）。自動で付与した食材をまとめて 1 回だけ表示する

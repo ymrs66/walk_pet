@@ -7,6 +7,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/config/ad_config.dart';
+import '../../core/config/build_flags.dart';
 
 /// 広告の同意（Google UMP）。テストで差し替えられるように分ける。
 abstract class AdConsent {
@@ -51,7 +52,12 @@ class UmpAdConsent implements AdConsent {
   Future<bool> _update() {
     final done = Completer<bool>();
     ConsentInformation.instance.requestConsentInfoUpdate(
-      ConsentRequestParameters(),
+      ConsentRequestParameters(
+        // 開発用のビルドだけ：欧州にいることにして、同意の動きを確かめる
+        consentDebugSettings: BuildFlags.consentTestEea
+            ? ConsentDebugSettings(debugGeography: DebugGeography.debugGeographyEea)
+            : null,
+      ),
       () {
         if (!done.isCompleted) done.complete(true);
       },

@@ -1,0 +1,283 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/app_startup.dart';
+import 'package:walk_pet/data/datasources/local_datasource.dart';
+import 'package:walk_pet/data/db/game_database.dart';
+import 'package:walk_pet/data/db/legacy_migrator.dart';
+import 'package:walk_pet/data/db/storage_bootstrap.dart';
+import 'package:walk_pet/data/db/storage_locations.dart';
+import 'package:walk_pet/data/db/transfer_file.dart';
+import 'package:walk_pet/data/models/step_state.dart';
+import 'package:walk_pet/data/store/db_game_store.dart';
+import 'package:walk_pet/domain/pets/growth.dart';
+
+import '../helpers/fake_clock.dart';
+import '../helpers/fake_health_repository.dart';
+import '../helpers/test_harness.dart';
+import 'db_test_support.dart';
+
+/// 機種変更の引き継ぎ（Phase 6a 案D、報告書106）
+void main() {
+  late FakeClock clock;
+  late StorageLocations oldPhone;
+  late StorageLocations newPhone;
+
+  setUp(() async {
+    clock = FakeClock(DateTime(2026, 12, 10, 10))..install();
+    addTearDown(clock.uninstall);
+    oldPhone = await tempLocations();
+    newPhone = await tempLocations();
+  });
+
+  Future<StartupResult> start(
+    StorageLocations loc, [
+    Map<String, Object> prefs = const {},
+  ]) async {
+    final r = await AppStartup.run(
+      prefs: await preparePrefs(prefs),
+      factory: testDbFactory,
+      locate: () async => loc,
+    );
+    addTearDown(() async {
+      try {
+        await (r.store! as DbGameStore).db.close();
+      } catch (_) {}
+    });
+    return r;
+  }
+
+  Future<void> walk(DbGameStore s, int steps) async {
+    final date = GameDatabase.dateString(clock.now);
+    await s.recordSteps(
+      StepState(date: date, steps: steps),
+      FakeHealthRepository(steps: steps),
+    );
+    await s.settleWalks(todaySteps: steps, date: date);
+  }
+
+  /// 遊んだ端末：歩いて、いろいろ持っている
+  Future<DbGameStore> playedPhone() async {
+    final s = (await start(oldPhone)).store! as DbGameStore;
+    await walk(s, 8765);
+    await s.db.write('play', (w) async {
+      final t = w.txn;
+      await t.update('pets', {
+        'nickname': 'もちこ',
+        'energy': 47777,
+        'growth_stage': 'child',
+        'stage': 'stage3',
+        'affinity': 37,
+      });
+      await t.update('meta', {'island_points': 61234});
+      await t.insert('island_areas', {
+        'area_id': 'forest',
+        'unlocked_at': '2026-12-01T08:00:00',
+      });
+      await t.insert('island_items', {'item_id': 'test_shell', 'count': 4});
+      await t.update('streak', {'best_streak': 23, 'rest_tickets': 2});
+    });
+    return s;
+  }
+
+  /// バックアップ：引き継ぎ用のファイルだけが新しい端末に移る
+  Future<void> backupAndRestore(DbGameStore s) async {
+    await TransferFile(oldPhone.transferPath!).export(s.db);
+    final to = File(newPhone.transferPath!);
+    await to.parent.create(recursive: true);
+    await File(oldPhone.transferPath!).copy(to.path);
+  }
+
+  test('ファイルに歩数・連続記録・日ごとの記録・細かい数字が入っていない', () async {
+    final s = await playedPhone();
+    await TransferFile(oldPhone.transferPath!).export(s.db);
+    final text = await File(oldPhone.transferPath!).readAsString();
+    for (final exact in ['8765', '47777', '61234']) {
+      expect(text, isNot(contains(exact)));
+    }
+    final d = jsonDecode(text) as Map<String, Object?>;
+    // 項目を足したら、報告書106 の表（引き継ぐ物・引き継がない物）も直す
+    expect(d.keys.toSet(), {
+      'format', 'count_from', 'pets', 'inventory', 'island_items', //
+      'special_items', 'discoveries', 'achievements', 'island_points', 'areas',
+    });
+    expect(((d['pets'] as List).first as Map).keys.toSet(), {
+      'id', 'species_id', 'nickname', 'growth_stage', 'branch', 'stage_seen', //
+      'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
+      'created_at', 'satiety', 'satiety_at', 'free_since', 'energy',
+    });
+    expect(File('${oldPhone.transferPath}.tmp').existsSync(), isFalse);
+  });
+
+  test('新しい端末：ペット・持ち物・図鑑・達成・エリアが戻り、記録は新しく始まる', () async {
+    final s = await playedPhone();
+    final before = s.snapshot;
+    await backupAndRestore(s);
+    // iOS：SharedPreferences（移行ずみ・案内ずみの印）も戻る
+    final r = await start(newPhone, {
+      LegacyKeys.schemaVersion: 2,
+      'onboarding_completed': true,
+    });
+    expect(r.mode, StorageMode.database, reason: r.reason);
+    final n = r.store! as DbGameStore;
+    final pet = n.snapshot.pets.single;
+    expect(pet.name, 'もちこ');
+    expect(pet.stage, GrowthStage.child);
+    expect(pet.affinity, 37);
+    expect(pet.energy, lessThanOrEqualTo(47777));
+    expect(pet.energy, greaterThanOrEqualTo(30000));
+    expect(n.snapshot.island.unlocked, contains('forest'));
+    expect(n.snapshot.islandItems['test_shell'], 4);
+    expect(
+      {for (final i in n.snapshot.inventory) i.foodId: i.count},
+      {for (final i in before.inventory) i.foodId: i.count},
+    );
+    expect(n.snapshot.totalSteps, 0);
+    expect(n.snapshot.streak.currentStreak, 0);
+    expect(n.snapshot.streak.bestStreak, 0);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool(TransferFile.noticeKey), isTrue);
+    expect(LocalDatasource(prefs).isOnboardingCompleted(), isFalse);
+  });
+
+  test('達成のごほうび・歩数を二重に渡さない。次の日からは普通に数える', () async {
+    final s = await playedPhone();
+    // 判定を走らせて、達成をすべて記録する
+    await walk(s, 8765);
+    final ids = s.snapshot.achievements.map((a) => a.id).toSet();
+    final special = Map.of(s.snapshot.specialItems);
+    await backupAndRestore(s);
+    final n = (await start(newPhone)).store! as DbGameStore;
+    final energy = n.snapshot.pets.single.energy;
+    final food = {for (final i in n.snapshot.inventory) i.foodId: i.count};
+    await walk(n, 9000); // 同じ日：ヘルスケアには今日の歩数がもうある
+    expect(n.snapshot.pets.single.energy, energy);
+    expect({for (final i in n.snapshot.inventory) i.foodId: i.count}, food);
+    expect(n.snapshot.achievements.map((a) => a.id).toSet(), ids);
+    expect(n.snapshot.specialItems, special);
+    clock.nextDay();
+    await walk(n, 4000);
+    expect(n.snapshot.pets.single.energy, energy + 4000);
+    expect(n.snapshot.streak.currentStreak, 1);
+  });
+
+  test('2 回目の起動では取り込み直さない（いまのデータを上書きしない）', () async {
+    await backupAndRestore(await playedPhone());
+    final n = (await start(newPhone)).store! as DbGameStore;
+    await n.db.write('p', (w) => w.txn.update('pets', {'nickname': 'あたらしい'}));
+    await n.db.close();
+    final again = (await start(newPhone)).store! as DbGameStore;
+    expect(again.snapshot.pets.single.name, 'あたらしい');
+  });
+
+  test('取り込みの途中で落ちた → ファイルを残して復旧の画面。次の起動で全部戻る', () async {
+    await backupAndRestore(await playedPhone());
+    GameDatabase.debugCrashAt = 'importTransfer:pets';
+    expect((await start(newPhone)).mode, StorageMode.recovery);
+    expect(File(newPhone.transferPath!).existsSync(), isTrue);
+    GameDatabase.debugCrashAt = null;
+    final n = (await start(newPhone)).store! as DbGameStore;
+    expect(n.snapshot.pets.single.name, 'もちこ');
+    expect(n.snapshot.islandItems['test_shell'], 4);
+  });
+
+  test('壊れたファイル → 使わずに新しく始める。新しすぎる版 → 消さずに復旧の画面', () async {
+    final f = File(newPhone.transferPath!);
+    await f.parent.create(recursive: true);
+    await f.writeAsString('{"format":99,"pets":[]}');
+    expect((await start(newPhone)).mode, StorageMode.recovery);
+    expect(f.existsSync(), isTrue);
+    await f.writeAsString('{"format":1,"pets":[{"grow');
+    final r = await start(newPhone);
+    expect(r.mode, StorageMode.database);
+    expect((r.store! as DbGameStore).snapshot.pets, hasLength(1));
+  });
+
+  test('ふだんの端末（DB がある）では、ファイルがあっても読まない', () async {
+    final s = await playedPhone();
+    await s.db.close();
+    await File(oldPhone.transferPath!).parent.create(recursive: true);
+    await File(oldPhone.transferPath!).writeAsString('{"format":99}');
+    final r = await start(oldPhone);
+    expect(r.mode, StorageMode.database);
+    expect((r.store! as DbGameStore).snapshot.totalSteps, 8765);
+  });
+
+  test('使いかけのどうぐは 1 個に戻し、未受け取りの島のおみやげも入れる（受け取りずみは入れない）', () async {
+    final s = await playedPhone();
+    final special = Map.of(s.snapshot.specialItems);
+    await s.db.write('p', (w) async {
+      final t = w.txn;
+      // 今日の分は実際の探索と重なるので、昔の日付で入れる
+      for (final (day, claimed) in [('2026-12-01', null), ('2026-12-02', 'x')]) {
+        await t.insert('island_finds', {
+          'local_date': day,
+          'slot': 0,
+          'area_id': 'meadow',
+          'pet_id': 'pet_001',
+          'pet_name': 'もちこ',
+          'species_id': 'x',
+          'material_id': 'find_shell',
+          'count': 3,
+          'gift_item': 'gift_x',
+          'story': 's',
+          'created_at': day,
+          'claimed_at': claimed,
+        });
+      }
+      for (final (item, ended) in [('tool_on', null), ('tool_done', 'x')]) {
+        await t.insert('item_boosts', {
+          'item_id': item,
+          'effect': item,
+          'start_date': '2026-12-09',
+          'total': 5000,
+          'used': 4321,
+          'rate': 50,
+          'started_at': 'x',
+          'ended_at': ended,
+        });
+      }
+    });
+    final d = (await s.db.read(TransferFile.build)).value!;
+    expect((d['island_items'] as Map)['find_shell'], 3);
+    expect(d['special_items'], {...special, 'gift_x': 1, 'tool_on': 1});
+    expect(jsonEncode(d), isNot(contains('4321')));
+  });
+
+  test('おおまかな値：増えない・段階が下がらない・分岐待ちのまま', () {
+    for (final v in [0, 1, 2999, 3000, 29999, 30000, 119999, 120000, 299999, 300000, 399999, 400000, 1234567]) {
+      final c = CoarseProgress.energy(v);
+      expect(c, lessThanOrEqualTo(v));
+      expect(
+        GrowthConfig.current.byEnergy(c),
+        GrowthConfig.current.byEnergy(v),
+        reason: '$v',
+      );
+      expect(GrowthRules.stars(c), GrowthRules.stars(v), reason: '$v');
+    }
+    for (final v in [0, 49999, 50000, 123456, 999999, 1000000, 5000000]) {
+      final c = CoarseProgress.islandPoints(v);
+      expect(c, lessThanOrEqualTo(v));
+    }
+    expect(CoarseProgress.islandPoints(5000000), 1000000);
+  });
+
+  test('Android の 2 つの設定は、引き継ぎ用のフォルダだけを入れる', () {
+    const dir = 'android/app/src/main';
+    final include = RegExp(r'<include domain="(\w+)" path="([^"]+)" />');
+    List<String> includes(String f) => [
+      for (final m in include.allMatches(File('$dir/res/xml/$f').readAsStringSync()))
+        '${m[1]}:${m[2]}',
+    ];
+    expect(includes('data_extraction_rules.xml'), ['file:transfer/', 'file:transfer/']);
+    expect(includes('backup_rules.xml'), ['file:transfer/']);
+    final rules = File('$dir/res/xml/data_extraction_rules.xml').readAsStringSync();
+    expect(rules, allOf(contains('<cloud-backup>'), contains('<device-transfer>')));
+    expect(
+      File('$dir/AndroidManifest.xml').readAsStringSync(),
+      allOf(contains('@xml/data_extraction_rules'), contains('@xml/backup_rules')),
+    );
+  });
+}

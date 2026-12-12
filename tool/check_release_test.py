@@ -92,6 +92,9 @@ class Ledger(unittest.TestCase):
             # 確かめていない利用条件を「可」にしない
             if s["status"] == "candidate":
                 self.assertIsNone(s["commercial_ok"], s["name"])
+            # 加入していた時期で利用条件が変わる曲は、確かめた日と内容を残す
+            if s["status"] == "final" and s["maker"] == "Suno":
+                self.assertTrue(s.get("license_checked"), s["name"])
             if s["status"] in ("candidate", "final"):
                 for key in ("title", "source_file", "source_sha256", "sha256", "duration_sec", "size_bytes", "maker"):
                     self.assertTrue(s.get(key), (s["name"], key))

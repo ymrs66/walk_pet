@@ -51,6 +51,9 @@ class MainActivity : FlutterFragmentActivity() {
                             result.error("STORAGE_ERROR", e.toString(), null)
                         }
                     }
+                    // 機種変更の引き継ぎ用のファイルだけを置くフォルダ
+                    // （バックアップに入るのはここだけ：res/xml の 2 つの設定と合わせる）
+                    "transferDirectory" -> result.success(File(filesDir, "transfer").absolutePath)
                     else -> result.notImplemented()
                 }
             }

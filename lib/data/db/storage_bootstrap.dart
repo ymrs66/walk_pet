@@ -1,12 +1,16 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../../core/clock.dart';
+import '../datasources/local_datasource.dart';
 import 'game_database.dart';
 import 'legacy_migrator.dart';
 import 'storage_locations.dart';
+import 'transfer_file.dart';
 
 /// 起動時にどの保存先を使うか（報告書63 §5）
 enum StorageMode {
@@ -116,6 +120,34 @@ class StorageBootstrap {
       }
     }
 
+    // 新しい端末・復元した端末：ゲーム用 DB は引き継がれないので、引き継ぎ用のファイルから作る
+    // （iOS は SharedPreferences だけが戻り、移行ずみの印があるので、下の判断より先に見る）
+    final transferPath = locations.transferPath;
+    if (transferPath != null &&
+        (probe == DbProbe.missing || (probe == DbProbe.readable && !migrated))) {
+      try {
+        final data = await TransferFile(transferPath).read();
+        if (data != null) {
+          db ??= await GameDatabase.open(factory, locations);
+          await TransferFile.import(db, data);
+          await prefs.setInt(LegacyKeys.schemaVersion, 2);
+          await prefs.setString(
+              LegacyKeys.migratedAt, AppClock.now().toIso8601String());
+          await prefs.setBool(TransferFile.noticeKey, true);
+          // iOS は「案内ずみ」の印も戻る。新しい端末では歩数の許可をもう一度お願いする
+          await LocalDatasource(prefs).setOnboardingCompleted(false);
+          return BootstrapResult(StorageMode.database,
+              db: db, reason: '引き継ぎ用のファイルから作った');
+        }
+      } catch (e) {
+        // 取り込めない：ファイルは残し、新しいゲームで上書きしない（復旧の画面でやり直せる）
+        debugPrint('[StorageBootstrap] 引き継げない: $e');
+        await db?.close();
+        return BootstrapResult(StorageMode.recovery,
+            error: e, reason: '引き継ぎ用のファイルを取り込めない');
+      }
+    }
+
     final decision = decideStorage(
         db: probe, dbMigrated: migrated, prefsSaysMigrated: prefsSaysMigrated(prefs));
     debugPrint('[StorageBootstrap] ${decision.mode}: ${decision.reason}');
@@ -157,6 +189,10 @@ class StorageBootstrap {
         final f = File('$base$suffix');
         if (await f.exists()) await f.rename('$base.recovery-$stamp$suffix');
       }
+    }
+    // 残しておくと、次の起動で旧データではなくこちらから作ってしまう
+    if (locations.transferPath case final path?) {
+      await TransferFile(path).setAside(p.dirname(locations.gameDbPath));
     }
     await prefs.remove(LegacyKeys.schemaVersion);
     await prefs.remove(LegacyKeys.migratedAt);

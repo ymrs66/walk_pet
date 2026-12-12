@@ -12,7 +12,10 @@ class AdPolicyConfig {
     this.minSessionTime = const Duration(seconds: 60),
     this.minActions = 3,
     this.minInterval = const Duration(minutes: 5),
-    this.interstitialDailyMax = 3,
+    this.interstitialDailyMax = 2,
+    this.minPlayTime = const [Duration(minutes: 5), Duration(minutes: 20)],
+    this.minBetweenInterstitials = const Duration(minutes: 30),
+    this.maxTouchGap = const Duration(seconds: 60),
     this.sessionResetAfter = const Duration(minutes: 30),
     this.minSinceResume = const Duration(seconds: 10),
     this.adExpiry = const Duration(hours: 1),
@@ -38,6 +41,17 @@ class AdPolicyConfig {
 
   /// インタースティシャルの 1 日の上限
   final int interstitialDailyMax;
+
+  /// その日の操作時間の合計（[AdUsage.playToday]）がこの時間以上。
+  /// 1 回目・2 回目…の順（ふつうの利用で 1 回、長く遊んだ日だけ 2 回。報告書 106）
+  final List<Duration> minPlayTime;
+
+  /// 前回のインタースティシャルが終わってからの間隔（リワードとの間隔は [minInterval]）
+  final Duration minBetweenInterstitials;
+
+  /// 画面に触れてから次に触れるまでを操作時間に足すときの上限
+  /// （画面を開いたまま置いていた時間は、ここまでしか数えない）
+  final Duration maxTouchGap;
 
   /// リワード（動画で食材をもらう）の 1 日の上限。ホームともちものの画面で共有
   /// （`RewardedAdLimiter.dailyLimit` もこの値を使う）
@@ -65,7 +79,7 @@ class AdPolicyConfig {
 ///
 /// もちもの・図鑑・しま・きろくを [minStay] 以上見てから、ホームに戻ったとき。
 /// 開発用データ ＋ テスト広告 ＋ 開発メニューのスイッチがそろったときだけ試せる。
-/// 出してよいかの最後の判断（1 日 3 回・5 分の間隔など）は、いままでどおり [AdPolicy]。
+/// 出してよいかの最後の判断（操作時間・間隔・1 日の上限など）は、いままでどおり [AdPolicy]。
 class InterstitialCandidate {
   static const minStay = Duration(seconds: 20);
 
@@ -75,13 +89,20 @@ class InterstitialCandidate {
 
 /// 広告の履歴（SQLite の `ad_events` から作る。健康データは使わない）
 class AdHistoryStats {
-  const AdHistoryStats({this.interstitialsToday = 0, this.lastFullScreenAt});
+  const AdHistoryStats({
+    this.interstitialsToday = 0,
+    this.lastFullScreenAt,
+    this.lastInterstitialAt,
+  });
 
   /// 今日（端末の日付）表示したインタースティシャルの数
   final int interstitialsToday;
 
   /// 最後に記録した全画面広告の出来事（表示・閉じた・時刻の置き直し）の時刻
   final DateTime? lastFullScreenAt;
+
+  /// そのうち、インタースティシャルだけの時刻
+  final DateTime? lastInterstitialAt;
 }
 
 /// アプリの使い方（SharedPreferences とメモリ。健康データは使わない）
@@ -91,6 +112,7 @@ class AdUsage {
     required this.openCount,
     required this.sessionStart,
     required this.actionsToday,
+    this.playToday = Duration.zero,
     this.resumedAt,
   });
 
@@ -106,6 +128,9 @@ class AdUsage {
   /// 今日の対象の操作の回数
   final int actionsToday;
 
+  /// 今日の操作時間の合計（画面に触れている間の時間。歩数・健康データとは関係ない）
+  final Duration playToday;
+
   /// 最後にアプリに戻った時刻
   final DateTime? resumedAt;
 }
@@ -117,6 +142,9 @@ enum AdBlock {
   fewOpens,
   shortSession,
   fewActions,
+
+  /// 今日の操作時間が足りない
+  shortPlay,
   justResumed,
   interval,
   clockRolledBack,
@@ -162,8 +190,16 @@ class AdPolicy {
     if (last != null && now.difference(last) < config.minInterval) {
       return AdBlock.interval;
     }
-    if (history.interstitialsToday >= config.interstitialDailyMax) {
-      return AdBlock.dailyLimit;
+    final shown = history.interstitialsToday;
+    if (shown >= config.interstitialDailyMax) return AdBlock.dailyLimit;
+    final lastAd = history.lastInterstitialAt;
+    if (lastAd != null &&
+        now.difference(lastAd) < config.minBetweenInterstitials) {
+      return AdBlock.interval;
+    }
+    final need = config.minPlayTime;
+    if (usage.playToday < need[shown < need.length ? shown : need.length - 1]) {
+      return AdBlock.shortPlay;
     }
     if (!loaded) return AdBlock.notLoaded;
     return null;
@@ -207,6 +243,8 @@ class AdUsageTracker {
   static const _openCountKey = 'ad_open_count';
   static const _actionsDateKey = 'ad_actions_date';
   static const _actionsCountKey = 'ad_actions_count';
+  static const _playDateKey = 'ad_play_date';
+  static const _playMsKey = 'ad_play_ms';
 
   DateTime _sessionStart = AppClock.now();
   DateTime? _resumedAt;
@@ -223,7 +261,47 @@ class AdUsageTracker {
     _resumedAt = null;
   }
 
-  void onPaused() => _pausedAt = AppClock.now();
+  void onPaused() {
+    _pausedAt = AppClock.now();
+    stopPlay();
+  }
+
+  DateTime? _lastTouch;
+  Duration _unsaved = Duration.zero;
+
+  /// 画面に触れた。前に触れてからの時間（[AdPolicyConfig.maxTouchGap] まで）を操作時間に足す
+  void touch() {
+    final now = AppClock.now();
+    final last = _lastTouch;
+    _lastTouch = now;
+    if (last == null) return;
+    if (AdPolicy.dateString(last) != AdPolicy.dateString(now)) {
+      _unsaved = Duration.zero; // 日付が変わった：今日の分は今から
+      return;
+    }
+    final gap = now.difference(last);
+    if (gap.isNegative) return;
+    _unsaved += gap < config.maxTouchGap ? gap : config.maxTouchGap;
+    if (_unsaved >= const Duration(seconds: 5)) _savePlay(now);
+  }
+
+  /// アプリを離れた・全画面広告が始まった／終わった：その間の時間を数えない
+  void stopPlay() {
+    final last = _lastTouch;
+    _lastTouch = null;
+    if (last != null && _unsaved > Duration.zero) _savePlay(last);
+  }
+
+  void _savePlay(DateTime at) {
+    final total = _savedPlay(AdPolicy.dateString(at)) + _unsaved;
+    _unsaved = Duration.zero;
+    _prefs.setString(_playDateKey, AdPolicy.dateString(at));
+    _prefs.setInt(_playMsKey, total.inMilliseconds);
+  }
+
+  Duration _savedPlay(String date) => _prefs.getString(_playDateKey) == date
+      ? Duration(milliseconds: _prefs.getInt(_playMsKey) ?? 0)
+      : Duration.zero;
 
   /// アプリに戻ったとき。長く離れていたら今回の利用を数え直す
   Future<void> onResumed() async {
@@ -270,6 +348,7 @@ class AdUsageTracker {
       actionsToday: _prefs.getString(_actionsDateKey) == today
           ? (_prefs.getInt(_actionsCountKey) ?? 0)
           : 0,
+      playToday: _savedPlay(today) + _unsaved,
       resumedAt: _resumedAt,
     );
   }

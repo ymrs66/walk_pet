@@ -19,10 +19,10 @@ void main() {
     await tmp.delete(recursive: true);
   });
 
-  group('InternalTestBackup.requireGameDirExcluded', () {
+  group('GameDataBackup.requireGameDirExcluded', () {
     test('iOS：フォルダを作り、フォルダごと対象外にしてから保存先を返す', () async {
       List<String>? asked;
-      final r = await InternalTestBackup.requireGameDirExcluded(
+      final r = await GameDataBackup.requireGameDirExcluded(
         loc,
         isIOS: true,
         excluder: (paths) async {
@@ -38,7 +38,7 @@ void main() {
 
     test('iOS：対象外にできなかったら StorageUnavailable（保存を続けない）', () async {
       await expectLater(
-        InternalTestBackup.requireGameDirExcluded(
+        GameDataBackup.requireGameDirExcluded(
           loc,
           isIOS: true,
           excluder: (_) async => false,
@@ -49,7 +49,7 @@ void main() {
 
     test('iOS：ネイティブの呼び出しが失敗しても StorageUnavailable', () async {
       await expectLater(
-        InternalTestBackup.requireGameDirExcluded(
+        GameDataBackup.requireGameDirExcluded(
           loc,
           isIOS: true,
           excluder: (_) async => throw Exception('channel error'),
@@ -60,7 +60,7 @@ void main() {
 
     test('iOS 以外：何もしない（ネイティブを呼ばない）', () async {
       var called = false;
-      final r = await InternalTestBackup.requireGameDirExcluded(
+      final r = await GameDataBackup.requireGameDirExcluded(
         loc,
         isIOS: false,
         excluder: (_) async {
