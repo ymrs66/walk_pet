@@ -100,6 +100,7 @@ class IdleContext {
     this.egg = false,
     this.sleeping = false,
     this.hungry = false,
+    this.drowsy = false,
     this.favoriteFood,
     this.residents = const [],
     this.finds = const [],
@@ -118,6 +119,9 @@ class IdleContext {
 
   /// おなかぺこぺこ（Phase 4m）。ひとりごとに少しまざるだけ（責めない・急かさない）
   final bool hungry;
+
+  /// 眠そう（Phase 4o）。あくび・おひるねがふえる
+  final bool drowsy;
 
   /// だいすきな食材の名前（決まっていない種族は null）
   final String? favoriteFood;
@@ -167,6 +171,10 @@ class IdleRules {
 
   /// なでる・ごはんなど、ユーザーの操作のあとはこの間なにもしない（操作への反応を優先）
   static const quietAfterUser = Duration(seconds: 12);
+
+  /// これだけ操作がないと眠くなる（Phase 4o）
+  static const drowsyAfter = Duration(minutes: 3);
+  static const drowsyTimes = 5;
 
   /// 止めていた理由（ダイアログ・進化など）があったときの、つぎの確かめまで
   static const retry = Duration(seconds: 8);
@@ -414,7 +422,8 @@ class IdleTalk {
       IdleTopic.musing,
       IdleTopic.time,
       IdleTopic.yawn,
-      if (c.time == IdleTime.day || c.time == IdleTime.evening) IdleTopic.nap,
+      if (c.time == IdleTime.day || c.time == IdleTime.evening || c.drowsy)
+        IdleTopic.nap,
       IdleTopic.lookAround,
       // 出会ったばかりは、まだハートを出さない
       if (!stranger) IdleTopic.hearts,
@@ -509,7 +518,12 @@ class IdleTalk {
         for (final t in pool)
           for (
             var i = 0;
-            i < (IdleLines.weights[t] ?? 1) * (favored.contains(t) ? 2 : 1);
+            i <
+                (IdleLines.weights[t] ?? 1) *
+                    (favored.contains(t) ? 2 : 1) *
+                    (c.drowsy && (t == IdleTopic.yawn || t == IdleTopic.nap)
+                        ? IdleRules.drowsyTimes
+                        : 1);
             i++
           )
             t,

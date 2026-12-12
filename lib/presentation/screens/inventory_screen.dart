@@ -9,13 +9,14 @@ import '../../domain/services/rewarded_reward_flow.dart';
 import '../providers/ad_providers.dart';
 import '../providers/growth_providers.dart';
 import '../providers/providers.dart';
+import '../../domain/pets/appetite.dart';
+import 'game/feed_flow.dart';
 import 'island/island_items.dart';
 import 'items/special_items_view.dart';
 import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
 import '../../data/models/food.dart';
 import '../widgets/home/home_dialogs.dart';
-import '../widgets/pet2/pet_status.dart';
 
 /// インベントリ画面
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -86,7 +87,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   Widget build(BuildContext context) {
     final inventory = ref.watch(inventoryProvider);
     final pet = ref.watch(petProvider);
-    final gameActions = ref.read(gameActionsProvider);
     final islandTab = ref.watch(growthSupportedProvider);
 
     return PopScope(
@@ -137,6 +137,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     ),
                   ),
 
+                if (islandTab)
+                  AppetiteNotice(pet: ref.watch(growthProvider)),
                 // 在庫リスト
                 Expanded(
                   child: inventory.isEmpty
@@ -174,78 +176,52 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               count: item.count,
                               petName: pet.name,
                               onFeed: () async {
-                                if (!await confirmFeedWhenFull(
-                                  context,
-                                  ref.read(growthProvider),
-                                  food,
-                                )) {
-                                  return;
-                                }
                                 final previousStage = ref
                                     .read(petProvider)
                                     .stage;
-                                final success = await gameActions.feedPet(
-                                  item.foodId,
-                                );
-                                if (!context.mounted) return;
-
-                                if (success) {
-                                  _didAction = true;
-                                  ref
-                                      .read(interstitialControllerProvider)
-                                      .recordAction();
-                                  final newPet = ref.read(petProvider);
-
-                                  // 変身アイテムの場合は専用ダイアログ
-                                  if (food.kind != FoodKind.normal &&
-                                      newPet.isTransformed) {
-                                    _celebrated = true;
-                                    _showTransformDialog(context, newPet);
-                                  } else {
-                                    // 通常食材
-                                    final reaction =
-                                        getTransformFeedingReaction(
-                                          newPet.form,
-                                          item.foodId,
-                                        );
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Row(
-                                          children: [
-                                            Text(
-                                              foodEmoji(item.foodId),
-                                              style: const TextStyle(
-                                                fontSize: 20,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 8),
-                                            Expanded(
-                                              child: Text(
-                                                '$reaction  なかよし +${food.expValue}',
-                                                style: const TextStyle(
-                                                  fontSize: 14,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                final r = await giveFood(context, ref, food);
+                                if (r == null || !context.mounted) return;
+                                void snack(String text) =>
+                                    ScaffoldMessenger.of(context)
+                                      ..hideCurrentSnackBar()
+                                      ..showSnackBar(
+                                        SnackBar(
+                                          content: Text(text),
+                                          behavior: SnackBarBehavior.floating,
+                                          duration: const Duration(seconds: 3),
                                         ),
-                                        behavior: SnackBarBehavior.floating,
-                                        duration: const Duration(seconds: 2),
-                                      ),
-                                    );
-
-                                    if (previousStage != newPet.stage) {
-                                      _celebrated = true;
-                                      _showStageUpDialog(context, newPet);
-                                    }
-                                  }
-                                } else {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
-                                      content: Text('食べさせられません'),
-                                      duration: Duration(seconds: 1),
-                                    ),
+                                      );
+                                // おなかいっぱいで断った（食材は減らない。広告の条件の操作にも数えない）
+                                if (r.status == FeedStatus.refused) {
+                                  return snack(
+                                    '${pet.name}「${r.line}」\n'
+                                    '${Appetite.guide}（食材は へっていません）',
                                   );
+                                }
+                                if (r.status != FeedStatus.fed) {
+                                  return snack('食べさせられません');
+                                }
+                                _didAction = true;
+                                ref
+                                    .read(interstitialControllerProvider)
+                                    .recordAction();
+                                final newPet = ref.read(petProvider);
+                                // 変身アイテムの場合は専用ダイアログ
+                                if (food.kind != FoodKind.normal &&
+                                    newPet.isTransformed) {
+                                  _celebrated = true;
+                                  _showTransformDialog(context, newPet);
+                                  return;
+                                }
+                                snack(
+                                  [
+                                    '${foodEmoji(item.foodId)} ${r.line}',
+                                    if (r.gains.isNotEmpty) r.gains,
+                                  ].join('\n'),
+                                );
+                                if (previousStage != newPet.stage) {
+                                  _celebrated = true;
+                                  _showStageUpDialog(context, newPet);
                                 }
                               },
                             );

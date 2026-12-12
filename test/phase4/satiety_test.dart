@@ -13,6 +13,7 @@ import 'package:walk_pet/domain/pets/mood.dart';
 import 'package:walk_pet/domain/pets/personality.dart';
 import 'package:walk_pet/domain/pets/pet_assets.dart';
 import 'package:walk_pet/domain/pets/satiety.dart';
+import 'package:walk_pet/domain/pets/sleep.dart';
 import 'package:walk_pet/domain/services/ads_bootstrap_service.dart';
 import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
 import 'package:walk_pet/presentation/providers/growth_providers.dart';
@@ -104,11 +105,15 @@ void main() {
   });
 
   group('機嫌', () {
-    PetMood mood(PetGrowth p, {bool night = false, Personality? as}) =>
+    PetMood mood(
+      PetGrowth p, {
+      PetRest rest = PetRest.awake,
+      Personality? as,
+    }) =>
         MoodRules.of(
           p,
           _t0,
-          night: night,
+          rest: rest,
           personality: as ?? Personality.easygoing,
         );
 
@@ -122,13 +127,18 @@ void main() {
       expect(mood(_pet(satiety: 50), as: Personality.clingy), PetMood.grumpy);
     });
 
-    test('夜はねている。食べたばかりなら起きている。たまごは たまごの中', () {
-      expect(mood(_pet(satiety: 0), night: true), PetMood.asleep);
+    test('寝ている・寝起き・眠そうも機嫌に出る。たまごは たまごの中', () {
+      PetMood at(PetRest r, {double satiety = 80}) =>
+          mood(_pet(satiety: satiety), rest: r);
+      expect(at(PetRest.sleeping, satiety: 0), PetMood.asleep);
+      expect(at(PetRest.waking), PetMood.waking);
+      expect(at(PetRest.grumpy), PetMood.crabby);
+      expect(at(PetRest.sleepy), PetMood.sleepy);
+      expect(at(PetRest.sleepy, satiety: 0), PetMood.hungry);
       expect(
-        mood(_pet(fed: _t0.subtract(const Duration(minutes: 5))), night: true),
-        isNot(PetMood.asleep),
+        mood(_pet(stage: GrowthStage.egg), rest: PetRest.sleeping),
+        PetMood.egg,
       );
-      expect(mood(_pet(stage: GrowthStage.egg), night: true), PetMood.egg);
     });
 
     test('なですぎた直後は「すねている」。1 分たてば なおる', () {

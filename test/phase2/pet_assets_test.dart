@@ -88,7 +88,7 @@ void main() {
     for (final f in DreamForm.all) {
       expect(c.resolveForm(f.id, PetExpression.happy).match, PetImageMatch.exact);
       expect(
-        c.resolveForm(f.id, PetExpression.sleep).match,
+        c.resolveForm(f.id, PetExpression.angry).match,
         PetImageMatch.otherExpression,
       );
     }

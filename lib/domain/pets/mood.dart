@@ -1,7 +1,9 @@
+import 'appetite.dart';
 import 'growth.dart';
 import 'personality.dart';
 import 'pet_assets.dart';
 import 'satiety.dart';
+import 'sleep.dart';
 
 /// いまの機嫌（Phase 4m・暫定）。保存しない：満腹度・なかよし度・性格・直前のふれあいから、
 /// そのたびに決める。**機嫌で損をすることはない**（表情とセリフだけ）
@@ -12,6 +14,10 @@ enum PetMood {
   grumpy('ちょっと不機嫌', '😕'),
   hungry('おなかぺこぺこ', '🥺'),
   asleep('おやすみ中', '💤'),
+  sleepy('ねむそう', '🥱'),
+  waking('ねおき', '🥱'),
+  crabby('ねおきで ふきげん', '😾'),
+  stuffed('おなかいっぱい', '😮‍💨'),
   sulking('すねている', '💢'),
   egg('たまごの中', '🥚');
 
@@ -20,13 +26,17 @@ enum PetMood {
   final String emoji;
 
   /// ふだんの表情（なでた・食べた・進化などの一時的な表情のほうが優先）。
-  /// おやすみ中は、ねむりの絵がなければ normal（困った顔で寝かせない）
+  /// 絵がない表情は、近い表情か normal で代わりに出る（[PetExpression.fallbacks]）
   PetExpression get expression => switch (this) {
     great => PetExpression.happy,
     grumpy => PetExpression.troubled,
     hungry => PetExpression.hungry,
     sulking => PetExpression.angry,
-    good || normal || asleep || egg => PetExpression.normal,
+    asleep => PetExpression.sleep,
+    sleepy || waking => PetExpression.sleepy,
+    crabby => PetExpression.troubled,
+    stuffed => PetExpression.satisfied,
+    good || normal || egg => PetExpression.normal,
   };
 }
 
@@ -45,7 +55,8 @@ class MoodRules {
             Personalities.profile(p).reluctantSteps;
   }
 
-  /// 上から順に：たまご → すねている → ねている → おなかぺこぺこ → 点数。
+  /// 上から順に：たまご → すねている → ねている・寝起き → 満腹でしばらく食べない →
+  /// おなかぺこぺこ → ねむそう → 点数。
   ///
   /// 点数：満腹度（70 以上 2・40 以上 1）＋ なかよし（ハート 3 つ以上 1）＋
   /// きょうのふれあい・食べたばかり 1 ＋ 性格（人なつっこい子は +1、あまえんぼは
@@ -53,7 +64,7 @@ class MoodRules {
   static PetMood of(
     PetGrowth pet,
     DateTime now, {
-    required bool night,
+    PetRest rest = PetRest.awake,
     Personality? personality,
   }) {
     if (pet.stage == GrowthStage.egg) return PetMood.egg;
@@ -62,10 +73,20 @@ class MoodRules {
     final fed = pet.lastFedAt;
     final justFed =
         fed != null && !now.isBefore(fed) && now.difference(fed) <= fedHappy;
-    // 夜はねている（食べたばかりのときだけ起きている。これまでと同じ）
-    if (night && !justFed) return PetMood.asleep;
+    switch (rest) {
+      case PetRest.sleeping:
+        return PetMood.asleep;
+      case PetRest.waking:
+        return PetMood.waking;
+      case PetRest.grumpy:
+        return PetMood.crabby;
+      case PetRest.awake || PetRest.sleepy:
+        break;
+    }
+    if (Appetite.resting(pet, now)) return PetMood.stuffed;
     final satiety = Satiety.now(pet, now);
     if (satiety <= Satiety.hungryAt) return PetMood.hungry;
+    if (rest == PetRest.sleepy) return PetMood.sleepy;
     var score = satiety >= 70
         ? 2
         : satiety >= 40

@@ -147,6 +147,10 @@ class PetGrowth {
     this.satiety,
     this.satietyAt,
     this.freeSince,
+    this.wokeAt,
+    this.awakeAt,
+    this.fullTries = 0,
+    this.fullAt,
   });
 
   final String id;
@@ -186,6 +190,14 @@ class PetGrowth {
 
   /// 島へ送り出した時刻（Phase 4n）。null は育成中（決まりは `PetCare`）
   final DateTime? freeSince;
+
+  /// なでて起こした時刻・起きて相手をした時刻（Phase 4o）。いまの状態は `SleepRules.of`
+  final DateTime? wokeAt;
+  final DateTime? awakeAt;
+
+  /// 満腹のときにごはんを出された回数と時刻（Phase 4o）。いまの状態は `Appetite`
+  final int fullTries;
+  final DateTime? fullAt;
 
   /// 島で自由に暮らしている（育成枠に入らない・パートナーにできない）
   bool get isFree => freeSince != null;

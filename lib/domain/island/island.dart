@@ -909,8 +909,15 @@ class IslandClaim {
 
 /// 素材を使った結果
 class IslandUseResult {
-  const IslandUseResult({required this.gained, this.liked = false});
+  const IslandUseResult({
+    required this.gained,
+    this.liked = false,
+    this.refused,
+  });
   final int gained;
+
+  /// おなかいっぱいで断ったときのひとこと（素材は減っていない。Phase 4o）
+  final String? refused;
 
   /// 好きな場所の物で、とくによろこんだ
   final bool liked;

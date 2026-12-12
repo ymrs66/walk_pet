@@ -10,6 +10,7 @@ import '../../domain/pets/growth.dart';
 import '../../domain/pets/mood.dart';
 import '../../domain/pets/pet_assets.dart';
 import '../../domain/pets/satiety.dart';
+import '../../domain/pets/sleep.dart';
 import '../../domain/pets/species.dart';
 import '../widgets/pet2/day_background.dart';
 import 'providers.dart';
@@ -132,7 +133,20 @@ final expressionOverrideProvider = StateProvider<PetExpression?>((ref) => null);
 final moodOverrideProvider = StateProvider<PetMood?>((ref) => null);
 
 /// ペットのいまの状態（Phase 4m）：満腹度と機嫌
-typedef PetStatus = ({int satiety, PetMood mood});
+typedef PetStatus = ({int satiety, PetMood mood, PetRest rest});
+
+/// 開発用：睡眠の状態を固定する（null = 自動。開発用データのときだけ効く・保存しない）
+final restOverrideProvider = StateProvider<PetRest?>((ref) => null);
+
+/// 眠る時間帯を決める時刻。開発メニューで時間帯を固定したときは、その時間帯のまん中あたり
+DateTime sleepClock(DateTime now, DayPhase? fixed) => fixed == null
+    ? now
+    : DateTime(now.year, now.month, now.day, switch (fixed) {
+        DayPhase.morning => 9,
+        DayPhase.day => 11,
+        DayPhase.evening => 18,
+        DayPhase.night => 23,
+      });
 
 /// 時間がたった分を数えなおす合図。**専用のタイマーは持たない**：前面に戻った・自発的なふるまい・
 /// ステータスを開いたときに進める
@@ -154,17 +168,29 @@ final petStatusProvider = Provider.autoDispose.family<PetStatus, String>((
   final pet = found ?? ref.watch<PetGrowth>(growthProvider);
   final now = AppClock.now();
   final dev = BuildFlags.devTools && DevSandbox.active.value;
-  final phase = ref.watch(dayPhaseOverrideProvider) ?? DayPhaseX.of(now);
   final forced = ref.watch(moodOverrideProvider);
+  final personality = dev ? ref.watch(devPersonalityProvider) : null;
+  final fixedRest = dev && pet.isPartner && pet.stage != GrowthStage.egg
+      ? ref.watch(restOverrideProvider)
+      : null;
+  final rest =
+      fixedRest ??
+      SleepRules.of(
+        pet,
+        now,
+        clock: sleepClock(now, ref.watch(dayPhaseOverrideProvider)),
+        personality: personality,
+      );
   return (
     satiety: Satiety.now(pet, now),
+    rest: rest,
     mood: dev && forced != null
         ? forced
         : MoodRules.of(
             pet,
             now,
-            night: phase == DayPhase.night,
-            personality: dev ? ref.watch(devPersonalityProvider) : null,
+            rest: rest,
+            personality: personality,
           ),
   );
 });

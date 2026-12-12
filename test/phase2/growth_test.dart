@@ -429,6 +429,11 @@ void main() {
         'satiety_at',
         // 版 9（Phase 4n・島で自由に暮らす）
         'free_since',
+        // 版 10（Phase 4o・寝起きと満腹のときの食べかた）
+        'woke_at',
+        'awake_at',
+        'full_tries',
+        'full_at',
       ]) {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }

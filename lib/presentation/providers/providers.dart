@@ -2,7 +2,8 @@ import 'dart:math' as math;
 
 import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
-import 'growth_providers.dart' show DevTools;
+import 'growth_providers.dart'
+    show DevTools, dayPhaseOverrideProvider, restOverrideProvider, sleepClock;
 import 'hint_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +20,9 @@ import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
+import '../../domain/pets/appetite.dart';
 import '../../domain/pets/personality.dart';
+import '../../domain/pets/sleep.dart';
 import '../../domain/pets/satiety.dart';
 import '../../data/store/legacy_game_store.dart';
 import '../../core/config/debug_config.dart';
@@ -414,6 +417,13 @@ class HomeSyncResult {
 /// 開発メニュー：なでたときの性格を上書きする（null は種族のマスターデータ。開発用データのときだけ効く）
 final devPersonalityProvider = StateProvider<Personality?>((ref) => null);
 
+/// 上書きしている性格（開発用データでなければ、いつも null）
+final devPersonalityActiveProvider = Provider<Personality?>(
+  (ref) => BuildFlags.devTools && DevSandbox.active.value
+      ? ref.watch(devPersonalityProvider)
+      : null,
+);
+
 class GameActions {
   final Ref _ref;
 
@@ -436,12 +446,21 @@ class GameActions {
   /// ペットの名前を変える（何度でも・無料）。保存した名前を返す。
   Future<String> renamePet(String input) => _store.rename(input);
 
-  /// 餌やり — 成功時に emotion も happy にする
-  Future<bool> feedPet(String foodId) async {
-    final ok = await _store.feed(foodId);
-    if (ok) _ref.read(emotionProvider.notifier).onFed();
-    return ok;
+  /// ごはんを出す。食べたら emotion も happy にする。おなかいっぱいなら断る（Phase 4o）
+  Future<FeedResult> offerFood(String foodId) async {
+    final r = await _store.offerFood(
+      foodId,
+      personality: _devEditable ? _ref.read(devPersonalityProvider) : null,
+    );
+    if (r.ok) {
+      _ref.read(emotionProvider.notifier).onFed();
+      // 食べたら目をさます（開発メニューの固定もやめる）
+      if (_devEditable) _ref.read(restOverrideProvider.notifier).state = null;
+    }
+    return r;
   }
+
+  Future<bool> feedPet(String foodId) async => (await offerFood(foodId)).ok;
 
   static String _today() => StepSyncCoordinator.dateString(AppClock.now());
 
@@ -551,10 +570,37 @@ class GameActions {
 
   /// なでる（Phase 4e）。[petId] が null ならパートナー。
   /// 開発用データのときだけ、開発メニューで選んだ性格で反応させられる
-  Future<PatOutcome?> pat([String? petId]) => _store.pat(
-    petId,
-    personality: _devEditable ? _ref.read(devPersonalityProvider) : null,
-  );
+  /// 画面で寝ていたら、起こす反応になる（[shownAsleep]。Phase 4o）
+  Future<PatOutcome?> pat([String? petId, bool shownAsleep = false]) async {
+    final rest = _devEditable && petId == null
+        ? _ref.read(restOverrideProvider)
+        : null;
+    final o = await _store.pat(
+      petId,
+      personality: _devEditable ? _ref.read(devPersonalityProvider) : null,
+      shownAsleep: shownAsleep,
+      clock: sleepClock(AppClock.now(), _ref.read(dayPhaseOverrideProvider)),
+      rest: rest,
+    );
+    // 開発メニューで「睡眠中」に固定していても、起きたら固定をやめる
+    if (rest == PetRest.sleeping &&
+        o != null &&
+        o.reaction != PatReaction.asleep) {
+      _ref.read(restOverrideProvider.notifier).state = null;
+    }
+    return o;
+  }
+
+  /// 目をさます（ごほうび・おみやげを受け取ったとき）
+  Future<void> wakePet(String petId) async {
+    if (_devEditable) _ref.read(restOverrideProvider.notifier).state = null;
+    await _store.wakePet(petId);
+  }
+
+  /// すぐに眠れる・食べられる状態にする（開発用データのときだけ）
+  Future<void> devRest() async {
+    if (_devEditable) await _store.debugRest();
+  }
 
   /// 機嫌をもどす（開発用データのときだけ）
   Future<void> devCalmPet([String? petId]) async {

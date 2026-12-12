@@ -10,7 +10,9 @@ import '../../../core/config/build_flags.dart';
 import '../../../data/models/food.dart';
 import '../../../data/models/pet_emotion.dart';
 import '../../../domain/help/help_topics.dart';
+import '../../../domain/pets/appetite.dart';
 import '../../../domain/pets/food_taste.dart';
+import '../../../domain/pets/sleep.dart';
 import '../help/help_widgets.dart';
 import '../items/special_items_view.dart';
 import 'achievements_view.dart';
@@ -42,6 +44,7 @@ import 'branch_select_screen.dart';
 import 'dev_menu_screen.dart';
 import 'egg_select_screen.dart';
 import 'evolution_overlay.dart';
+import 'feed_flow.dart';
 import 'pets_screen.dart';
 
 /// 新しいホーム（Phase 2a）：ペットが主役。スクロールせずに 1 画面で見られるようにする。
@@ -103,6 +106,9 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   final _recentLines = <String>[];
   IdleTopic? _lastTopic;
 
+  /// 最後に操作した時刻（しばらく操作がないと眠くなる。保存しない）
+  DateTime _lastActed = AppClock.now();
+
   /// 操作・ひとことの直後は自発的にふるまわない（タイマーで数える）
   Timer? _hold;
   Duration? _away;
@@ -128,6 +134,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _lastActed = AppClock.now();
       _arrive();
       refreshPetStatus(ref);
     } else if (state == AppLifecycleState.paused) {
@@ -173,6 +180,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
   /// なでる・ごはんなど：操作への反応を優先し、自発的なふるまいは間隔を数えなおす
   void _userActed() {
+    _lastActed = AppClock.now();
     _holdIdle(IdleRules.quietAfterUser);
     // おでむかえ・開発メニューの分は、操作が落ちついたら
     if (_greetPending || _devPending) {
@@ -202,7 +210,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         ref.read(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
     // 時間がたった分の満腹度・機嫌を、このタイミングで数えなおす（専用のタイマーは作らない）
     refreshPetStatus(ref);
-    final mood = ref.read(petStatusProvider(g.id)).mood;
+    final status = ref.read(petStatusProvider(g.id));
+    final mood = status.mood;
     final sleeping = mood == PetMood.asleep;
     final c = idleContextFrom(
       pet: g,
@@ -212,6 +221,10 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       phase: phase,
       sleeping: sleeping,
       hungry: mood == PetMood.hungry,
+      // 眠そうな時間・しばらく操作していない → あくび・おひるねがふえる
+      drowsy:
+          status.rest == PetRest.sleepy ||
+          AppClock.now().difference(_lastActed) >= IdleRules.drowsyAfter,
       away: _away,
       personality: BuildFlags.devTools && DevSandbox.active.value
           ? ref.read(devPersonalityProvider)
@@ -290,7 +303,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   Future<void> _touch() async {
     _userActed();
     playSe(ref, SoundEffect.pet);
-    final o = await ref.read(gameActionsProvider).pat();
+    // 画面で寝ていたら、起こす反応（Phase 4o。起こしただけで、なかよし度は変わらない）
+    final asleep =
+        ref.read(petStatusProvider(ref.read(growthProvider).id)).mood ==
+        PetMood.asleep;
+    final o = await ref.read(gameActionsProvider).pat(null, asleep);
     if (!mounted) return;
     if (o == null) {
       _pet.hop();
@@ -319,55 +336,40 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       builder: (c) => const _FeedSheet(),
     );
     if (foodId == null || !mounted) return;
-    final g = ref.read(growthProvider);
     final food = findFoodById(foodId);
-    if (food != null && !await confirmFeedWhenFull(context, g, food)) return;
-    if (!mounted) return;
-    final before = Satiety.now(g, AppClock.now());
-    final ok = await ref.read(gameActionsProvider).feedPet(foodId);
-    if (!mounted) return;
-    if (ok) {
-      // 好み（Phase 4）：だいすきは大よろこび。にがてでも食べる（なかよし度は必ず増える）
-      final normalFood = food != null && food.kind == FoodKind.normal;
-      final taste = normalFood
-          ? FoodTastes.of(g.speciesId, foodId)
-          : FoodTaste.normal;
-      if (taste == FoodTaste.love) {
+    if (food == null) return;
+    final r = await giveFood(context, ref, food);
+    if (r == null || !mounted) return;
+    if (r.status == FeedStatus.refused) {
+      // おなかいっぱい：食材は減らない（満足・困り・怒りの顔）
+      _pet.showExpression(r.expression, symbol: '💦');
+      _say(r.line);
+      _snack('${Appetite.guide}（食材は へっていません）');
+      return;
+    }
+    if (r.status != FeedStatus.fed) return _snack('いまは食べられません');
+    // 好み（Phase 4）：だいすきは大よろこび。にがてでも食べる（なかよし度は必ず増える）
+    switch (r.taste) {
+      case FoodTaste.love:
         _pet.cheer();
         playSe(ref, SoundEffect.love);
-      } else if (taste == FoodTaste.meh) {
+      case FoodTaste.meh:
         // ちょっとにがて：困り顔（それでも ぜんぶ食べる）
         _pet.showExpression(PetExpression.troubled, symbol: '💦');
         playSe(ref, SoundEffect.feed);
-      } else {
+      case FoodTaste.normal:
         _pet.celebrate();
         playSe(ref, SoundEffect.feed);
-      }
-      _say(
-        FoodTastes.reaction(taste, food?.name ?? '') ??
-            getFeedingReaction(foodId),
-      );
-      if (normalFood) {
-        final gain = FoodTastes.affinityGain(food.expValue, taste);
-        final full = Satiety.now(ref.read(growthProvider), AppClock.now());
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              duration: const Duration(seconds: 2),
-              content: Text(
-                '${taste == FoodTaste.normal ? 'なかよし度 +$gain' : 'なかよし度 +$gain（${taste.label}）'}'
-                '${full > before ? '　満腹度 +${full - before}' : ''}',
-              ),
-            ),
-          );
-      }
-    } else {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('いまは食べられません')));
     }
+    _say(r.line);
+    if (r.gains.isNotEmpty) _snack(r.gains);
   }
+
+  void _snack(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(duration: const Duration(seconds: 2), content: Text(text)),
+    );
 
   @override
   Widget build(BuildContext context) {
@@ -403,6 +405,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _userActed();
+        // ごほうびで目をさます（よろこんだあと、すぐ寝なおさない）
+        if (sleeping) ref.read(gameActionsProvider).wakePet(g.id);
         _pet.cheer();
         playSe(ref, SoundEffect.reward);
         _say(joy.line);
@@ -468,7 +472,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     }
     // 吹き出し：状況が変わったら言い直す
     final key =
-        '${g.id}/${g.stage}/${g.hearts}/$emotion/$sleeping/${mood == PetMood.hungry}/${mood == PetMood.grumpy}/${g.branchPending}/${widget.hasSouvenirs}';
+        '${g.id}/${g.stage}/${g.hearts}/$emotion/${PetLines.forMood(mood) == null ? '' : mood.name}/${g.branchPending}/${widget.hasSouvenirs}';
     // ペットを切り替えた：前のペットのひとこと・話題の記憶は持ち越さない
     final switched = _linePetId != null && _linePetId != g.id;
     _linePetId = g.id;
@@ -484,9 +488,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       _lineKey = key;
       _line = PetLines.forPet(
         g,
-        hungry: mood == PetMood.hungry,
-        grumpy: mood == PetMood.grumpy,
-        sleeping: sleeping,
+        mood: mood,
         branchPending: g.branchPending,
         hasSouvenir: widget.hasSouvenirs,
       );
@@ -1286,6 +1288,7 @@ class _FeedSheet extends ConsumerWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
+            AppetiteNotice(pet: ref.watch(growthProvider)),
             FirstHint(topic: HelpTopics.food),
             Text(
               'ごはんで なかよし度 が上がります（育ち方は歩いた歩数で決まります）',

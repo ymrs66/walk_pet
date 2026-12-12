@@ -8,7 +8,9 @@ import '../../domain/pets/food_taste.dart';
 import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
+import '../../domain/pets/appetite.dart';
 import '../../domain/pets/personality.dart';
+import '../../domain/pets/sleep.dart';
 import '../../domain/pets/species.dart';
 import '../../domain/services/feed_rules.dart';
 import '../../domain/services/pet_name.dart';
@@ -33,6 +35,7 @@ import 'item_ops.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/satiety.dart';
 import 'pet_care_ops.dart';
+import 'rest_ops.dart';
 import 'satiety_ops.dart';
 import 'step_ledger.dart';
 
@@ -236,9 +239,15 @@ class DbGameStore extends GameStore {
   }
 
   @override
-  Future<bool> feed(String foodId) async {
+  Future<bool> feed(String foodId) async => (await offerFood(foodId)).ok;
+
+  @override
+  Future<FeedResult> offerFood(
+    String foodId, {
+    Personality? personality,
+  }) async {
     final food = findFoodById(foodId);
-    if (food == null) return false;
+    if (food == null) return FeedResult.unavailable;
     return _write('feed', (w) async {
       final t = w.txn;
       final now = AppClock.now();
@@ -247,10 +256,23 @@ class DbGameStore extends GameStore {
         where: 'item_id = ? AND count > 0',
         whereArgs: [foodId],
       );
-      if (have.isEmpty) return false;
+      if (have.isEmpty) return FeedResult.unavailable;
       final before = await _pet(t);
       final updated = FeedRules.apply(before, food, now, _random);
-      if (updated == null) return false;
+      if (updated == null) return FeedResult.unavailable;
+      // おなかいっぱいなら断る（Phase 4o）。食材・なかよし度・満腹度・最後に食べた時刻は変えない。
+      // 変身の木の実は、おなかのためではないので断らない
+      if (food.kind == FoodKind.normal) {
+        final r = await RestOps.offer(
+          t,
+          updated.id,
+          now,
+          personality: personality,
+        );
+        if (!r.ok) return r;
+      } else {
+        await RestOps.cheerUp(t, updated.id, now);
+      }
       await _savePet(t, updated, now.toIso8601String(), lastFedAt: now);
       // なかよし度（歩数の成長とは別。ごはんでは育成エネルギーは増えない）。
       // 種族ごとの好みで小さく増減する（最低 +1。Phase 4）
@@ -299,7 +321,7 @@ class DbGameStore extends GameStore {
       } else {
         await t.delete('inventory', where: 'item_id = ?', whereArgs: [foodId]);
       }
-      return true;
+      return FeedResult.fed;
     });
   }
 
@@ -762,13 +784,19 @@ class DbGameStore extends GameStore {
 
   @override
   Future<void> markEvolutionSeen(String petId) =>
-      _write('evolutionSeen', (w) => GrowthOps.markEvolutionSeen(w.txn, petId));
+      _write('evolutionSeen', (w) => GrowthOps.markEvolutionSeen(w.txn, petId, AppClock.now()));
 
   @override
   Future<bool> touchPet() async => (await pat(null))?.gained ?? false;
 
   @override
-  Future<PatOutcome?> pat(String? petId, {Personality? personality}) {
+  Future<PatOutcome?> pat(
+    String? petId, {
+    Personality? personality,
+    bool shownAsleep = false,
+    DateTime? clock,
+    PetRest? rest,
+  }) {
     final now = AppClock.now();
     // 上限に届いたあとも書き込む（続けてなでた回数・機嫌を残すため）
     return _write('pat', (w) async {
@@ -780,9 +808,25 @@ class DbGameStore extends GameStore {
         today: GameDatabase.dateString(now),
         now: now,
         personality: personality,
+        shownAsleep: shownAsleep,
+        clock: clock,
+        rest: rest,
       );
     });
   }
+
+  @override
+  Future<void> wakePet(String petId) =>
+      _write('wakePet', (w) => RestOps.cheerUp(w.txn, petId, AppClock.now()));
+
+  @override
+  Future<void> debugRest() => _write(
+    'debugRest',
+    (w) => w.txn.rawUpdate(
+      'UPDATE pets SET awake_at = NULL, woke_at = NULL, last_fed_at = NULL, '
+      'full_tries = 0, full_at = NULL WHERE is_partner = 1',
+    ),
+  );
 
   @override
   Future<void> debugCalmPet(String? petId) => _write('debugCalm', (w) async {
@@ -956,7 +1000,15 @@ class DbGameStore extends GameStore {
   Future<void> debugPassTime(Duration d) => _write('debugPassTime', (w) async {
     for (final r in await w.txn.query(
       'pets',
-      columns: ['id', 'last_fed_at', 'satiety_at'],
+      columns: [
+        'id',
+        'last_fed_at',
+        'satiety_at',
+        'woke_at',
+        'awake_at',
+        'full_at',
+        'pat_at',
+      ],
     )) {
       String? back(Object? v) =>
           DateTime.tryParse(v as String? ?? '')?.subtract(d).toIso8601String();
@@ -965,6 +1017,10 @@ class DbGameStore extends GameStore {
         {
           'last_fed_at': back(r['last_fed_at']),
           'satiety_at': back(r['satiety_at']),
+          'woke_at': back(r['woke_at']),
+          'awake_at': back(r['awake_at']),
+          'full_at': back(r['full_at']),
+          'pat_at': back(r['pat_at']),
         },
         where: 'id = ?',
         whereArgs: [r['id']],

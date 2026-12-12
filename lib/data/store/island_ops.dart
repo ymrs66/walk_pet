@@ -5,6 +5,7 @@ import '../../domain/pets/growth.dart';
 import '../../domain/pets/satiety.dart';
 import '../db/db_schema.dart';
 import 'growth_ops.dart';
+import 'rest_ops.dart';
 import 'satiety_ops.dart';
 import 'item_ops.dart';
 import '../../domain/items/special_items.dart';
@@ -385,6 +386,19 @@ class IslandOps {
       return null;
     }
     if (m.use == MaterialUse.food && pet.first['is_partner'] != 1) return null;
+    final have = await t.query(
+      'island_items',
+      where: 'item_id = ? AND count > 0',
+      whereArgs: [itemId],
+    );
+    if (have.isEmpty) return null;
+    // たべものは、ごはんと同じ決まりで断る（素材は減らない。Phase 4o）。おくりものは断らない
+    if (m.use == MaterialUse.food) {
+      final r = await RestOps.offer(t, petId, now);
+      if (!r.ok) return IslandUseResult(gained: 0, refused: r.line);
+    } else {
+      await RestOps.cheerUp(t, petId, now);
+    }
     final used = await t.rawUpdate(
       'UPDATE island_items SET count = count - 1 WHERE item_id = ? AND count > 0',
       [itemId],

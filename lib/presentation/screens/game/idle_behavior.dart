@@ -93,6 +93,7 @@ IdleContext idleContextFrom({
   required DayPhase phase,
   required bool sleeping,
   bool hungry = false,
+  bool drowsy = false,
   Duration? away,
   Personality? personality,
 }) {
@@ -105,6 +106,7 @@ IdleContext idleContextFrom({
     egg: pet.stage == GrowthStage.egg,
     sleeping: sleeping,
     hungry: hungry,
+    drowsy: drowsy,
     favoriteFood: fav == null ? null : findFoodById(fav)?.name,
     residents: [
       for (final p in pets)

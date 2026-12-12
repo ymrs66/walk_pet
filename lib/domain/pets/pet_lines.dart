@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'growth.dart';
+import 'mood.dart';
 
 /// 吹き出しのことば（Phase 2a）。なかよし度・状況で変わる。文字は Flutter で出す（画像に入れない）。
 class PetLines {
@@ -20,6 +21,23 @@ class PetLines {
   static const grumpy = ['むむ……', 'なんだか ひまだなあ', 'ちょっとだけ かまってほしいな'];
   static const happy = ['おいしかった！', 'ごちそうさま！', 'しあわせの味！'];
   static const sleepy = ['むにゃ……', 'zzz……', 'おやすみ……'];
+  static const drowsy = ['ふぁ……ねむく なってきた', '……うとうと', 'まぶたが おもいよ〜'];
+  static const waking = ['ふぁ〜……', '……まだ ぽわぽわ する'];
+  static const crabby = ['……むぅ、ねむい', '……もうちょっと ねたかったな'];
+  static const stuffed = ['おなか ぱんぱん〜', 'いまは ごはん、いらないや'];
+
+  /// 機嫌ごとのひとこと（ふつう・ごきげんなどは null。なかよし度のことばを使う）
+  static List<String>? forMood(PetMood m) => switch (m) {
+    PetMood.asleep => sleepy,
+    PetMood.waking => waking,
+    PetMood.crabby => crabby,
+    PetMood.sleepy => drowsy,
+    PetMood.stuffed => stuffed,
+    PetMood.hungry => hungry,
+    PetMood.grumpy => grumpy,
+    _ => null,
+  };
+
   static const touched = ['くすぐったい！', 'えへへ', 'もっとなでて〜'];
   static const touchedLimit = ['きょうはたくさんなでてもらったよ', 'ふふ、ありがと'];
   static const branch = ['なんだかからだが熱い……！', 'すがたが変わりそう！'];
@@ -30,19 +48,15 @@ class PetLines {
 
   static String forPet(
     PetGrowth pet, {
-    required bool hungry,
-    required bool sleeping,
+    PetMood mood = PetMood.normal,
     required bool branchPending,
     required bool hasSouvenir,
-    bool grumpy = false,
     Random? random,
   }) {
     if (pet.stage == GrowthStage.egg) return pick(_egg, random);
-    if (sleeping) return pick(sleepy, random);
+    if (mood == PetMood.asleep) return pick(sleepy, random);
     if (branchPending) return pick(branch, random);
     if (hasSouvenir) return pick(souvenir, random);
-    if (hungry) return pick(PetLines.hungry, random);
-    if (grumpy) return pick(PetLines.grumpy, random);
-    return pick(_byHearts[pet.hearts], random);
+    return pick(forMood(mood) ?? _byHearts[pet.hearts], random);
   }
 }

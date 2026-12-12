@@ -10,6 +10,7 @@ import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
 import '../../../domain/audio/audio_catalog.dart';
+import '../../../domain/audio/music_catalog.dart';
 import '../../providers/audio_providers.dart';
 import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
@@ -23,6 +24,7 @@ import 'asset_gallery_screen.dart';
 import 'badge_collection_screen.dart';
 import 'idle_dev_section.dart';
 import 'pet_care_dev_section.dart';
+import 'rest_dev_section.dart';
 import 'satiety_dev_section.dart';
 import '../../../domain/achievements/achievements.dart';
 
@@ -160,6 +162,8 @@ class DevMenuScreen extends ConsumerWidget {
               _PatSection(canEdit: canEdit),
               _Section('なかま管理（育成枠・島で自由に暮らす）'),
               PetCareDevSection(canEdit: canEdit),
+              _Section('睡眠・寝起き・満腹のときの食べかた'),
+              RestDevSection(canEdit: canEdit),
               _Section('満腹度・機嫌'),
               SatietyDevSection(canEdit: canEdit),
               _AchievementsDevSection(canEdit: canEdit),
@@ -669,6 +673,7 @@ class _SoundSectionState extends ConsumerState<_SoundSection> {
     final audio = ref.watch(audioServiceProvider);
     final s = ref.watch(audioSettingsProvider);
     final c = ref.read(audioSettingsProvider.notifier);
+    final songs = ref.watch(mainSongsProvider);
     Future<void> then(Future<void> f) async {
       await f;
       if (mounted) setState(() {});
@@ -681,6 +686,8 @@ class _SoundSectionState extends ConsumerState<_SoundSection> {
         Text(
           '設定：BGM ${s.bgmOn ? 'オン' : 'オフ'} ${(s.bgmVolume * 100).round()}%　'
           '効果音 ${s.seOn ? 'オン' : 'オフ'} ${(s.seVolume * 100).round()}%\n'
+          '保存：${c.bgmChosen ? 'BGM は自分で選んだ' : 'BGM は まだ選んでいない（初期値 オン）'}\n'
+          'メインBGMの候補：${s.homeSong == null ? 'おまかせ' : '固定'} ${songs.join(' → ')}\n'
           '場面：${audio.scene?.name ?? 'なし'}　再生中：${audio.bgmPlaying ? audio.loadedBgm : 'なし'}'
           '${audio.suspendReasons.isEmpty ? '' : '（止めている理由：${audio.suspendReasons.join('・')}）'}\n'
           '音源：${audio.available.isEmpty ? '（まだ読んでいない／ない）' : audio.available.values.join(' ')}',
@@ -695,12 +702,23 @@ class _SoundSectionState extends ConsumerState<_SoundSection> {
                   then(c.update(s.copyWith(bgmOn: !s.bgmOn, seOn: !s.bgmOn))),
               child: Text(s.bgmOn ? 'BGM・SE をオフ' : 'BGM・SE をオン'),
             ),
-            for (final t in BgmTrack.values)
-              if (t.loop)
+            OutlinedButton(
+              key: const Key('dev-bgm-initial'),
+              onPressed: () => then(c.previewInitial()),
+              child: const Text('はじめて起動した人の設定で聞く（保存しない）'),
+            ),
+            for (final song in MusicCatalog.songs)
+              if (audio.available.containsKey(song.id))
                 OutlinedButton(
-                  onPressed: () => then(audio.setScene(t)),
-                  child: Text(t.file),
+                  onPressed: () =>
+                      then(audio.setScene(BgmTrack.home, prefer: [song.id])),
+                  child: Text('試聴：${song.title}'),
                 ),
+            OutlinedButton(
+              onPressed: () =>
+                  then(audio.setScene(BgmTrack.home, prefer: songs)),
+              child: const Text('いまの設定の曲にもどす'),
+            ),
             OutlinedButton(
               onPressed: () => then(audio.jingle()),
               child: const Text('ジングル'),

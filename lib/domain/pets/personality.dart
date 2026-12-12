@@ -84,7 +84,21 @@ enum PatReaction {
   troubled,
 
   /// 怒る（嫌がっているのにさらに続けた）
-  angry;
+  angry,
+
+  // ---- 寝ているとき（Phase 4o。セリフは `WakeStyle`） ----
+
+  /// なでても、まだ寝ている
+  asleep,
+
+  /// 目をさました
+  drowsy,
+
+  /// 起こされて不機嫌
+  crabby;
+
+  /// 寝ている・寝起きの反応（なかよし度は変わらない）
+  bool get resting => this == asleep || this == drowsy || this == crabby;
 
   /// 表情（素材の表情 ID）
   PetExpression get expression => switch (this) {
@@ -94,6 +108,9 @@ enum PatReaction {
     delighted => PetExpression.delighted,
     troubled => PetExpression.troubled,
     angry => PetExpression.angry,
+    asleep => PetExpression.sleep,
+    drowsy => PetExpression.sleepy,
+    crabby => PetExpression.troubled,
   };
 
   /// 嫌がっている（なかよし度は増えない）
@@ -108,6 +125,9 @@ enum PatReaction {
     reluctant => '💧',
     troubled => '💦',
     angry => '💢',
+    asleep => '💤',
+    drowsy => '🥱',
+    crabby => '💢',
   };
 }
 
@@ -301,6 +321,9 @@ class PatLines {
     PatReaction.reluctant: ['……ん、もう いいかな', 'ちょっとだけ、まって'],
     PatReaction.troubled: ['ちょっと つかれちゃった……', 'すこし やすませて〜'],
     PatReaction.angry: ['もう！', 'ぷんぷん！'],
+    PatReaction.asleep: ['すぅ……すぅ……'],
+    PatReaction.drowsy: ['ふぁ〜……'],
+    PatReaction.crabby: ['……まだ ねむいよ'],
   };
 
   /// たまごのとき

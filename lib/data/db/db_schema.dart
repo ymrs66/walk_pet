@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 9;
+  static const gameVersion = 10;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -239,6 +239,17 @@ CREATE TABLE achievements (
     'DROP INDEX IF EXISTS item_boosts_one_active',
     'CREATE UNIQUE INDEX item_boosts_one_active ON item_boosts '
         "(effect, IFNULL(pet_id, '')) WHERE ended_at IS NULL",
+  ];
+
+  /// ゲーム用 DB（版 10、Phase 4o）：寝起きと、満腹のときの食べかた。pets に列を足すだけ。
+  /// 歩数・健康データではない。機種変更の引き継ぎ（`TransferFile`）には入れない（一時的な状態）
+  /// - `woke_at`：なでて起こした時刻／`awake_at`：起きて相手をした時刻（どちらも UTC）
+  /// - `full_tries`・`full_at`：満腹のときにごはんを出された回数と、その時刻（UTC）
+  static const gameV10 = <String>[
+    'ALTER TABLE pets ADD COLUMN woke_at TEXT',
+    'ALTER TABLE pets ADD COLUMN awake_at TEXT',
+    'ALTER TABLE pets ADD COLUMN full_tries INTEGER NOT NULL DEFAULT 0',
+    'ALTER TABLE pets ADD COLUMN full_at TEXT',
   ];
 
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。

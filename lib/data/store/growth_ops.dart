@@ -4,12 +4,14 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
+import '../../domain/pets/sleep.dart';
 import '../../domain/pets/species.dart';
 import '../../domain/pets/personality.dart';
 import '../db/db_schema.dart';
 import 'island_ops.dart';
 import 'item_ops.dart';
 import 'pet_care_ops.dart';
+import 'rest_ops.dart';
 import 'satiety_ops.dart';
 
 /// 新しい育成（Phase 2a・2b）の DB 操作。すべてトランザクションの中で呼ぶ。
@@ -248,10 +250,18 @@ class GrowthOps {
     return true;
   }
 
-  static Future<void> markEvolutionSeen(Transaction t, String petId) =>
-      t.rawUpdate('UPDATE pets SET stage_seen = growth_stage WHERE id = ?', [
-        petId,
-      ]);
+  static Future<void> markEvolutionSeen(
+    Transaction t,
+    String petId,
+    DateTime now,
+  ) async {
+    await t.rawUpdate(
+      'UPDATE pets SET stage_seen = growth_stage WHERE id = ?',
+      [petId],
+    );
+    // 進化してすぐ眠らないように
+    await RestOps.cheerUp(t, petId, now);
+  }
 
   /// なかよし度を足す（0 未満にはしない）
   static Future<void> addAffinity(Transaction t, String petId, int n) =>
@@ -279,29 +289,22 @@ class GrowthOps {
   ///   下がった日は `sulk_date` に残すので、再起動・パートナー交代では元に戻らない
   /// - 育成エネルギー・成長段階は変えない
   /// - [personality] は開発用の上書き（ふだんは種族のマスターデータ）
+  /// - 画面で寝ていた（[shownAsleep]）ときは、起きるか・まだ寝ているかだけ（Phase 4o）。
+  ///   なかよし度・きょうなでた回数は変えない。連打しても、起きたあとはふつうの反応になる
+  /// - 起こされて不機嫌なあいだは、なですぎのときと同じに嫌がる（下がる上限も同じ 1 日 −1）
+  /// - [clock]・[rest] は開発用（時間帯・状態の固定）
   static Future<PatOutcome?> pat(
     Transaction t,
     String petId, {
     required String today,
     DateTime? now,
     Personality? personality,
+    bool shownAsleep = false,
+    DateTime? clock,
+    PetRest? rest,
     GrowthConfig config = GrowthConfig.current,
   }) async {
-    final rows = await t.query(
-      'pets',
-      columns: [
-        'species_id',
-        'growth_stage',
-        'affinity',
-        'touch_date',
-        'touch_count',
-        'pat_streak',
-        'pat_at',
-        'sulk_date',
-      ],
-      where: 'id = ?',
-      whereArgs: [petId],
-    );
+    final rows = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
     if (rows.isEmpty) return null;
     final r = rows.first;
     final at = now ?? DateTime.now();
@@ -310,10 +313,46 @@ class GrowthOps {
     final lastAt = DateTime.tryParse((r['pat_at'] as String?) ?? '');
     final streak = PatRules.nextStreak(prev, lastAt, at);
     final egg = r['growth_stage'] == GrowthStage.egg.name;
+    final p = personality ?? Personalities.of(r['species_id'] as String);
+    final state = egg
+        ? PetRest.awake
+        : rest ??
+              SleepRules.of(
+                fromRow(r, today: today),
+                at,
+                clock: clock,
+                personality: p,
+              );
+    if (shownAsleep && state == PetRest.sleeping) {
+      final o = SleepRules.touchSleeping(
+        petId: petId,
+        speciesId: r['species_id'] as String,
+        personality: p,
+        affinity: r['affinity'] as int,
+        taps: streak,
+        now: at,
+      );
+      if (o.reaction == PatReaction.asleep) {
+        await t.update(
+          'pets',
+          {'pat_streak': streak, 'pat_at': at.toIso8601String()},
+          where: 'id = ?',
+          whereArgs: [petId],
+        );
+      } else {
+        await RestOps.wake(t, petId, at);
+      }
+      return o;
+    }
+    final grumpy = state == PetRest.grumpy;
     final outcome = PatRules.react(
-      personality: personality ?? Personalities.of(r['species_id'] as String),
+      personality: p,
       affinity: r['affinity'] as int,
-      streak: streak,
+      // 不機嫌なあいだは、平気な回数をもう使い切ったのと同じに数える
+      streak: grumpy
+          ? streak +
+                PatRules.tolerance(p, Closeness.of(r['affinity'] as int))
+          : streak,
       prevStreak: prev,
       wasReset: streak == 1 && prev > 0,
       touchesToday: count,
@@ -327,6 +366,7 @@ class GrowthOps {
       {
         'pat_streak': streak,
         'pat_at': at.toIso8601String(),
+        'awake_at': at.toUtc().toIso8601String(),
         if (outcome.gained) ...{'touch_date': today, 'touch_count': count + 1},
         if (outcome.sulked) 'sulk_date': today,
       },
@@ -341,7 +381,7 @@ class GrowthOps {
   /// 開発用：機嫌をもどす（続けてなでた回数を 0 に）
   static Future<void> calmDown(Transaction t, String petId) => t.update(
     'pets',
-    {'pat_streak': 0, 'pat_at': null},
+    {'pat_streak': 0, 'pat_at': null, 'woke_at': null},
     where: 'id = ?',
     whereArgs: [petId],
   );
@@ -493,6 +533,10 @@ class GrowthOps {
       satiety: (r['satiety'] as num?)?.toDouble(),
       satietyAt: DateTime.tryParse((r['satiety_at'] as String?) ?? ''),
       freeSince: DateTime.tryParse((r['free_since'] as String?) ?? ''),
+      wokeAt: DateTime.tryParse((r['woke_at'] as String?) ?? ''),
+      awakeAt: DateTime.tryParse((r['awake_at'] as String?) ?? ''),
+      fullTries: (r['full_tries'] as int?) ?? 0,
+      fullAt: DateTime.tryParse((r['full_at'] as String?) ?? ''),
     );
   }
 

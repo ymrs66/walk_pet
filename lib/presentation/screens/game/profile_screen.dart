@@ -12,6 +12,7 @@ import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../../widgets/pet2/pet_status.dart';
 import '../items/special_items_view.dart' show boostRemainingText;
+import 'feed_flow.dart';
 import 'home_tab.dart' show fmtNumber;
 import 'pet_care.dart';
 
@@ -148,6 +149,7 @@ class _StatusSection extends ConsumerWidget {
               textKey: const Key('status-satiety'),
               color: satietyColor(status.satiety),
             ),
+          AppetiteNotice(pet: pet),
           StatusGauge(
             label: '💗 なかよし度',
             value: toNext == null

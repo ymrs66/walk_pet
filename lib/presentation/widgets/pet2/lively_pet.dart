@@ -124,7 +124,10 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   /// 見わたす（左 → 右）の 2 回目
   Timer? _lookNext;
 
-  bool get _asleep => widget.sleeping || _napping;
+  /// 寝ている絵にするか。よろこぶ・驚くなどの演出のあいだは、寝ていても起きた顔にする
+  /// （ごほうび・進化の演出をじゃましない。Phase 4o）
+  bool get _asleep =>
+      widget.sleeping && _moodX == null && !_happyBoost || _napping;
 
   bool get _reduced => MediaQuery.of(context).disableAnimations;
 
@@ -292,6 +295,20 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         _mood(PetExpression.angry, const Duration(milliseconds: 3200));
         _emit('💢', 2, const Color(0xFFE53935));
         if (!_reduced) _shake.forward(from: 0);
+      case PatReaction.asleep:
+        // まだ寝ている：すこし身じろぎするだけ（目は開けない）
+        _emit('…', 1, const Color(0xFF7C8CC8));
+        _tiltDir = _rand.nextBool() ? 1 : -1;
+        if (!_reduced) _tilt.forward(from: 0);
+      case PatReaction.drowsy:
+        _mood(PetExpression.sleepy, const Duration(milliseconds: 3200));
+        _emit('〜', 2, const Color(0xFF8A9BC8));
+        _tiltDir = -1;
+        if (!_reduced) _tilt.forward(from: 0);
+      case PatReaction.crabby:
+        _mood(PetExpression.troubled, const Duration(milliseconds: 3200));
+        _emit('💢', 1, const Color(0xFFE57373));
+        if (!_reduced) _shake.forward(from: 0);
     }
   }
 
@@ -387,11 +404,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   }
 
   PetExpression get _expression {
-    final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
-    final p = widget.pet;
-    bool has(PetExpression x) =>
-        catalog?.has(p.speciesId, p.stage, p.branch, x) ?? false;
-    if (_asleep && has(PetExpression.sleep)) return PetExpression.sleep;
+    // 閉じた目の絵がなければ、PetSprite が normal で代わりに出す
+    if (_asleep) return PetExpression.sleep;
     if (_moodX != null) return _moodX!;
     if (_blink) return PetExpression.blink;
     if (_happyBoost) return PetExpression.happy;

@@ -11,7 +11,9 @@ import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
+import '../../domain/pets/appetite.dart';
 import '../../domain/pets/personality.dart';
+import '../../domain/pets/sleep.dart';
 import '../../domain/services/ad_policy.dart';
 import '../../domain/services/streak_service.dart';
 
@@ -184,6 +186,13 @@ abstract class GameStore {
   /// ごはん（食材を 1 つ減らし、ペットが変わる。最後に食べた時刻も記録）
   Future<bool> feed(String foodId);
 
+  /// ごはんを出す（Phase 4o）。おなかいっぱいなら断る（食材は減らない）。
+  /// [personality] は開発用の上書き
+  Future<FeedResult> offerFood(
+    String foodId, {
+    Personality? personality,
+  }) async => await feed(foodId) ? FeedResult.fed : FeedResult.unavailable;
+
   /// おみやげを受け取る（[stepsDate] の歩数 [steps] が条件を満たし、今日まだ受け取っていない場合）
   Future<bool> claimReward(String foodId, int steps, String stepsDate);
 
@@ -260,7 +269,16 @@ abstract class GameStore {
 
   /// なでる（Phase 4e）。[petId] が null ならパートナー。ホームと島で同じ回数・機嫌を使う。
   /// [personality] は開発用の上書き
-  Future<PatOutcome?> pat(String? petId, {Personality? personality}) async =>
+  ///
+  /// [shownAsleep]：画面で寝ていた（起こすかどうかの反応になる。Phase 4o）。
+  /// [clock]・[rest] は開発用（時間帯・状態の固定）
+  Future<PatOutcome?> pat(
+    String? petId, {
+    Personality? personality,
+    bool shownAsleep = false,
+    DateTime? clock,
+    PetRest? rest,
+  }) async =>
       null;
 
   /// 機嫌をもどす（開発用データ）
@@ -318,6 +336,12 @@ abstract class GameStore {
 
   /// 満腹度を決める（開発用データ。[petId] が null ならパートナー）
   Future<void> debugSetSatiety(int value, {String? petId}) async {}
+
+  /// 目をさまして、しばらく起きている（ごほうび・おみやげを受け取ったとき。Phase 4o）
+  Future<void> wakePet(String petId) async {}
+
+  /// 起きていた記録・満腹の記録を消す（開発用データ。すぐに眠れる状態にする）
+  Future<void> debugRest() async {}
 
   /// 時間がたったことにする（開発用データ。全員の食事・満腹度の時刻を [d] だけ前にずらす）
   Future<void> debugPassTime(Duration d) async {}

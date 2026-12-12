@@ -12,6 +12,7 @@ import 'package:walk_pet/data/store/game_store.dart';
 import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/domain/pets/personality.dart';
+import 'package:walk_pet/domain/pets/sleep.dart';
 import 'package:walk_pet/presentation/providers/growth_providers.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/island/island_events_screen.dart';
@@ -63,7 +64,13 @@ class _FakeStore extends GameStore {
 
   // Phase 4e：住人のシートは pat を使う（性格・機嫌はホームと共通）
   @override
-  Future<PatOutcome?> pat(String? petId, {Personality? personality}) async {
+  Future<PatOutcome?> pat(
+    String? petId, {
+    Personality? personality,
+    bool shownAsleep = false,
+    DateTime? clock,
+    PetRest? rest,
+  }) async {
     touched.add(petId!);
     return const PatOutcome(
       reaction: PatReaction.happy,

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/clock.dart';
 import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/appetite.dart';
+import '../../../domain/pets/mood.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/personality.dart';
 import '../../providers/growth_providers.dart';
@@ -144,6 +146,8 @@ Future<void> useIslandItem(
         content: Text(
           r == null
               ? '使えませんでした'
+              : r.refused != null
+              ? '${pet.name}「${r.refused}」\n${Appetite.guide}（素材は へっていません）'
               : m.use == MaterialUse.food
               ? '${pet.name}といっしょに${m.name}を食べた！ なかよし +${r.gained}　満腹度も少し回復'
               : r.liked
@@ -257,6 +261,8 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
         if (m.use == MaterialUse.gift && (items[m.id] ?? 0) > 0) m,
     ];
     final egg = pet.stage == GrowthStage.egg;
+    final asleep =
+        ref.watch(petStatusProvider(pet.id)).mood == PetMood.asleep;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
@@ -267,7 +273,10 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
               speciesId: pet.speciesId,
               stage: pet.stage,
               branch: pet.branch,
-              expression: _pat?.expression ?? _giftX ?? PetExpression.normal,
+              expression:
+                  _pat?.expression ??
+                  _giftX ??
+                  (asleep ? PetExpression.sleep : PetExpression.normal),
               size: 120,
               showBadge: false,
             ),
@@ -310,7 +319,11 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
               child: Text(
                 egg
                     ? '……（たまごの中で、すやすや眠っている）'
-                    : _reply ??
+                    : _reply != null
+                    ? _reply!
+                    : asleep
+                    ? '「すぅ……すぅ……」（ぐっすり眠っている）'
+                    :
                           '「${IslandTalk.line(pet.speciesId, pet.id, date)}」'
                               '${mates.isEmpty ? '' : '\n「${mates.first}」'}',
                 style: const TextStyle(height: 1.5),
@@ -330,7 +343,9 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                   child: FilledButton.tonal(
                     key: const Key('resident-pet'),
                     onPressed: () async {
-                      final o = await ref.read(gameActionsProvider).pat(pet.id);
+                      final o = await ref
+                          .read(gameActionsProvider)
+                          .pat(pet.id, asleep);
                       if (!mounted || o == null) return;
                       setState(() {
                         _pat = o;

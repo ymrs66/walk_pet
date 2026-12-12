@@ -7,6 +7,7 @@ import '../../domain/pets/satiety.dart';
 import '../db/db_schema.dart';
 import 'growth_ops.dart';
 import 'island_ops.dart';
+import 'rest_ops.dart';
 import 'satiety_ops.dart';
 
 /// 特殊アイテム・ブースト（Phase 4d）の DB 操作。すべてトランザクションの中で呼ぶ。
@@ -95,6 +96,7 @@ class ItemOps {
         }
         await GrowthOps.addAffinity(t, partner, item.rate);
         await SatietyOps.eat(t, partner, Satiety.specialGain(item), now);
+        await RestOps.cheerUp(t, partner, now);
         result = ItemUseResult(ItemUseStatus.used, gained: item.rate);
       case SpecialEffect.dreamExtend:
         final until = partner == null

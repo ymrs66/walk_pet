@@ -77,7 +77,7 @@ void main() {
     }
   }
 
-  test('Build 18 → DB 版 9：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
+  test('Build 18 → DB 版 10：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
     final old = await dumpOld();
     final prefs = await preparePrefs(prefsValues);
     final c = await createDbContainer(
@@ -90,7 +90,7 @@ void main() {
       (await r.rawQuery('PRAGMA main.user_version')).first.values.first,
       DbSchema.gameVersion,
     );
-    expect(DbSchema.gameVersion, 9);
+    expect(DbSchema.gameVersion, 10);
     // 前からある表・列・行は、開いただけでは 1 つも変わらない（列が足されるだけ）
     for (final e in old.entries) {
       final now = await r.query(e.key, orderBy: 'rowid');

@@ -274,6 +274,132 @@
    "status": "prototype",
    "source": "03_legacy_originals/dwarf_hungry.png",
    "note": "既存の変身の透過版"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "baby",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/sanpodori/sanpodori__baby__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/sanpodori/sanpodori__baby__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "adult",
+   "branch": "tabi",
+   "expression": "sleep",
+   "file": "assets/pets/sanpodori/sanpodori__adult__tabi__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/sanpodori/sanpodori__adult__tabi__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "sanpodori",
+   "stage": "adult",
+   "branch": "genki",
+   "expression": "sleep",
+   "file": "assets/pets/sanpodori/sanpodori__adult__genki__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/sanpodori/sanpodori__adult__genki__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "ashipo",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/ashipo/ashipo__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/ashipo/ashipo__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "arukinoko",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/arukinoko/arukinoko__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/arukinoko/arukinoko__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "pokke",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/pokke/pokke__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/pokke/pokke__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "koromichi",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/koromichi/koromichi__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/koromichi/koromichi__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "mofuashi",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/mofuashi/mofuashi__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/mofuashi/mofuashi__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "yomichiboshi",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/yomichiboshi/yomichiboshi__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/yomichiboshi/yomichiboshi__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "chizurin",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/chizurin/chizurin__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/chizurin/chizurin__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "species": "fairy",
+   "stage": "child",
+   "branch": "base",
+   "expression": "sleep",
+   "file": "assets/pets/fairy/fairy__child__base__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/fairy/fairy__child__base__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "form": "fairy",
+   "expression": "sleep",
+   "file": "assets/pets/_forms/fairy__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/_forms/fairy__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
+  },
+  {
+   "form": "werewolf",
+   "expression": "sleep",
+   "file": "assets/pets/_forms/werewolf__sleep.webp",
+   "status": "prototype",
+   "source": "assets/pets/_forms/werewolf__normal.webp",
+   "note": "normal の目を閉じた仮の絵（tool/make_sleep_placeholder.py）。正式素材への差し替えが必要"
   }
  ]
 }

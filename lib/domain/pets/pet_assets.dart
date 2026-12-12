@@ -21,7 +21,13 @@ enum PetExpression {
   delighted,
   troubled,
   angry,
-  shy;
+  shy,
+
+  /// 眠そう・寝起き（Phase 4o）
+  sleepy,
+
+  /// 満腹・満足（Phase 4o）
+  satisfied;
 
   /// 画像がないときに代わりに使う表情（近い気持ちの順）
   List<PetExpression> get fallbacks => switch (this) {
@@ -29,6 +35,7 @@ enum PetExpression {
     // いまの「おなかすいた」顔は、眉の下がった困り顔
     troubled => const [hungry],
     shy => const [happy],
+    satisfied => const [happy],
     _ => const [],
   };
 }
@@ -180,9 +187,14 @@ class PetAssetCatalog {
       if (s == GrowthStage.egg) continue;
       final d = (s.index - stage.index).abs();
       final score =
-          d * 10 +
-          (s.index > stage.index ? 1 : 0) +
-          (e.expression == 'normal' ? 0 : 5);
+          d * 20 +
+          (s.index > stage.index ? 10 : 0) +
+          // 頼まれた表情の画像があれば、それを先に（閉じた目の絵を、ほかの段階でも使えるように）
+          (e.expression == expression.name
+              ? 0
+              : e.expression == 'normal'
+              ? 1
+              : 5);
       if (score < bestScore) {
         bestScore = score;
         best = e;
