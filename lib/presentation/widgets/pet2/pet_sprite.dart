@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/species.dart';
+import 'light_aura.dart';
 
 /// 素材の一覧（manifest.json）。読み込み中・失敗のときは null（絵文字・図形で表示する）
 final petAssetCatalogProvider = FutureProvider<PetAssetCatalog>(
@@ -16,6 +17,7 @@ final petAssetCatalogProvider = FutureProvider<PetAssetCatalog>(
 /// 種族・段階・分岐・表情から画像を出す（足元を下にそろえる）。
 ///
 /// - 代わりの画像（別の段階）のときは「準備中」の印を付ける（[PetImageMatch.substitute]）
+/// - 「ひかり」の専用の画像がなければ、おとなの画像に光の演出を重ねる（Phase 5）
 /// - たまごは図形で描く（種族の色・模様）
 /// - 一時変身中は変身の画像
 class PetSprite extends ConsumerWidget {
@@ -29,6 +31,7 @@ class PetSprite extends ConsumerWidget {
     this.size = 200,
     this.showBadge = true,
     this.silhouette = false,
+    this.animate = false,
   });
 
   final String speciesId;
@@ -41,6 +44,9 @@ class PetSprite extends ConsumerWidget {
 
   /// 図鑑の未発見（影だけ）
   final bool silhouette;
+
+  /// 「ひかり」の光を動かす（ホームなど、主役のときだけ。一覧では止める）
+  final bool animate;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -56,6 +62,8 @@ class PetSprite extends ConsumerWidget {
     if (img.path != null) {
       child = Image.asset(
         img.path!,
+        // 表情の切り替えは前の絵を残してちらつきを防ぐ。別のペット・段階の絵は残さない
+        key: ValueKey('$speciesId/${stage.name}/$branch/$form'),
         width: size,
         height: size,
         fit: BoxFit.contain,
@@ -66,6 +74,9 @@ class PetSprite extends ConsumerWidget {
       );
     } else {
       child = _fallback(species);
+    }
+    if (img.aura && !silhouette) {
+      child = LightAura(size: size, animate: animate, child: child);
     }
     if (silhouette) {
       child = ColorFiltered(

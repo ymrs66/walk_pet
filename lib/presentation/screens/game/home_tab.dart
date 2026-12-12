@@ -349,18 +349,21 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     }
     if (r.status != FeedStatus.fed) return _snack('いまは食べられません');
     // 好み（Phase 4）：だいすきは大よろこび。にがてでも食べる（なかよし度は必ず増える）
-    switch (r.taste) {
-      case FoodTaste.love:
-        _pet.cheer();
-        playSe(ref, SoundEffect.love);
-      case FoodTaste.meh:
+    playSe(
+      ref,
+      r.taste == FoodTaste.love ? SoundEffect.love : SoundEffect.feed,
+    );
+    _pet.eat(
+      () => switch (r.taste) {
+        FoodTaste.love => _pet.cheer(),
         // ちょっとにがて：困り顔（それでも ぜんぶ食べる）
-        _pet.showExpression(PetExpression.troubled, symbol: '💦');
-        playSe(ref, SoundEffect.feed);
-      case FoodTaste.normal:
-        _pet.celebrate();
-        playSe(ref, SoundEffect.feed);
-    }
+        FoodTaste.meh => _pet.showExpression(
+          PetExpression.troubled,
+          symbol: '💦',
+        ),
+        FoodTaste.normal => _pet.celebrate(),
+      },
+    );
     _say(r.line);
     if (r.gains.isNotEmpty) _snack(r.gains);
   }

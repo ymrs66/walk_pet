@@ -2,8 +2,9 @@
 
   python tool/check_release.py --ads              広告 ID（ソース）
   python tool/check_release.py --audio            音源（assets/audio と tool/audio_sources.json）
+  python tool/check_release.py --pets             正式キャラクター素材（assets/pets_final。Pillow・numpy が必要）
   python tool/check_release.py --artifact X.aab   作った AAB・APK・IPA の中身
-  python tool/check_release.py                    --ads と --audio
+  python tool/check_release.py                    --ads・--audio・--pets
 
 NG が 1 つでもあれば終了コード 1。「注意」は公開してよいかを人が判断する。
 ファイルは読むだけで、書き換えない。ネットワークも使わない。
@@ -198,6 +199,22 @@ def check_audio(r, folder=None, ledger=None):
         r.ok(f"なくてもよい音源で、まだない物 {len(absent)}：{' '.join(absent)}")
 
 
+def check_pets(r):
+    print("正式キャラクター素材（assets/pets_final）")
+    import pet_art
+
+    bad = pet_art.problems()
+    for x in bad:
+        r.bad(x)
+    if not bad:
+        r.ok("名前・中身・一覧が合っている。Git にも入っていない")
+    done, need = pet_art.progress()
+    s, all_ = done["S"], done["S"] + done["A"]
+    r.check(s == need["S"], f"最初の {s} 枚がそろっている", f"最初の {need['S']} 枚のうち {need['S'] - s} 枚がまだ（python tool/pet_art.py status）")
+    if all_ < need["S"] + need["A"]:
+        r.warn(f"公開までの目標：{all_} / {need['S'] + need['A']} 枚（足りない分は仮素材・近い表情で出る。公開してよいかは人が決める）")
+
+
 def contains(data, text):
     """Dart の AOT は、日本語を UTF-16 で持つ"""
     return text.encode("utf-8") in data or text.encode("utf-16-le") in data
@@ -220,6 +237,8 @@ def check_artifact(r, path):
             left = [s for s in DEV_STRINGS if contains(data, s)]
             r.check(not left, f"{n}：開発機能の文字なし", f"{n}：開発機能が残っている {left}")
         audio = {n.rsplit("/", 1)[1]: n for n in names if "flutter_assets/assets/audio/" in n and not n.endswith((".gitkeep", "/"))}
+        art = [n for n in names if "flutter_assets/assets/pets_final/" in n and n.endswith(".webp")]
+        (r.ok if art else r.warn)(f"正式キャラクター素材 {len(art)} 枚")
         sounds = {s["name"]: s for s in json.loads(read("tool", "audio_sources.json"))["sounds"]}
         missing = [n for n, s in sounds.items() if s["required"] and f"{n}.m4a" not in audio]
         r.check(not missing, f"必要な音源（m4a）がすべて入っている（{len(audio)} ファイル）", f"必要な音源（m4a）が入っていない：{missing}")
@@ -233,15 +252,18 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ads", action="store_true")
     p.add_argument("--audio", action="store_true")
+    p.add_argument("--pets", action="store_true")
     p.add_argument("--artifact")
     a = p.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     r = Report()
-    everything = not (a.ads or a.audio or a.artifact)
+    everything = not (a.ads or a.audio or a.pets or a.artifact)
     if a.ads or everything:
         check_ads(r)
     if a.audio or everything:
         check_audio(r)
+    if a.pets or everything:
+        check_pets(r)
     if a.artifact:
         check_artifact(r, a.artifact)
     print(f"\n結果：{'OK' if r.ng == 0 else f'NG {r.ng} 件'}")

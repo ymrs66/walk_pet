@@ -64,7 +64,8 @@ void main() {
     // ひかり：選んだ分岐のおとなの画像だけ
     for (final b in ['genki', 'tabi']) {
       final l = c.resolve('sanpodori', GrowthStage.light, b, PetExpression.normal);
-      expect(l.isSubstitute, isTrue);
+      expect(l.isSubstitute, isFalse, reason: 'おとな＋光が正式な見た目（準備中ではない）');
+      expect(l.aura, isTrue);
       expect(l.path, contains('__adult__${b}__'));
     }
     // あしぽのおとな（かけあしぽ）：こどもの画像で代用（ほかの分岐はない）

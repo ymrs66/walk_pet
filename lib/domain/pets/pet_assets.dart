@@ -58,17 +58,26 @@ enum PetImageMatch {
 
 @immutable
 class PetImage {
-  const PetImage(this.path, this.match, {this.prototype = true});
+  const PetImage(
+    this.path,
+    this.match, {
+    this.prototype = true,
+    this.aura = false,
+  });
   const PetImage.none()
     : path = null,
       match = PetImageMatch.none,
-      prototype = false;
+      prototype = false,
+      aura = false;
 
   final String? path;
   final PetImageMatch match;
 
   /// 仮素材（manifest の status = prototype）
   final bool prototype;
+
+  /// おとなの画像を「ひかり」として出している（光の演出を重ねる。Phase 5）
+  final bool aura;
 
   bool get isSubstitute => match == PetImageMatch.substitute;
 }
@@ -111,6 +120,10 @@ class PetAssetEntry {
 
   /// 一時変身（fairy / werewolf / dwarf）の画像なら変身の ID
   final String? form;
+
+  /// 同じすがた（形態 1 つ）の目印。表情だけが違う画像は同じになる
+  String get look => form ?? '$species/$stage/$branch';
+  bool get isFinal => status == 'final';
   final String? source;
   final String? note;
 }
@@ -118,9 +131,37 @@ class PetAssetEntry {
 /// 素材の一覧（`assets/pets/manifest.json`）から、表示する画像を決める（報告書72 §3）。
 ///
 /// ファイル名：`{species}__{stage}__{branch}__{expression}.webp`（分岐のない段階は `base`）。
-/// 正式素材は同じ名前で置き換え、manifest の status を `final` にするだけで差し替わる。
+///
+/// ■ 正式素材（Phase 5。報告書 113）
+/// - 正式素材は公開リポジトリに入れず、[finalDir] に置く（`tool/pet_art.py import`）
+/// - **すがた（段階・分岐）ごとに、normal が届いたら仮素材と丸ごと入れ替える**。
+///   仮と正式の絵が、表情が変わるたびに混ざらないようにするため。
+///   まだ正式の絵がない表情は、仮素材ではなく、正式の近い表情（[PetExpression.fallbacks]）で出す
 class PetAssetCatalog {
-  PetAssetCatalog(this.entries) {
+  /// [base]：仮素材の一覧。[finals]：正式素材の一覧（なければ空）
+  factory PetAssetCatalog.merged(
+    List<PetAssetEntry> base,
+    List<PetAssetEntry> finals,
+  ) {
+    final ready = {
+      for (final e in finals)
+        if (e.expression == PetExpression.normal.name) e.look,
+    };
+    return PetAssetCatalog(
+      [
+        for (final e in base)
+          if (!ready.contains(e.look)) e,
+        for (final e in finals)
+          if (ready.contains(e.look)) e,
+      ],
+      waiting: [
+        for (final e in finals)
+          if (!ready.contains(e.look)) e,
+      ],
+    );
+  }
+
+  PetAssetCatalog(this.entries, {this.waiting = const []}) {
     for (final e in entries) {
       if (e.form != null) {
         _forms['${e.form}/${e.expression}'] = e;
@@ -132,13 +173,27 @@ class PetAssetCatalog {
 
   static const manifestPath = 'assets/pets/manifest.json';
 
+  /// 正式素材の置き場所（中身は .gitignore。空でも動く）
+  static const finalDir = 'assets/pets_final/';
+
+  static List<PetAssetEntry> parse(String manifest) => [
+    for (final e in (jsonDecode(manifest) as Map)['images'] as List)
+      PetAssetEntry.fromJson(e as Map<String, dynamic>),
+  ];
+
   static Future<PetAssetCatalog> load(AssetBundle bundle) async {
-    final json = jsonDecode(await bundle.loadString(manifestPath)) as Map;
-    return PetAssetCatalog([
-      for (final e in json['images'] as List)
-        PetAssetEntry.fromJson(e as Map<String, dynamic>),
-    ]);
+    final base = parse(await bundle.loadString(manifestPath));
+    var finals = const <PetAssetEntry>[];
+    try {
+      finals = parse(await bundle.loadString('${finalDir}manifest.json'));
+    } catch (_) {
+      // 正式素材がまだない・一覧が壊れている：仮素材だけで動かす
+    }
+    return PetAssetCatalog.merged(base, finals);
   }
+
+  /// 届いているが、同じすがたの normal がまだないので使っていない正式素材
+  final List<PetAssetEntry> waiting;
 
   final List<PetAssetEntry> entries;
   final _byKey = <String, PetAssetEntry>{};
@@ -147,18 +202,31 @@ class PetAssetCatalog {
   static String branchKey(GrowthStage stage, String? branch) =>
       stage.index >= GrowthStage.adult.index ? (branch ?? 'base') : 'base';
 
-  PetImage _img(PetAssetEntry e, PetImageMatch m) =>
-      PetImage(e.file, m, prototype: e.status != 'final');
+  PetImage _img(PetAssetEntry e, PetImageMatch m, {bool aura = false}) =>
+      PetImage(e.file, m, prototype: !e.isFinal, aura: aura);
 
-  /// その表情の画像があるか（まばたき・ねむりの画像があるときだけ差し替えるため）
+  /// 使う画像の段階。「ひかり」は、専用の画像（normal）があればそれを、
+  /// なければ**同じ分岐のおとな**の画像を使う（ほかの分岐・種族の画像は使わない）
+  GrowthStage _artStage(String species, GrowthStage stage, String b) =>
+      stage == GrowthStage.light &&
+          !_byKey.containsKey('$species/light/$b/normal')
+      ? GrowthStage.adult
+      : stage;
+
+  /// その表情の画像があるか（まばたき・食べるなど、画像があるときだけ出す表情のため）
   bool has(
     String species,
     GrowthStage stage,
     String? branch,
-    PetExpression x,
-  ) => _byKey.containsKey(
-    '$species/${stage.name}/${branchKey(stage, branch)}/${x.name}',
-  );
+    PetExpression x, {
+    String form = 'normal',
+  }) {
+    if (form != 'normal') return _forms.containsKey('$form/${x.name}');
+    final b = branchKey(stage, branch);
+    return _byKey.containsKey(
+      '$species/${_artStage(species, stage, b).name}/$b/${x.name}',
+    );
+  }
 
   PetImage resolve(
     String species,
@@ -167,14 +235,22 @@ class PetAssetCatalog {
     PetExpression expression,
   ) {
     final b = branchKey(stage, branch);
-    final exact = _byKey['$species/${stage.name}/$b/${expression.name}'];
-    if (exact != null) return _img(exact, PetImageMatch.exact);
-    for (final f in expression.fallbacks) {
-      final e = _byKey['$species/${stage.name}/$b/${f.name}'];
-      if (e != null) return _img(e, PetImageMatch.otherExpression);
+    final art = _artStage(species, stage, b);
+    final aura = art != stage;
+    for (final x in [
+      expression,
+      ...expression.fallbacks,
+      PetExpression.normal,
+    ]) {
+      final e = _byKey['$species/${art.name}/$b/${x.name}'];
+      if (e != null) {
+        return _img(
+          e,
+          x == expression ? PetImageMatch.exact : PetImageMatch.otherExpression,
+          aura: aura,
+        );
+      }
     }
-    final normal = _byKey['$species/${stage.name}/$b/normal'];
-    if (normal != null) return _img(normal, PetImageMatch.otherExpression);
     // たまごは図形で描く（別の段階の絵をたまごに使わない）
     if (stage == GrowthStage.egg) return const PetImage.none();
     // 代わりの画像：同じ種族の、分岐のない段階か同じ分岐の画像だけ。近い段階（同じ距離なら前の段階）
@@ -186,14 +262,17 @@ class PetAssetCatalog {
       final s = GrowthStage.values.byName(e.stage!);
       if (s == GrowthStage.egg) continue;
       final d = (s.index - stage.index).abs();
+      final near = expression.fallbacks.indexWhere((f) => f.name == e.expression);
       final score =
           d * 20 +
           (s.index > stage.index ? 10 : 0) +
-          // 頼まれた表情の画像があれば、それを先に（閉じた目の絵を、ほかの段階でも使えるように）
+          // 頼まれた表情 → 近い表情 → normal の順（ほかの段階の絵でも、閉じた目などを使えるように）
           (e.expression == expression.name
               ? 0
+              : near >= 0
+              ? 1 + near
               : e.expression == 'normal'
-              ? 1
+              ? 4
               : 5);
       if (score < bestScore) {
         bestScore = score;
@@ -202,7 +281,7 @@ class PetAssetCatalog {
     }
     return best == null
         ? const PetImage.none()
-        : _img(best, PetImageMatch.substitute);
+        : _img(best, PetImageMatch.substitute, aura: aura);
   }
 
   /// 一時変身（ゆめのすがた）の画像

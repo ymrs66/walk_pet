@@ -56,6 +56,15 @@ class LivelyPetController {
   void cheer() => _state?._cheer();
   void hop() => _state?._jump(hearts: true);
 
+  /// ごはん：食べる絵があれば先に見せて（[eatFor]）、食べおわったら [then] の反応をする。
+  /// 食べる絵がなければ、すぐに [then]（Phase 5。絵が届けば、そのまま出るようになる）
+  void eat(VoidCallback then) {
+    final s = _state;
+    s == null ? then() : s._eat(then);
+  }
+
+  static const eatFor = Duration(milliseconds: 1400);
+
   /// なでたときの反応（Phase 4e）。表情・記号・動きを反応ごとに変える
   void react(PatReaction r) => _state?._react(r);
 
@@ -106,6 +115,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   /// しばらく出す表情（なでたときの反応）
   PetExpression? _moodX;
   Timer? _moodEnd;
+
+  /// 食べおわったあとの反応（ほかの反応が始まったら取りやめる）
+  Timer? _eatEnd;
   final _particles = <_Particle>[];
   final _rand = math.Random();
   Timer? _ambient;
@@ -153,9 +165,24 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _syncMotion();
   }
 
+  /// 前のペットの表情・動き・記号を持ち越さない
+  void _reset() {
+    for (final t in [_moodEnd, _eatEnd, _boostEnd, _napEnd, _lookNext]) {
+      t?.cancel();
+    }
+    for (final c in [_jumpC, _fx, _tilt, _shake]) {
+      c.value = 0;
+    }
+    _particles.clear();
+    _moodX = null;
+    _pendingJumps = 0;
+    _happyBoost = _glow = _blink = _napping = false;
+  }
+
   @override
   void didUpdateWidget(LivelyPet old) {
     super.didUpdateWidget(old);
+    if (old.pet.id != widget.pet.id) _reset();
     widget.controller?._state = this;
     if (old.sleeping != widget.sleeping) _syncMotion();
   }
@@ -184,11 +211,11 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   void _tick(Timer _) {
     if (!mounted || _asleep) return;
     final r = _rand.nextDouble();
-    final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
     final p = widget.pet;
+    // まばたきは、ふつうの顔のときだけ（よろこび・眠そうな顔に開いた目の絵をはさまない）
     if (r < 0.45 &&
-        catalog != null &&
-        catalog.has(p.speciesId, p.stage, p.branch, PetExpression.blink)) {
+        _expression == PetExpression.normal &&
+        _has(PetExpression.blink)) {
       setState(() => _blink = true);
       Future.delayed(const Duration(milliseconds: 140), () {
         if (mounted) setState(() => _blink = false);
@@ -211,9 +238,27 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (hearts) _emit('♥', 3, Colors.pinkAccent);
   }
 
+  void _eat(VoidCallback then) {
+    if (!_has(PetExpression.eat)) return then();
+    _mood(PetExpression.eat, LivelyPetController.eatFor);
+    _eatEnd = Timer(LivelyPetController.eatFor, () {
+      if (mounted) then();
+    });
+  }
+
+  /// 前の反応（困り顔など）を終わらせて、新しい反応に場所をゆずる
+  void _clearMood() {
+    _eatEnd?.cancel();
+    _moodEnd?.cancel();
+    _moodX = null;
+  }
+
   void _celebrate() {
     _wake();
-    setState(() => _happyBoost = true);
+    setState(() {
+      _clearMood();
+      _happyBoost = true;
+    });
     _boostFor(const Duration(milliseconds: 2200));
     _emit('♥', 4, Colors.pinkAccent);
     _emit('✦', 4, const Color(0xFFFFC94D));
@@ -234,6 +279,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   void _cheer() {
     _wake();
     setState(() {
+      _clearMood();
       _happyBoost = true;
       _glow = true;
     });
@@ -249,10 +295,10 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   void _mood(PetExpression x, Duration d, {String? symbol}) {
     _wake();
     setState(() {
+      _clearMood();
       _moodX = x;
       _happyBoost = false;
     });
-    _moodEnd?.cancel();
     _moodEnd = Timer(d, () {
       if (mounted) setState(() => _moodX = null);
     });
@@ -279,8 +325,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         _mood(PetExpression.happy, d);
         _jump(hearts: true);
       case PatReaction.delighted:
-        _mood(PetExpression.delighted, const Duration(milliseconds: 3200));
         _cheer();
+        _mood(PetExpression.delighted, const Duration(milliseconds: 3200));
       case PatReaction.reluctant:
         // 軽く嫌がる：すこし身を引く
         _mood(PetExpression.normal, d);
@@ -328,7 +374,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       case IdleMotion.yawn:
         // あくび：ねむい顔（なければ ふつう）で、ゆっくり かたむく
         _mood(
-          _has(PetExpression.sleep) ? PetExpression.sleep : PetExpression.normal,
+          !_has(PetExpression.sleepy) && _has(PetExpression.sleep)
+              ? PetExpression.sleep
+              : PetExpression.sleepy,
           const Duration(milliseconds: 1600),
         );
         _emit('〜', 1, const Color(0xFF8A9BC8));
@@ -368,7 +416,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   bool _has(PetExpression x) {
     final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
     final p = widget.pet;
-    return catalog?.has(p.speciesId, p.stage, p.branch, x) ?? false;
+    return catalog?.has(p.speciesId, p.stage, p.branch, x, form: p.form) ??
+        false;
   }
 
   void _emit(String symbol, int n, Color color) {
@@ -393,6 +442,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _ambient?.cancel();
     _boostEnd?.cancel();
     _moodEnd?.cancel();
+    _eatEnd?.cancel();
     _napEnd?.cancel();
     _lookNext?.cancel();
     _shake.dispose();
@@ -425,6 +475,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       expression: _expression,
       form: p.form,
       size: size,
+      animate: true,
     );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,

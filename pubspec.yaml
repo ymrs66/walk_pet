@@ -58,6 +58,8 @@ flutter:
     - assets/pets/werewolf/
     - assets/pets/dwarf/
     - assets/pets/_forms/
+    # Phase 5：正式素材（リポジトリに入れない。なければ上の仮素材で動く。tool/pet_art.py で取り込む）
+    - assets/pets_final/
     # Phase 4c：BGM・SE（正式音源はリポジトリに入れない。なければ鳴らさないだけ）
     - assets/audio/
 

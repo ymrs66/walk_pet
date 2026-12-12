@@ -10,7 +10,7 @@ import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/species.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 
-/// 開発用：素材の一覧（Phase 2a）。種族 × 段階 × 分岐を 48・128・200 の大きさで並べ、
+/// 開発用：素材の一覧（Phase 2a）。種族 × 段階 × 分岐を 64・128・200 の大きさで並べ、
 /// 画像がそろっているか（ちょうど・表情だけ代わり・別の段階で代わり・なし）を見る。
 ///
 /// 正式素材の差し替え（Phase 2）：画像ごとに大きさ・透過・足もと・余白を調べて ⚠ で知らせる。
@@ -39,9 +39,9 @@ class _AssetGalleryScreenState extends ConsumerState<AssetGalleryScreen> {
       for (final b in s.branches) (GrowthStage.adult, b.id),
       for (final b in s.branches) (GrowthStage.light, b.id),
     ];
-    final exact = catalog == null
-        ? 0
-        : catalog.entries.where((e) => e.species == _species).length;
+    final entries = [...?catalog?.entries.where((e) => e.species == _species)];
+    final finals = entries.where((e) => e.isFinal).length;
+    final waiting = [...?catalog?.waiting.where((e) => e.species == _species)];
     return Scaffold(
       appBar: AppBar(
         title: const Text('素材の一覧'),
@@ -99,8 +99,9 @@ class _AssetGalleryScreenState extends ConsumerState<AssetGalleryScreen> {
           Padding(
             padding: const EdgeInsets.all(8),
             child: Text(
-              '${s.name}：画像 $exact 枚（manifest.json）。'
-              '印：○ちょうど ／ △表情は normal で代用 ／ ▲別の段階で代用（準備中）／ ×なし（図形・絵文字）',
+              '${s.name}：正式 $finals 枚・仮 ${entries.length - finals} 枚'
+              '${waiting.isEmpty ? '' : '・normal 待ち ${waiting.length} 枚（まだ使わない）'}。'
+              '印：○ちょうど ／ △近い表情で代用 ／ ▲別の段階で代用（準備中）／ ×なし（図形・絵文字）／ ✨おとなの画像＋光',
               style: const TextStyle(fontSize: 11),
             ),
           ),
@@ -116,6 +117,10 @@ class _AssetGalleryScreenState extends ConsumerState<AssetGalleryScreen> {
                     image: catalog?.resolve(s.id, stage, branch, _expression),
                     dark: _dark,
                     guides: _guides,
+                    have: {
+                      for (final x in PetExpression.values)
+                        if (catalog?.has(s.id, stage, branch, x) ?? false) x,
+                    },
                   ),
               ],
             ),
@@ -135,6 +140,7 @@ class _Row extends StatelessWidget {
     required this.image,
     required this.dark,
     required this.guides,
+    required this.have,
   });
   final SpeciesDef species;
   final GrowthStage stage;
@@ -143,6 +149,9 @@ class _Row extends StatelessWidget {
   final PetImage? image;
   final bool dark;
   final bool guides;
+
+  /// 画像がある表情
+  final Set<PetExpression> have;
 
   @override
   Widget build(BuildContext context) {
@@ -161,7 +170,7 @@ class _Row extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            '$mark ${species.formName(stage, branch)}　'
+            '$mark${image?.aura ?? false ? '✨' : ''} ${species.formName(stage, branch)}　'
             '${PetAssetCatalog.fileName(species.id, stage, branch, expression)}'
             '${image?.path != null && m != PetImageMatch.exact ? '\n　→ ${image!.path!.split('/').last}' : ''}',
             style: TextStyle(
@@ -175,6 +184,14 @@ class _Row extends StatelessWidget {
               prototype: image!.prototype,
               dark: dark,
             ),
+          Text(
+            'ある表情 ${have.length}/${PetExpression.values.length}'
+            '　ない：${PetExpression.values.where((x) => !have.contains(x)).map((x) => x.name).join(' ')}',
+            style: TextStyle(
+              fontSize: 10,
+              color: dark ? Colors.white60 : Colors.black45,
+            ),
+          ),
           const SizedBox(height: 4),
           // 実際の大きさで見るため縮めない（狭い画面では横にスクロール）
           SingleChildScrollView(
@@ -182,7 +199,7 @@ class _Row extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                for (final size in const [48.0, 128.0, 200.0])
+                for (final size in const [64.0, 128.0, 200.0])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
                     child: DecoratedBox(
@@ -199,6 +216,7 @@ class _Row extends StatelessWidget {
                             branch: branch,
                             expression: expression,
                             size: size,
+                            animate: size == 200,
                           ),
                           if (guides)
                             Positioned.fill(
@@ -220,7 +238,7 @@ class _Row extends StatelessWidget {
 }
 
 /// 画像を読んで、大きさ・透過・足もと・余白を調べる（開発用の一覧だけ）
-final assetCheckProvider = FutureProvider.family<AssetCheck, String>((
+final assetCheckProvider = FutureProvider.family<(AssetCheck, int), String>((
   ref,
   path,
 ) async {
@@ -234,7 +252,7 @@ final assetCheckProvider = FutureProvider.family<AssetCheck, String>((
     image.height,
   );
   image.dispose();
-  return r;
+  return (r, data.lengthInBytes);
 });
 
 /// 調べた結果（大きさ・透過・足もと・余白）と、仮か正式か
@@ -258,10 +276,11 @@ class _CheckLine extends ConsumerWidget {
     return r.when(
       loading: () => Text('調べています…', style: base),
       error: (e, _) => Text('⚠ 読みこめない：$e', style: base),
-      data: (c) {
+      data: (v) {
+        final (c, bytes) = v;
         final w = c.warnings;
         return Text(
-          '${prototype ? '仮' : '正式'}・${c.summary}'
+          '${prototype ? '仮' : '正式'}・${(bytes / 1024).round()}KB・${c.summary}'
           '${w.isEmpty ? '　✓ 決まりどおり' : '\n⚠ ${w.join('\n⚠ ')}'}',
           style: w.isEmpty ? base : base.copyWith(color: Colors.deepOrange),
         );
