@@ -76,7 +76,10 @@ class _AchievementTile extends StatelessWidget {
           children: [
             Opacity(
               opacity: achieved ? 1 : 0.45,
-              child: Text(def.emoji, style: const TextStyle(fontSize: 24)),
+              child: Text(
+                def.shownEmoji(achieved: achieved),
+                style: const TextStyle(fontSize: 24),
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -84,14 +87,14 @@ class _AchievementTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    def.title,
+                    def.shownTitle(achieved: achieved),
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       color: achieved ? null : Colors.grey.shade700,
                     ),
                   ),
                   Text(
-                    def.description,
+                    def.shownDescription(achieved: achieved),
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                   ),
                   if (!achieved && prog != null) ...[

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
@@ -17,6 +18,9 @@ class PetsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pets = ref.watch(petsProvider);
+    // 文字を大きくしているとき（約 1.25 倍より大きい）は「パートナーに」を本文の下に置く
+    // （横に並べると本文の幅が狭くなり、不自然に折り返すため）
+    final largeText = MediaQuery.textScalerOf(context).scale(16) > 20;
     // 育成途中の子（いれば 1 匹。その子がおとなになるまで新しいたまごは迎えない）
     final growing = ref
         .watch(petsProvider)
@@ -38,80 +42,82 @@ class PetsScreen extends ConsumerWidget {
                       key: Key('pet-card-${p.id}'),
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute(
-                          builder: (_) =>
-                              ProfileScreen(speciesId: p.speciesId, petId: p.id),
+                          builder: (_) => ProfileScreen(
+                            speciesId: p.speciesId,
+                            petId: p.id,
+                          ),
                         ),
                       ),
                       child: Padding(
-                      padding: const EdgeInsets.all(10),
-                      child: Row(
-                        children: [
-                          PetSprite(
-                            speciesId: p.speciesId,
-                            stage: p.stage,
-                            branch: p.branch,
-                            form: p.form,
-                            size: 72,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Text(
-                                      p.name,
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    if (p.isPartner) ...[
-                                      const SizedBox(width: 6),
-                                      const Chip(
-                                        label: Text('パートナー'),
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                                Text(
-                                  '${SpeciesCatalog.byId(p.speciesId).name}・${stageLabel(p)}',
-                                  style: TextStyle(color: Colors.grey.shade700),
-                                ),
-                                Text(
-                                  'なかよし ${'♥' * p.hearts}${'♡' * (5 - p.hearts)}　そだち ${fmtNumber(p.energy)}',
-                                  style: const TextStyle(fontSize: 12),
-                                ),
-                              ],
+                        padding: const EdgeInsets.all(10),
+                        child: Row(
+                          children: [
+                            PetSprite(
+                              speciesId: p.speciesId,
+                              stage: p.stage,
+                              branch: p.branch,
+                              form: p.form,
+                              size: 72,
                             ),
-                          ),
-                          if (!p.isPartner)
-                            TextButton(
-                              onPressed: () async {
-                                if (!await confirmPartnerChange(context, ref)) {
-                                  return;
-                                }
-                                final ok = await ref
-                                    .read(gameActionsProvider)
-                                    .setPartner(p.id);
-                                if (!context.mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      ok
-                                          ? '${p.name}がパートナーになりました'
-                                          : '替えられませんでした',
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  // 文字を大きくしたとき：名前とチップは、まとまりごとに折り返す
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 2,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    children: [
+                                      Text(
+                                        p.name,
+                                        style: const TextStyle(
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      if (p.isPartner)
+                                        const Chip(
+                                          label: Text('パートナー'),
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                    ],
+                                  ),
+                                  Text(
+                                    '${SpeciesCatalog.byId(p.speciesId).name}・${stageLabel(p)}',
+                                    style: TextStyle(
+                                      color: Colors.grey.shade700,
                                     ),
                                   ),
-                                );
-                              },
-                              child: const Text('パートナーに'),
+                                  // 「なかよし ♥♥♡」と「そだち 123」の間で折り返す（ハートの途中で切れない）
+                                  Wrap(
+                                    spacing: 12,
+                                    children: [
+                                      Text(
+                                        'なかよし ${'♥' * p.hearts}${'♡' * (5 - p.hearts)}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      Text(
+                                        'そだち ${fmtNumber(p.energy)}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ],
+                                  ),
+                                  if (!p.isPartner && largeText)
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: _partnerButton(context, ref, p),
+                                    ),
+                                ],
+                              ),
                             ),
-                        ],
+                            if (!p.isPartner && !largeText)
+                              _partnerButton(context, ref, p),
+                          ],
+                        ),
                       ),
-                    ),
                     ),
                   ),
                 const SizedBox(height: 8),
@@ -132,6 +138,23 @@ class PetsScreen extends ConsumerWidget {
                 ),
               ],
             ),
+    );
+  }
+
+  /// 「パートナーに」ボタン（同期して確認してから替える）
+  Widget _partnerButton(BuildContext context, WidgetRef ref, PetGrowth p) {
+    return TextButton(
+      onPressed: () async {
+        if (!await confirmPartnerChange(context, ref)) {
+          return;
+        }
+        final ok = await ref.read(gameActionsProvider).setPartner(p.id);
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(ok ? '${p.name}がパートナーになりました' : '替えられませんでした')),
+        );
+      },
+      child: const Text('パートナーに'),
     );
   }
 }

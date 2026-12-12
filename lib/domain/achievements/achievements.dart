@@ -22,12 +22,29 @@ class AchievementDef {
     required this.met,
     this.reward,
     this.progress,
+    this.secret = false,
   });
 
   final String id;
   final String title;
   final String description;
   final String emoji;
+
+  /// 達成するまで中身を見せない（島のエリアの名前など、見つけるまでの楽しみ）。
+  /// 未達成のあいだは [shownTitle]・[shownDescription]・[shownEmoji] を出す
+  final bool secret;
+
+  /// 画面に出すタイトル（未達成の秘密の目標は「？？？を 発見」）
+  String shownTitle({required bool achieved}) =>
+      secret && !achieved ? '？？？を 発見' : title;
+
+  /// 画面に出す説明
+  String shownDescription({required bool achieved}) =>
+      secret && !achieved ? '島の まだ見ぬ場所を 見つける' : description;
+
+  /// 画面に出すアイコン
+  String shownEmoji({required bool achieved}) =>
+      secret && !achieved ? '❔' : emoji;
 
   /// 特殊アイテムのごほうび（なければ null）
   final String? reward;
@@ -169,6 +186,7 @@ class Achievements {
           description: '島の「${a.name}」を見つける',
           emoji: '🗺️',
           reward: 'souvenir_bag',
+          secret: true,
           met: (f) => f.unlockedAreas.contains(a.id),
         ),
     AchievementDef(
