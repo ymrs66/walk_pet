@@ -77,7 +77,7 @@ void main() {
     }
   }
 
-  test('Build 18 → DB 版 8：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
+  test('Build 18 → DB 版 9：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
     final old = await dumpOld();
     final prefs = await preparePrefs(prefsValues);
     final c = await createDbContainer(
@@ -90,13 +90,15 @@ void main() {
       (await r.rawQuery('PRAGMA main.user_version')).first.values.first,
       DbSchema.gameVersion,
     );
-    expect(DbSchema.gameVersion, 8);
+    expect(DbSchema.gameVersion, 9);
     // 前からある表・列・行は、開いただけでは 1 つも変わらない（列が足されるだけ）
     for (final e in old.entries) {
       final now = await r.query(e.key, orderBy: 'rowid');
       expect(now.length, e.value.length, reason: '${e.key} の行数');
       for (var i = 0; i < now.length; i++) {
         for (final col in e.value[i].keys) {
+          // 書き込みの回数の目印。満腹度の はじめの値を入れた分だけ進む（Phase 4m）
+          if (e.key == 'meta' && col == 'revision') continue;
           expect(now[i][col], e.value[i][col], reason: '${e.key}[$i].$col');
         }
       }
@@ -117,6 +119,8 @@ void main() {
       // 版 7 で足した列は、前のペットでは「まだ なでていない」
       expect(got.patStreak, 0);
       expect(got.sulkedToday, isFalse);
+      // 版 9：更新してすぐ空腹にしない
+      expect(got.satiety, inInclusiveRange(50, 100));
     }
     expect({
       for (final i in s.inventory) i.foodId: i.count,

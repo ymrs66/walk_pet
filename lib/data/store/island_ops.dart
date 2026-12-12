@@ -2,8 +2,10 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/satiety.dart';
 import '../db/db_schema.dart';
 import 'growth_ops.dart';
+import 'satiety_ops.dart';
 import 'item_ops.dart';
 import '../../domain/items/special_items.dart';
 
@@ -368,8 +370,9 @@ class IslandOps {
   static Future<IslandUseResult?> useItem(
     Transaction t,
     String itemId,
-    String petId,
-  ) async {
+    String petId, {
+    required DateTime now,
+  }) async {
     final m = IslandCatalog.materialOrNull(itemId);
     if (m == null || m.use == MaterialUse.collection) return null;
     final pet = await t.query(
@@ -396,6 +399,8 @@ class IslandOps {
         IslandCatalog.favoriteArea(species) == home.id;
     final gained = m.value * (liked ? IslandBalance.likedGiftTimes : 1);
     await GrowthOps.addAffinity(t, petId, gained);
+    // たべものは満腹度も少し回復する（おくりものは回復しない。Phase 4m）
+    await SatietyOps.eat(t, petId, Satiety.islandGain(m.use), now);
     return IslandUseResult(gained: gained, liked: liked);
   }
 }

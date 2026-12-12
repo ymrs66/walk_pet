@@ -46,7 +46,7 @@ class SpeciesProfile {
   final List<String> bumpyWith;
 
   String get intro => species.description;
-  String get hint => personality.hint;
+  String get hint => species.hint ?? personality.hint;
 
   /// 得意がまだ決まっていない（名前だけの仮の値）
   bool get abilityPending =>

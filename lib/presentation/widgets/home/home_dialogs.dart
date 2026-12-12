@@ -7,12 +7,15 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../data/models/food.dart';
 import '../../../data/models/streak_state.dart';
 import '../../../data/store/game_store.dart';
+import '../../../domain/help/help_topics.dart';
+import '../../../domain/items/special_items.dart';
 import '../../../domain/services/ads_bootstrap_service.dart';
 import '../../../domain/services/pet_name.dart';
 import '../../../domain/services/streak_service.dart';
-import '../../../domain/services/walk_streak.dart';
 import '../../providers/ad_providers.dart';
 import '../../providers/providers.dart';
+import '../../screens/help/help_screen.dart';
+import '../../screens/help/help_widgets.dart';
 import '../food_helpers.dart';
 import '../pet2/joy_pet.dart';
 
@@ -241,6 +244,7 @@ void showSettingsDialog(BuildContext context, WidgetRef ref) {
           Text('設定'),
         ],
       ),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -256,6 +260,21 @@ void showSettingsDialog(BuildContext context, WidgetRef ref) {
             onTap: () {
               Navigator.of(context).pop();
               showSoundSettings(context);
+            },
+          ),
+          const Divider(height: 1),
+          // 遊び方（Phase 4l）
+          ListTile(
+            key: const Key('settings-help'),
+            leading: Icon(Icons.help_outline, color: Colors.teal.shade400),
+            title: const Text('遊び方・ヘルプ'),
+            subtitle: Text(
+              '育ち方・島・どうぐ・歩数がとどかないとき',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+            ),
+            onTap: () {
+              Navigator.of(context).pop();
+              openHelp(context);
             },
           ),
           const Divider(height: 1),
@@ -548,26 +567,35 @@ Future<void> showFoodRewardDialog(BuildContext context, String foodId) {
   );
 }
 
-/// 動画広告を見る前の確認（Phase 4）。「動画を見る」を押したときだけ true
+/// 動画広告を見る前の確認（Phase 4）。「動画を見る」を押したときだけ true。
+/// [item]：特殊アイテムを選んだとき（Phase 4k）。もらえる物と効果をはっきり出す
 Future<bool> confirmRewardedAd(
   BuildContext context, {
   required int remaining,
   required String description,
+  SpecialItem? item,
 }) async {
   final ok = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Text('動画を見て食材をもらう？'),
+      title: Text(item == null ? '動画を見て食材をもらう？' : '動画を見てどうぐをもらう？'),
+      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('動画広告を最後まで見ると、食材を1つもらえます。'),
+          Text(
+            item == null
+                ? '動画広告を最後まで見ると、食材を1つもらえます。'
+                : '動画広告を最後まで見ると、${item.emoji} ${item.name} を1つもらえます。',
+          ),
           const SizedBox(height: 6),
           Text(
             // 説明の頭（「最後まで見ると」）は上の文と重なるので省く
-            description.replaceFirst(RegExp(r'^最後まで見ると\s*'), 'もらえるもの：'),
+            item != null
+                ? '効果：${item.description}'
+                : description.replaceFirst(RegExp(r'^最後まで見ると\s*'), 'もらえるもの：'),
             style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
           ),
           const SizedBox(height: 10),
@@ -601,45 +629,9 @@ Future<bool> confirmRewardedAd(
 
 /// おやすみ券の説明（Phase 4）。ホームの連続記録・きろくの「おやすみ券」から開く
 Future<void> showRestTicketHelp(BuildContext context, {required int tickets}) {
-  const c = WalkStreakConfig();
-  return showDialog<void>(
-    context: context,
-    builder: (context) => AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-      title: const Row(
-        children: [
-          Text('🎫', style: TextStyle(fontSize: 26)),
-          SizedBox(width: 8),
-          Expanded(child: Text('おやすみ券')),
-        ],
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '歩けなかった日でも、連続記録（🔥）を1日だけ守ってくれる券です。',
-            style: TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 10),
-          Text('・${c.successSteps}歩に届かなかった日に、自動で1枚使います（操作はいりません）'),
-          const SizedBox(height: 4),
-          Text('・${c.ticketEvery}日続けて歩くと1枚もらえます（${c.maxTickets}枚まで持てます）'),
-          const SizedBox(height: 4),
-          const Text('・おみやげ（食材）や育成エネルギーは増えません。守るのは連続記録だけです'),
-          const SizedBox(height: 12),
-          Text(
-            'いま持っている券：$tickets枚',
-            style: const TextStyle(fontWeight: FontWeight.w700),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('わかった'),
-        ),
-      ],
-    ),
+  return showHelpTopic(
+    context,
+    HelpTopics.restTicket,
+    footer: 'いま持っている券：$tickets枚',
   );
 }

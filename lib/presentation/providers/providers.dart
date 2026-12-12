@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
+import 'growth_providers.dart' show DevTools;
+import 'hint_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,7 +18,9 @@ import '../../data/db/dev_sandbox.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/personality.dart';
+import '../../domain/pets/satiety.dart';
 import '../../data/store/legacy_game_store.dart';
 import '../../core/config/debug_config.dart';
 import '../../core/pet_dialogue_resolver.dart';
@@ -290,11 +294,21 @@ final adRewardsRemainingProvider = Provider<int>((ref) {
 // =============================================================
 
 class EmotionNotifier extends StateNotifier<PetEmotion> {
-  final DateTime? Function() _lastFedAt;
+  final GameSnapshot Function() _snapshot;
   DateTime? _debugOverride;
 
-  EmotionNotifier(this._lastFedAt)
-    : super(EmotionService.resolve(_lastFedAt()));
+  EmotionNotifier(this._snapshot) : super(_resolve(_snapshot()));
+
+  static PetEmotion _resolve(GameSnapshot s) {
+    final pet = s.growth;
+    return EmotionService.resolve(
+      s.lastFedAt,
+      // たまご・旧データは、満腹度では決めない
+      satiety: pet.satiety == null || pet.stage == GrowthStage.egg
+          ? null
+          : Satiety.now(pet, AppClock.now()),
+    );
+  }
 
   /// 餌やり時に呼ぶ → happy に遷移（最後に食べた時刻は、ごはんと同じ保存処理で記録済み）
   void onFed() {
@@ -305,7 +319,7 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
   /// 時間経過による再判定
   void refresh() {
     if (_debugOverride != null) return; // デバッグ上書き中は更新しない
-    state = EmotionService.resolve(_lastFedAt());
+    state = _resolve(_snapshot());
   }
 
   /// デバッグ: 感情を直接設定
@@ -318,7 +332,13 @@ class EmotionNotifier extends StateNotifier<PetEmotion> {
 final emotionProvider = StateNotifierProvider<EmotionNotifier, PetEmotion>((
   ref,
 ) {
-  return EmotionNotifier(() => ref.read(gameStateProvider).lastFedAt);
+  final notifier = EmotionNotifier(() => ref.read(gameStateProvider));
+  // パートナーを替えた・満腹度が変わったら、その子の状態で判定し直す（前の子の機嫌を残さない）
+  ref.listen(
+    gameStateProvider.select((s) => (s.growth.id, s.growth.satiety, s.growth.satietyAt)),
+    (_, _) => notifier.refresh(),
+  );
+  return notifier;
 });
 
 // =============================================================
@@ -556,7 +576,11 @@ class GameActions {
   /// （歩数が複数のペットに入らないように）
   Future<String?> adoptEgg(String speciesId, String name) async {
     await sync(SyncReason.manual);
-    return _store.adoptEgg(speciesId, name);
+    return _store.adoptEgg(
+      speciesId,
+      name,
+      includeCandidates: DevTools.showCandidates,
+    );
   }
 
   /// パートナーを替える。先に同期して、ここまでの歩数を今のパートナーに入れてから
@@ -564,6 +588,12 @@ class GameActions {
     await sync(SyncReason.manual);
     return _store.setPartner(petId);
   }
+
+  /// 島で暮らしてもらう・お迎えする（Phase 4n）。できたら null
+  Future<PetCareBlock?> sendToIsland(String petId) =>
+      _store.sendToIsland(petId);
+
+  Future<PetCareBlock?> welcomeBack(String petId) => _store.welcomeBack(petId);
 
   Future<List<StepDayRecord>> stepDays(String from, String to) =>
       _store.stepDays(from, to);
@@ -641,6 +671,18 @@ class GameActions {
   /// 開発用データのときだけ：達成記録を消して、いまのデータで認定し直す
   Future<void> devResetAchievements() async {
     if (_devEditable) await _store.debugResetAchievements();
+  }
+
+  Future<void> devSetSatiety(int value, {String? petId}) async {
+    if (_devEditable) await _store.debugSetSatiety(value, petId: petId);
+  }
+
+  Future<void> devPassTime(Duration d) async {
+    if (_devEditable) await _store.debugPassTime(d);
+  }
+
+  Future<void> devSetBestStreak(int days) async {
+    if (_devEditable) await _store.debugSetBestStreak(days);
   }
 
   /// 開発用データのときだけ：特殊アイテムを足す・仮想の歩数（歩いた扱い）・効果を終わらせる
@@ -727,6 +769,7 @@ class GameActions {
     final datasource = _ref.read(localDatasourceProvider);
     await datasource.resetAll();
     await LegacyHealthKeys.erase(datasource.prefs);
+    await _ref.read(hintsProvider.notifier).reset();
     _ref.read(emotionProvider.notifier).refresh();
     _ref.invalidate(stepProvider);
   }

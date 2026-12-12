@@ -9,41 +9,21 @@ import 'pet_assets.dart';
 /// 画面は [PatRules.react] の結果（反応・表情・セリフ・なかよし度の増減）を表示するだけにして、
 /// 性格による条件分岐を各画面に書かない。
 enum Personality {
-  friendly(
-    '人懐っこい',
-    'だれとでもすぐ仲良くなる。なでられるのが大好き',
-    'たくさん なでても平気。ごはんも おくりものも よろこぶよ',
-  ),
-  clingy(
-    '甘えん坊',
-    'いつもそばにいたい。仲良くなるほど、もっと甘える',
-    'なでるほど よろこぶよ。会いにくると、とってもうれしそう',
-  ),
+  friendly('人懐っこい', 'だれとでもすぐ仲良くなる。なでられるのが大好き', 'たくさん なでても平気。ごはんも おくりものも よろこぶよ'),
+  clingy('甘えん坊', 'いつもそばにいたい。仲良くなるほど、もっと甘える', 'なでるほど よろこぶよ。会いにくると、とってもうれしそう'),
   easygoing(
     'マイペース',
     'のんびり屋。自分のペースを大事にしている',
     'なでるのは 3 回くらいまでが ちょうどいい。続けすぎると おこっちゃうので、少し時間をあけてね',
   ),
-  shy(
-    '恥ずかしがり屋',
-    '照れ屋さん。でも本当は、かまってほしい',
-    'はじめは照れるけれど、なかよくなると すなおに よろこぶよ',
-  ),
+  shy('恥ずかしがり屋', '照れ屋さん。でも本当は、かまってほしい', 'はじめは照れるけれど、なかよくなると すなおに よろこぶよ'),
   wary(
     '警戒心が強い',
     '用心深い。慣れるまで時間がかかる',
     '出会ったばかりは、なでても なかよし度が増えないよ。まずは ごはんや おくりもので 仲良くなろう',
   ),
-  cool(
-    'クール',
-    'そっけないけれど、ちゃんと見ている',
-    'しつこく なでるのは にがて。ほどほどに かまってあげよう',
-  ),
-  fickle(
-    'きまぐれ',
-    'その日の気分で、反応がころころ変わる',
-    'きげんは なでるたびに変わるよ。いやがったら 少し時間をあけてね',
-  );
+  cool('クール', 'そっけないけれど、ちゃんと見ている', 'しつこく なでるのは にがて。ほどほどに かまってあげよう'),
+  fickle('きまぐれ', 'その日の気分で、反応がころころ変わる', 'きげんは なでるたびに変わるよ。いやがったら 少し時間をあけてね');
 
   const Personality(this.label, this.description, this.hint);
   final String label;
@@ -244,11 +224,7 @@ class Personalities {
       // 出会ったばかりは、なでても なかよし度が増えない（ごはん・おくりものから仲良くなる）
       gainFrom: Closeness.warming,
       lines: {
-        PatReaction.wary: [
-          '……だれ？（まだ なでられるのは にがてみたい）',
-          '……（じっと みている）',
-          '……ちかい',
-        ],
+        PatReaction.wary: ['……だれ？（まだ なでられるのは にがてみたい）', '……（じっと みている）', '……ちかい'],
         PatReaction.shy: ['……すこしだけなら', '……べつに、いやじゃない'],
         PatReaction.troubled: ['……もう いい', '……やめて'],
         PatReaction.angry: ['もう！ しらない！', 'しつこい！'],
@@ -291,20 +267,20 @@ class Personalities {
     ),
   };
 
-  /// 種族ごとの性格（暫定）。初期 3 種族は指示どおり、残りは仮の割り当て
+  /// 種族ごとの性格。初期 3 種族は指示どおり。残りの 8 種族は紹介文（企画 10・32）に合わせた
+  /// 暫定の値（Phase 4i）
   static const bySpecies = <String, Personality>{
     'sanpodori': Personality.friendly,
     'ashipo': Personality.clingy,
     'arukinoko': Personality.easygoing,
-    // ここから下は暫定（あとで決めなおす）
-    'pokke': Personality.shy,
-    'koromichi': Personality.fickle,
-    'mofuashi': Personality.clingy,
-    'yomichiboshi': Personality.cool,
-    'chizurin': Personality.wary,
-    'fairy': Personality.fickle,
-    'werewolf': Personality.wary,
-    'dwarf': Personality.cool,
+    'pokke': Personality.friendly, // 人なつっこい・世話好き
+    'koromichi': Personality.shy, // 照れ屋で無口
+    'mofuashi': Personality.clingy, // 甘えん坊
+    'yomichiboshi': Personality.cool, // 静か・物知り
+    'chizurin': Personality.cool, // きちょうめん・地図に夢中
+    'fairy': Personality.fickle, // いたずら好き
+    'werewolf': Personality.wary, // 怖がりで用心深い
+    'dwarf': Personality.friendly, // おしゃべり
   };
 
   /// 書いていない種族は「人懐っこい」

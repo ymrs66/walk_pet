@@ -115,6 +115,10 @@ class IslandAbility {
     this.rareBonus = 0,
     this.favoriteRareBonus = 0,
     this.preferFood = 0,
+    this.preferMaterials = const [],
+    this.preferChance = 0,
+    this.nightRareBonus = 0,
+    this.nightExtraChance = 0,
   });
   final String name;
   final String description;
@@ -133,6 +137,32 @@ class IslandAbility {
 
   /// ふつうの素材のうち、たべものを選びやすい（素材の種類が変わる）
   final double preferFood;
+
+  /// ふつうの素材のうち、得意な素材を選びやすい（Phase 4i。量は増えない）
+  final List<String> preferMaterials;
+  final double preferChance;
+
+  /// **夜の探索**の回（[IslandTime]。ゲームの中の時間帯で、実際に歩いた時刻とは関係ない）で
+  /// めずらしい素材の確率・1 つ多く見つける確率に足す
+  final double nightRareBonus;
+  final double nightExtraChance;
+}
+
+/// 探索のゲームの中の時間帯（Phase 4i）。日付と回から決まる（何度計算しても同じ）。
+///
+/// 夜の探索の得意は、これで判定する。**実際の時刻・実際に歩いた時間帯は使わない**
+/// （夜に外を歩くことを求めないため）。ほかの抽選とは別の乱数なので、今までの結果は変わらない
+enum IslandTime {
+  morning,
+  day,
+  evening,
+  night;
+
+  /// 夜の回は、およそ 3 回に 1 回
+  static const _table = [morning, day, day, evening, night, night];
+
+  static IslandTime of(String date, int slot) =>
+      _table[_Rng('$date#$slot#time').nextInt(_table.length)];
 }
 
 /// 探索のバランス（暫定。報告書 78 §5 で比べた値）
@@ -316,7 +346,8 @@ class IslandCatalog {
     ),
   ];
 
-  /// 初期の 3 種族から。ほかの種族は好きな場所だけ決め、ボーナスなし（あとで足す）
+  /// 初期の 3 種族と、Phase 4i の 8 種族（暫定）。
+  /// 新しい 8 種族の得意は、初期 3 種族より有利にならない範囲にする（テストで確かめる）
   static const abilities = <String, IslandAbility>{
     'sanpodori': IslandAbility(
       name: 'くいしんぼうの鼻',
@@ -337,25 +368,64 @@ class IslandCatalog {
       favoriteArea: 'forest',
       favoriteRareBonus: 0.20,
     ),
+    'pokke': IslandAbility(
+      name: 'はいたつ上手',
+      description: 'ポケットにしまって、たまに 1 つ多く おみやげを持ち帰る',
+      favoriteArea: 'hill',
+      extraCountChance: 0.25,
+    ),
     'koromichi': IslandAbility(
-      name: 'ころころ',
-      description: '（準備中）',
+      name: 'みがきの石',
+      description: '石やきらきらした物を見つけやすい。川ではとくに、めずらしい石も',
       favoriteArea: 'river',
+      favoriteRareBonus: 0.10,
+      preferMaterials: ['koishi', 'hoshi_kakera'],
+      preferChance: 0.5,
     ),
     'mofuashi': IslandAbility(
-      name: 'もふもふ',
-      description: '（準備中）',
+      name: 'きせつの風',
+      description: '季節の花びらや葉っぱを見つけやすく、たまに 1 つ多い',
       favoriteArea: 'hill',
+      extraCountChance: 0.10,
+      preferMaterials: ['kisetsu', 'happa', 'tane'],
+      preferChance: 0.5,
     ),
     'yomichiboshi': IslandAbility(
-      name: 'よみち',
-      description: '（準備中）',
+      name: 'よみちのあかり',
+      description: '夜の探索がとくい。めずらしい物や、1 つ多い おみやげを見つけることがある',
       favoriteArea: 'cape',
+      nightRareBonus: 0.10,
+      nightExtraChance: 0.25,
     ),
     'chizurin': IslandAbility(
       name: 'ちずづくり',
-      description: '（準備中）',
+      description: '地図をたよりに、めずらしい物を見つけやすい。地図のかけらもとくい',
       favoriteArea: 'lighthouse',
+      rareBonus: 0.08,
+      preferMaterials: ['chizu_kire'],
+      preferChance: 0.5,
+    ),
+    'fairy': IslandAbility(
+      name: 'はなのまほう',
+      description: '花や草を見つけやすく、たまに 1 つ多い',
+      favoriteArea: 'forest',
+      extraCountChance: 0.10,
+      preferMaterials: ['tane', 'happa', 'yakusou', 'kisetsu', 'yakousou'],
+      preferChance: 0.5,
+    ),
+    'werewolf': IslandAbility(
+      name: 'よるのはな',
+      description: '夜の探索で、めずらしい物をかぎつける',
+      favoriteArea: 'cape',
+      nightRareBonus: 0.20,
+    ),
+    'dwarf': IslandAbility(
+      name: 'ものづくり',
+      description: '石や、道具になりそうな物を見つけやすく、たまに 1 つ多い',
+      favoriteArea: 'river',
+      extraCountChance: 0.10,
+      preferMaterials: ['koishi', 'ryuboku', 'bin', 'hoshi_kakera'],
+      preferChance: 0.5,
     ),
   };
 
@@ -363,6 +433,19 @@ class IslandCatalog {
   static const compat = <(String, String), IslandCompat>{
     ('sanpodori', 'ashipo'): IslandCompat.nakayoshi,
     ('arukinoko', 'sanpodori'): IslandCompat.dekoboko,
+    // ここから Phase 4i（報告書 34 §3 の案。どの種族にも 1 つ以上の相手がいる）
+    ('yomichiboshi', 'werewolf'): IslandCompat.nakayoshi,
+    ('arukinoko', 'fairy'): IslandCompat.nakayoshi,
+    ('koromichi', 'dwarf'): IslandCompat.nakayoshi,
+    ('mofuashi', 'pokke'): IslandCompat.nakayoshi,
+    ('chizurin', 'ashipo'): IslandCompat.nakayoshi,
+    ('chizurin', 'werewolf'): IslandCompat.nakayoshi,
+    ('yomichiboshi', 'sanpodori'): IslandCompat.dekoboko,
+    ('koromichi', 'ashipo'): IslandCompat.dekoboko,
+    ('mofuashi', 'yomichiboshi'): IslandCompat.dekoboko,
+    ('werewolf', 'pokke'): IslandCompat.dekoboko,
+    ('fairy', 'dwarf'): IslandCompat.dekoboko,
+    ('arukinoko', 'chizurin'): IslandCompat.dekoboko,
   };
 
   static IslandArea area(String id) => areas.firstWhere((a) => a.id == id);
@@ -546,11 +629,18 @@ class IslandExploration {
           : team[r.nextInt(team.length)];
       final ability = IslandCatalog.abilities[who.speciesId];
       final atFavorite = IslandCatalog.favoriteArea(who.speciesId) == area.id;
+      // 夜の探索の得意（Phase 4i）。乱数の引き方は変えない（得意のない種族の結果は同じ）
+      final night = IslandTime.of(date, slot) == IslandTime.night;
       var abilityUsed = false;
+      var nightUsed = false;
       var count = 1;
-      if (r.next() < (ability?.extraCountChance ?? 0)) {
+      final extraRoll = r.next();
+      final extraChance = ability?.extraCountChance ?? 0;
+      if (extraRoll <
+          extraChance + (night ? ability?.nightExtraChance ?? 0 : 0)) {
         count += 1;
         abilityUsed = true;
+        nightUsed = extraRoll >= extraChance;
       }
 
       // 交流：ほかの子が一緒に来ることがある（相性で少しだけ変わる。減ることはない）
@@ -578,7 +668,8 @@ class IslandExploration {
           (atFavorite ? IslandBalance.favoriteRare : 0);
       final skill =
           (ability?.rareBonus ?? 0) +
-          (atFavorite ? ability?.favoriteRareBonus ?? 0 : 0);
+          (atFavorite ? ability?.favoriteRareBonus ?? 0 : 0) +
+          (night ? ability?.nightRareBonus ?? 0 : 0);
       final roll = r.next();
       final rares = area.materials
           .where((m) => IslandCatalog.material(m).rare)
@@ -593,6 +684,8 @@ class IslandExploration {
         lostWay = roll >= base && roll < base + eventRare;
         if (roll >= base + eventRare && roll < base + eventRare + skill) {
           abilityUsed = true;
+          nightUsed =
+              nightUsed || (night && (ability?.nightRareBonus ?? 0) > 0);
         }
       } else {
         final foods = normals
@@ -600,6 +693,17 @@ class IslandExploration {
             .toList();
         if (foods.isNotEmpty && r.next() < (ability?.preferFood ?? 0)) {
           normals = foods;
+          abilityUsed = true;
+        }
+        // 得意な素材（書いていない種族では乱数を引かない＝今までの結果は変わらない）
+        final liked = [
+          for (final m in normals)
+            if (ability?.preferMaterials.contains(m) ?? false) m,
+        ];
+        if (liked.isNotEmpty &&
+            liked.length < normals.length &&
+            r.next() < ability!.preferChance) {
+          normals = liked;
           abilityUsed = true;
         }
         material = normals[r.nextInt(normals.length)];
@@ -631,6 +735,7 @@ class IslandExploration {
             material: m,
             count: count,
             ability: abilityUsed ? ability?.name : null,
+            night: nightUsed,
             event: event,
             variant: r.nextInt(3),
           ),
@@ -659,6 +764,7 @@ class IslandStory {
     required int count,
     required int variant,
     String? ability,
+    bool night = false,
     String? event,
   }) {
     final leads = _leads[area.id] ?? const ['島を歩いて'];
@@ -669,7 +775,7 @@ class IslandStory {
     final rareCount = material.rare && count > 1 ? '（$countこ）' : '';
     return [
       '$nameは${area.name}へ。$lead、$found$rareCount',
-      if (ability != null) '「$ability」がはたらいた！',
+      if (ability != null) '${night ? '夜の探索で、' : ''}「$ability」がはたらいた！',
       ?event,
     ].join('\n');
   }
@@ -706,6 +812,30 @@ class IslandTalk {
       '森はね、しっとりしてて落ちつくの',
       'このかさの色、きょうはちょっとちがうでしょ',
       'ふふ…森のことなら、まかせて',
+    ],
+    'pokke': [
+      'おとどけものです！ ……なんてね',
+      'ポケットのなか、あったかいよ。はいってみる？',
+      'きょうは だれに おみやげを とどけようかな',
+    ],
+    'koromichi': ['……ころ', '……つるつるに なってきた、でしょ', '……ここ、すわり ごこち いい'],
+    'mofuashi': ['かぜが つめたい〜。くっついて いい？', 'きせつの においが するね', 'もふもふ、さわる？'],
+    'yomichiboshi': ['……あかり、つけておくね', 'しってる？ 星にも なまえが あるんだよ', '……ひるまは、すこし まぶしい'],
+    'chizurin': [
+      'ここの みち、ちずに かいておくね',
+      'きたは あっち。……うん、あってる',
+      'まっすぐな せんが ひけると、うれしい',
+    ],
+    'fairy': ['ふふっ、うしろに はなびら ついてるよ', 'いたずら してないよ？ ……まだ', 'きれいな もの、みーつけた！'],
+    'werewolf': [
+      '……いま、おおきな おと しなかった？',
+      'よるの みまわりは、まかせて……たぶん',
+      '……いっしょに いてくれると、こわくない',
+    ],
+    'dwarf': [
+      'むかしむかし、この島にはね……つづき、きく？',
+      'その道具、なおしてあげようか！',
+      'かたづけると、きもちも すっきり するよ',
     ],
   };
   static const _common = ['島の風、気持ちいいね', 'また島のお話、聞かせてね', 'きょうはどこまで歩いたの？'];

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/achievements/achievements.dart';
 import '../../../domain/items/special_items.dart';
 import '../../providers/growth_providers.dart';
+import 'badge_collection_screen.dart';
 
 /// ちいさな目標・達成記録（Phase 4f）。「きろく」画面の中に出す（タブは増やさない）
 class AchievementsSection extends ConsumerWidget {
@@ -13,7 +14,7 @@ class AchievementsSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final done = {for (final r in ref.watch(achievementsProvider)) r.id: r};
     final facts = ref.watch(achievementFactsProvider);
-    final all = Achievements.all;
+    final all = ref.watch(shownAchievementsProvider);
     // まだのものを先に（次の目標が見えるように）、達成したものはあとに
     final order = [
       for (final a in all)
@@ -42,6 +43,15 @@ class AchievementsSection extends ConsumerWidget {
           style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
         ),
         const SizedBox(height: 6),
+        OutlinedButton.icon(
+          key: const Key('open-badges'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const BadgeCollectionScreen()),
+          ),
+          icon: const Text('🏅'),
+          label: const Text('バッジ・称号を見る'),
+        ),
+        const SizedBox(height: 4),
         for (final a in order)
           _AchievementTile(def: a, record: done[a.id], facts: facts),
       ],

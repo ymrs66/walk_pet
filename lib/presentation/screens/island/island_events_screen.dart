@@ -5,6 +5,7 @@ import '../../../domain/island/island.dart';
 import '../../../domain/items/special_items.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
+import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/joy_pet.dart';
@@ -41,6 +42,9 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
     try {
       final claim = await ref.read(gameActionsProvider).claimIslandFinds();
       if (!mounted || claim.isEmpty) return;
+      if (ref.read(interstitialTrialProvider)) {
+        ref.read(interstitialControllerProvider).recordAction();
+      }
       await showDialog<void>(
         context: context,
         builder: (c) => _ClaimDialog(claim: claim),

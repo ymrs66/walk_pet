@@ -2,10 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/items/special_items.dart';
+import '../../../core/config/build_flags.dart';
+import '../../../domain/help/help_topics.dart';
 import '../../../domain/pets/growth.dart';
+import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/joy_pet.dart';
+import '../help/help_widgets.dart';
+import 'special_ad_reward_card.dart';
 
 /// もちもの → どうぐ（Phase 4d）。特殊アイテムと、使用中の効果。
 /// 画像ができるまでは絵文字で見せる。
@@ -16,9 +21,14 @@ class SpecialItemsView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final items = ref.watch(specialItemsProvider);
     final boosts = ref.watch(boostsProvider).where((b) => !b.ended).toList();
+    final freeIds = {
+      for (final p in ref.watch(petsProvider))
+        if (p.isFree) p.id,
+    };
     return ListView(
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       children: [
+        FirstHint(topic: HelpTopics.items),
         if (boosts.isNotEmpty) ...[
           const _Heading('つかっているどうぐ'),
           for (final b in boosts) ActiveBoostTile(boost: b),
@@ -39,8 +49,15 @@ class SpecialItemsView extends ConsumerWidget {
             _ItemTile(
               item: item,
               count: items[item.id]!,
-              active: boosts.any((b) => b.effect == item.effect),
+              // 島で自由に暮らす子の効果は止まっているので、別の子に使える（Phase 4n）
+              active: boosts.any(
+                (b) => b.effect == item.effect && !freeIds.contains(b.petId),
+              ),
             ),
+        // 動画でもらう（Phase 4k：いまは開発用データ＋テスト広告だけ）
+        // BuildFlags.devTools は、本番ビルドからこの部品ごと取り除くため
+        if (BuildFlags.devTools && ref.watch(specialAdRewardsEnabledProvider))
+          const SpecialAdRewardCard(),
       ],
     );
   }
@@ -167,6 +184,8 @@ String? boostNote(ActiveBoost b, List<PetGrowth> pets, String? today) {
       notes.add(
         pet.isPartner
             ? '${pet.name}の育成エネルギーが ${_times(b.rate)}ばい'
+            : pet.isFree
+            ? '${pet.name}に使用中（島で暮らすあいだは お休み。お迎えして パートナーになると、また進みます）'
             : '${pet.name}に使用中（パートナーにもどすと、また進みます）',
       );
     }
@@ -200,12 +219,12 @@ Future<void> useSpecialItemFlow(
           const SizedBox(height: 10),
           Text(switch (item.effect) {
             SpecialEffect.energyBoost =>
-              '${partner?.name ?? 'パートナー'}に使います。使う前に歩いた分には効きません。'
+              '${partner?.name ?? 'パートナー'}に使います。もう とどいている歩数には効きません。'
                   '同じどうぐは、効果が終わるまで重ねて使えません。',
             SpecialEffect.islandBoost ||
             SpecialEffect.rareBoost ||
             SpecialEffect.extraMaterial =>
-              '島ぜんたいに効きます。使う前に歩いた分・もう見つけた物には効きません。'
+              '島ぜんたいに効きます。もう とどいている歩数・もう見つけた物には効きません。'
                   '同じどうぐは、効果が終わるまで重ねて使えません。',
             SpecialEffect.affinity => '${partner?.name ?? 'パートナー'}といっしょに食べます。',
             SpecialEffect.dreamExtend => 'いまのゆめのすがたが、1日長くつづきます。',
@@ -251,8 +270,9 @@ Future<void> useSpecialItemFlow(
   }
   final effectText = switch (item.effect) {
     SpecialEffect.energyBoost =>
-      'これから歩く ${_comma(item.amount)}歩ぶん、育成エネルギーが ${_times(item.rate)}ばい！',
-    SpecialEffect.islandBoost => 'これから歩く ${_comma(item.amount)}歩ぶん、島の探索がはかどるよ',
+      'これから とどく ${_comma(item.amount)}歩ぶん、育成エネルギーが ${_times(item.rate)}ばい！',
+    SpecialEffect.islandBoost =>
+      'これから とどく ${_comma(item.amount)}歩ぶん、島の探索がはかどるよ',
     SpecialEffect.rareBoost => 'これからの探索 ${item.amount}回、めずらしい物が見つかりやすい',
     SpecialEffect.extraMaterial => 'つぎの探索で、素材を ${item.rate}つ多く持ち帰るよ',
     SpecialEffect.affinity => 'なかよし度 +${r.gained}',

@@ -550,6 +550,39 @@ void main() {
       );
     });
 
+    testWidgets('同意の画面を 1 分以上読んでいても、途中で切らない', (tester) async {
+      final consent = FakeConsent(
+        can: true,
+        log: [],
+        reading: const Duration(minutes: 3),
+      );
+      bool? result;
+      AdsBootstrapService.prepare(
+        consent: consent,
+        initSdk: () async {},
+      ).then((v) => result = v);
+      await tester.pump(const Duration(minutes: 2));
+      expect(result, isNull);
+      await tester.pump(const Duration(minutes: 2));
+      expect(result, isTrue);
+    });
+
+    test('ATT：まだ答えていない人だけ。欧州で保存を断った人には重ねて聞かない', () {
+      bool ask({bool undecided = true, int? gdpr, String? purposes}) =>
+          AdsBootstrapService.shouldAskAtt(
+            undecided: undecided,
+            tcf: (gdprApplies: gdpr, purposes: purposes),
+          );
+      expect(ask(undecided: false, gdpr: 1, purposes: '1'), isFalse);
+      expect(ask(), isTrue); // 日本など：記録なし
+      expect(ask(gdpr: 0), isTrue);
+      expect(ask(gdpr: 1, purposes: '10000000000'), isTrue);
+      expect(ask(gdpr: 1, purposes: '01111111111'), isFalse);
+      expect(ask(gdpr: 1, purposes: ''), isFalse);
+      expect(ask(gdpr: 1), isFalse);
+      expect(AdsBootstrapService.shouldAskAtt(undecided: true), isTrue);
+    });
+
     test('同意の確認が返ってこない → 待ちすぎずに進む', () async {
       final consent = FakeConsent(can: false, log: [], hang: true);
       expect(
@@ -671,17 +704,20 @@ class FakeConsent implements AdConsent {
     required this.log,
     this.gatherFails = false,
     this.hang = false,
+    this.reading = Duration.zero,
   });
 
   final bool can;
   final List<String> log;
   final bool gatherFails;
   final bool hang;
+  final Duration reading;
 
   @override
   Future<void> gather() async {
     log.add('gather');
     if (hang) await Completer<void>().future;
+    if (reading > Duration.zero) await Future<void>.delayed(reading);
     if (gatherFails) throw Exception('form error');
   }
 

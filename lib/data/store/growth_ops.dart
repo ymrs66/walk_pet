@@ -3,10 +3,14 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/pet_care.dart';
+import '../../domain/pets/species.dart';
 import '../../domain/pets/personality.dart';
 import '../db/db_schema.dart';
 import 'island_ops.dart';
 import 'item_ops.dart';
+import 'pet_care_ops.dart';
+import 'satiety_ops.dart';
 
 /// 新しい育成（Phase 2a・2b）の DB 操作。すべてトランザクションの中で呼ぶ。
 ///
@@ -171,6 +175,9 @@ class GrowthOps {
         'growth_stage': stage.name,
         'stage': GrowthRules.toLegacyStage(stage),
         'updated_at': nowIso,
+        // かえったときから、おなかがすきはじめる（Phase 4m）
+        if (current == GrowthStage.egg && stage != current)
+          'satiety_at': DateTime.parse(nowIso).toUtc().toIso8601String(),
       },
       where: 'id = ?',
       whereArgs: [petId],
@@ -304,8 +311,7 @@ class GrowthOps {
     final streak = PatRules.nextStreak(prev, lastAt, at);
     final egg = r['growth_stage'] == GrowthStage.egg.name;
     final outcome = PatRules.react(
-      personality:
-          personality ?? Personalities.of(r['species_id'] as String),
+      personality: personality ?? Personalities.of(r['species_id'] as String),
       affinity: r['affinity'] as int,
       streak: streak,
       prevStreak: prev,
@@ -387,7 +393,20 @@ class GrowthOps {
     required String name,
     required String newId,
     required String nowIso,
+    bool includeCandidates = false,
   }) async {
+    // 公開していない種族・まだエリアが開いていない種族は迎えない（画面だけに頼らない。Phase 4i）
+    final areas = {
+      for (final r in await t.query('island_areas', columns: ['area_id']))
+        r['area_id'] as String,
+    };
+    if (!SpeciesCatalog.canAdopt(
+      speciesId,
+      areas,
+      includeCandidates: includeCandidates,
+    )) {
+      return null;
+    }
     // 育成途中の子がいたら迎えない（パートナーかどうかに関係なく）
     final all = await t.query('pets', columns: ['growth_stage']);
     if (all.any((p) => p['growth_stage'] == null)) return null;
@@ -396,6 +415,9 @@ class GrowthOps {
     )) {
       return null;
     }
+    // 育成枠（Phase 4n。前から枠より多い人はそのまま、新しいお迎えだけ待つ）
+    if (!PetCare.hasRoom(await PetCareOps.raising(t))) return null;
+    await SatietyOps.keepAll(t, DateTime.parse(nowIso));
     await t.update('pets', {'is_partner': 0});
     await t.insert('pets', {
       'id': newId,
@@ -422,9 +444,15 @@ class GrowthOps {
   }
 
   /// パートナーを替える（歩数は替えた後の同期から新しいパートナーに入る）
-  static Future<bool> setPartner(Transaction t, String petId) async {
+  static Future<bool> setPartner(
+    Transaction t,
+    String petId, {
+    required DateTime now,
+  }) async {
     final exists = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
-    if (exists.isEmpty) return false;
+    // 島で自由に暮らす子は、お迎えしてから（Phase 4n）
+    if (exists.isEmpty || exists.first['free_since'] != null) return false;
+    await SatietyOps.keepAll(t, now);
     await t.update('pets', {'is_partner': 0});
     await t.update(
       'pets',
@@ -461,6 +489,10 @@ class GrowthOps {
       patStreak: (r['pat_streak'] as int?) ?? 0,
       patAt: r['pat_at'] as String?,
       sulkedToday: r['sulk_date'] == today,
+      lastFedAt: DateTime.tryParse((r['last_fed_at'] as String?) ?? ''),
+      satiety: (r['satiety'] as num?)?.toDouble(),
+      satietyAt: DateTime.tryParse((r['satiety_at'] as String?) ?? ''),
+      freeSince: DateTime.tryParse((r['free_since'] as String?) ?? ''),
     );
   }
 

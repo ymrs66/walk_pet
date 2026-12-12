@@ -51,7 +51,8 @@ void main() {
     test('住人のいる場所：好きな場所が開いていればそこ、まだなら草原', () {
       expect(IslandRules.homeArea('arukinoko', {'meadow'}), 'meadow');
       expect(IslandRules.homeArea('arukinoko', {'meadow', 'forest'}), 'forest');
-      expect(IslandRules.homeArea('fairy', {'meadow', 'forest'}), 'meadow');
+      expect(IslandRules.homeArea('fairy', {'meadow', 'forest'}), 'forest');
+      expect(IslandRules.homeArea('unknown', {'meadow', 'forest'}), 'meadow');
     });
 
     group('探索', () {

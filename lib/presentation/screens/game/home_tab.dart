@@ -9,22 +9,27 @@ import '../../../core/config/ad_config.dart';
 import '../../../core/config/build_flags.dart';
 import '../../../data/models/food.dart';
 import '../../../data/models/pet_emotion.dart';
+import '../../../domain/help/help_topics.dart';
 import '../../../domain/pets/food_taste.dart';
+import '../help/help_widgets.dart';
 import '../items/special_items_view.dart';
 import 'achievements_view.dart';
-import '../../../domain/achievements/achievements.dart';
 import 'idle_behavior.dart';
 import '../../../domain/pets/idle_talk.dart';
 import '../../providers/ad_providers.dart';
 import '../../../domain/audio/audio_catalog.dart';
 import '../../providers/audio_providers.dart';
 import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/mood.dart';
 import '../../../domain/pets/pet_assets.dart';
+import '../../../domain/pets/pet_care.dart';
+import '../../../domain/pets/satiety.dart';
 import '../../../domain/pets/pet_lines.dart';
 import '../../../domain/pets/species.dart';
 import '../../../domain/services/reward_service.dart';
 import '../../../data/models/health_permission_status.dart';
 import '../../providers/growth_providers.dart';
+import '../../providers/honor_provider.dart';
 import '../../providers/providers.dart';
 import '../../widgets/food_helpers.dart';
 import '../../widgets/home/home_dialogs.dart';
@@ -32,6 +37,7 @@ import '../../widgets/pet2/day_background.dart';
 import '../../widgets/pet2/lively_pet.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../widgets/pet2/pet_sprite.dart';
+import '../../widgets/pet2/pet_status.dart';
 import 'branch_select_screen.dart';
 import 'dev_menu_screen.dart';
 import 'egg_select_screen.dart';
@@ -61,8 +67,7 @@ class HomeTab extends ConsumerStatefulWidget {
   ConsumerState<HomeTab> createState() => _HomeTabState();
 }
 
-class _HomeTabState extends ConsumerState<HomeTab>
-    with WidgetsBindingObserver {
+class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   final _pet = LivelyPetController();
   String? _line;
   String? _lineKey;
@@ -124,6 +129,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _arrive();
+      refreshPetStatus(ref);
     } else if (state == AppLifecycleState.paused) {
       _presence.leave(AppClock.now());
     }
@@ -192,9 +198,12 @@ class _HomeTabState extends ConsumerState<HomeTab>
 
   void _idleBeat() {
     final g = ref.read(growthProvider);
-    final phase = ref.read(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
-    final sleeping =
-        phase == DayPhase.night && ref.read(emotionProvider) != PetEmotion.happy;
+    final phase =
+        ref.read(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
+    // 時間がたった分の満腹度・機嫌を、このタイミングで数えなおす（専用のタイマーは作らない）
+    refreshPetStatus(ref);
+    final mood = ref.read(petStatusProvider(g.id)).mood;
+    final sleeping = mood == PetMood.asleep;
     final c = idleContextFrom(
       pet: g,
       pets: ref.read(petsProvider),
@@ -202,6 +211,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
       island: ref.read(islandProvider),
       phase: phase,
       sleeping: sleeping,
+      hungry: mood == PetMood.hungry,
       away: _away,
       personality: BuildFlags.devTools && DevSandbox.active.value
           ? ref.read(devPersonalityProvider)
@@ -311,9 +321,15 @@ class _HomeTabState extends ConsumerState<HomeTab>
     if (foodId == null || !mounted) return;
     final g = ref.read(growthProvider);
     final food = findFoodById(foodId);
+    if (food != null && !await confirmFeedWhenFull(context, g, food)) return;
+    if (!mounted) return;
+    final before = Satiety.now(g, AppClock.now());
     final ok = await ref.read(gameActionsProvider).feedPet(foodId);
     if (!mounted) return;
     if (ok) {
+      if (ref.read(interstitialTrialProvider)) {
+        ref.read(interstitialControllerProvider).recordAction();
+      }
       // 好み（Phase 4）：だいすきは大よろこび。にがてでも食べる（なかよし度は必ず増える）
       final normalFood = food != null && food.kind == FoodKind.normal;
       final taste = normalFood
@@ -336,15 +352,15 @@ class _HomeTabState extends ConsumerState<HomeTab>
       );
       if (normalFood) {
         final gain = FoodTastes.affinityGain(food.expValue, taste);
+        final full = Satiety.now(ref.read(growthProvider), AppClock.now());
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
               duration: const Duration(seconds: 2),
               content: Text(
-                taste == FoodTaste.normal
-                    ? 'なかよし度 +$gain'
-                    : 'なかよし度 +$gain（${taste.label}）',
+                '${taste == FoodTaste.normal ? 'なかよし度 +$gain' : 'なかよし度 +$gain（${taste.label}）'}'
+                '${full > before ? '　満腹度 +${full - before}' : ''}',
               ),
             ),
           );
@@ -370,18 +386,19 @@ class _HomeTabState extends ConsumerState<HomeTab>
     final g = ref.watch(growthProvider);
     final emotion = ref.watch(emotionProvider);
     final phase = _phase;
-    final sleeping = phase == DayPhase.night && emotion != PetEmotion.happy;
+    final mood = ref.watch(petStatusProvider(g.id)).mood;
+    final sleeping = mood == PetMood.asleep;
     final species = SpeciesCatalog.byId(g.speciesId);
     final override = ref.watch(expressionOverrideProvider);
     // ねむっているときは、ねむりの画像がなければ normal（おなかすいた顔で寝かせない）
     final expression =
         override ??
-        (sleeping ? PetExpression.normal : null) ??
-        switch (emotion) {
-          PetEmotion.happy => PetExpression.happy,
-          PetEmotion.hungry => PetExpression.hungry,
-          PetEmotion.normal => PetExpression.normal,
-        };
+        // 食べたばかりは、うれしい顔（おなかぺこぺこ・すねているときは、そちら）。
+        // なでた・食べたなどの一時的な表情は LivelyPet が持ち、これより優先する
+        (emotion == PetEmotion.happy &&
+                (mood == PetMood.good || mood == PetMood.normal)
+            ? PetExpression.happy
+            : mood.expression);
     // 大よろこび（食材・おみやげをもらった。ホームが前面のときに 1 回）
     final joy = ref.watch(petJoyProvider);
     if (joy != null && joy.seq != _joySeen && widget.active && !_evolving) {
@@ -454,7 +471,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
     }
     // 吹き出し：状況が変わったら言い直す
     final key =
-        '${g.id}/${g.stage}/${g.hearts}/$emotion/$sleeping/${g.branchPending}/${widget.hasSouvenirs}';
+        '${g.id}/${g.stage}/${g.hearts}/$emotion/$sleeping/${mood == PetMood.hungry}/${mood == PetMood.grumpy}/${g.branchPending}/${widget.hasSouvenirs}';
     // ペットを切り替えた：前のペットのひとこと・話題の記憶は持ち越さない
     final switched = _linePetId != null && _linePetId != g.id;
     _linePetId = g.id;
@@ -470,7 +487,8 @@ class _HomeTabState extends ConsumerState<HomeTab>
       _lineKey = key;
       _line = PetLines.forPet(
         g,
-        hungry: emotion == PetEmotion.hungry,
+        hungry: mood == PetMood.hungry,
+        grumpy: mood == PetMood.grumpy,
         sleeping: sleeping,
         branchPending: g.branchPending,
         hasSouvenir: widget.hasSouvenirs,
@@ -486,15 +504,21 @@ class _HomeTabState extends ConsumerState<HomeTab>
           bottom: false,
           child: LayoutBuilder(
             builder: (context, box) {
-              final canAdopt = GrowthRules.canAdoptEgg(
-                ref.watch(petsProvider).map((p) => p.stage),
-              );
+              final all = ref.watch(petsProvider);
+              final canAdopt =
+                  GrowthRules.canAdoptEgg(all.map((p) => p.stage)) &&
+                  PetCare.hasRoom(PetCare.raising(all));
               // ペットの大きさは残った場所で決める（案内カード・バナー・大きい文字の分だけ小さく）。
               // ボタンがバナーの下に隠れてスクロールしないと押せない、を防ぐ
               final maxPet = math.min(
                 box.maxWidth * 0.58,
                 box.maxHeight * 0.36,
               );
+              // 狭い・文字が大きいとき：名前の欄を 1 行にまとめて、ペットの場所を残す
+              // （種族・称号はステータス・きろくで見られる。Phase 4m）
+              final compact =
+                  box.maxHeight / MediaQuery.textScalerOf(context).scale(1) <
+                  _compactHomeHeight;
               return SingleChildScrollView(
                 // ふつうは 1 画面に収まる。極端に狭いときだけスクロールする
                 child: SizedBox(
@@ -550,12 +574,14 @@ class _HomeTabState extends ConsumerState<HomeTab>
                         pet: g,
                         species: species,
                         color: onBg,
+                        compact: compact,
                         onRename: () => showRenamePetDialog(context, ref),
                       ),
                       const SizedBox(height: 6),
                       _StatusCard(
                         pet: g,
                         achieved: ref.watch(achievementsProvider).length,
+                        goals: ref.watch(shownAchievementsProvider).length,
                       ),
                       if (g.branchPending)
                         _CallToAction(
@@ -751,6 +777,9 @@ class _TopBar extends ConsumerWidget {
 /// これより低い画面（極端に狭い・文字がとても大きい）では、縦にスクロールして全部を見せる
 const _minHomeHeight = 420.0;
 
+/// これより狭い（文字の大きさで割った高さ）ときは、名前の欄を 1 行にまとめる
+const _compactHomeHeight = 440.0;
+
 String fmtNumber(int n) {
   final s = n.toString();
   final b = StringBuffer();
@@ -810,17 +839,59 @@ class _NamePlate extends StatelessWidget {
     required this.species,
     required this.color,
     required this.onRename,
+    this.compact = false,
   });
   final PetGrowth pet;
   final SpeciesDef species;
   final Color color;
   final VoidCallback onRename;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final form = pet.form != 'normal'
         ? DreamForm.all.firstWhere((f) => f.id == pet.form).name
         : species.formName(pet.stage, pet.branch);
+    final name = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(
+          child: Text(
+            pet.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: compact ? 16 : 18,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Icon(Icons.edit, size: 14, color: Colors.grey.shade500),
+      ],
+    );
+    if (compact && pet.satiety != null) {
+      return GestureDetector(
+        onTap: onRename,
+        child: Container(
+          key: const Key('name-plate-compact'),
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.only(left: 14, right: 4),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.9),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(child: name),
+              const SizedBox(width: 8),
+              HomePetStatusRow(pet: pet, compact: true),
+            ],
+          ),
+        ),
+      );
+    }
     return GestureDetector(
       onTap: onRename,
       child: Container(
@@ -833,24 +904,25 @@ class _NamePlate extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    pet.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w800,
-                    ),
+            // えらんだ称号（Phase 4j。えらんでいなければ出さない）
+            Consumer(
+              builder: (context, ref, _) {
+                final honor = ref.watch(honorProvider)?.honor;
+                if (honor == null) return const SizedBox.shrink();
+                return Text(
+                  '〈$honor〉',
+                  key: const Key('home-honor'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFFB07A00),
                   ),
-                ),
-                const SizedBox(width: 4),
-                Icon(Icons.edit, size: 14, color: Colors.grey.shade500),
-              ],
+                );
+              },
             ),
+            name,
             Text(
               '${species.name}・$form${pet.stars == 0
                   ? ''
@@ -861,6 +933,8 @@ class _NamePlate extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
+            // 機嫌・満腹度・ステータス（Phase 4m。旧データで動くときは出さない）
+            if (pet.satiety != null) HomePetStatusRow(pet: pet),
           ],
         ),
       ),
@@ -869,11 +943,18 @@ class _NamePlate extends StatelessWidget {
 }
 
 class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.pet, required this.achieved});
+  const _StatusCard({
+    required this.pet,
+    required this.achieved,
+    required this.goals,
+  });
   final PetGrowth pet;
 
   /// 達成したちいさな目標の数（右はしの小さな入口に出す）
   final int achieved;
+
+  /// いま出している目標の数
+  final int goals;
 
   @override
   Widget build(BuildContext context) {
@@ -964,7 +1045,7 @@ class _StatusCard extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        '$achieved/${Achievements.all.length}',
+                        '$achieved/$goals',
                         style: const TextStyle(fontSize: 10),
                       ),
                     ],
@@ -1037,7 +1118,7 @@ class _ActionRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final foods = ref.watch(inventoryProvider).fold(0, (n, i) => n + i.count);
     final remaining = ref.watch(adRewardsRemainingProvider);
-    final pets = ref.watch(petsProvider);
+    final pets = PetCare.raising(ref.watch(petsProvider));
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
       child: Row(
@@ -1073,7 +1154,7 @@ class _ActionRow extends ConsumerWidget {
           _RoundAction(
             emoji: '🐾',
             label: 'なかま',
-            badge: pets.length > 1 ? '${pets.length}' : null,
+            badge: pets > 1 ? '$pets' : null,
             onTap: () => Navigator.of(
               context,
             ).push(MaterialPageRoute(builder: (_) => const PetsScreen())),
@@ -1185,6 +1266,12 @@ class _FeedSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final inv = ref.watch(inventoryProvider);
     final speciesId = ref.watch(growthProvider.select((g) => g.speciesId));
+    // たまごは おなかがすかない
+    final showFull = ref.watch(
+      growthProvider.select(
+        (g) => g.satiety != null && g.stage != GrowthStage.egg,
+      ),
+    );
     if (inv.isEmpty) {
       return const Padding(
         padding: EdgeInsets.fromLTRB(24, 8, 24, 40),
@@ -1202,6 +1289,7 @@ class _FeedSheet extends ConsumerWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
+            FirstHint(topic: HelpTopics.food),
             Text(
               'ごはんで なかよし度 が上がります（育ち方は歩いた歩数で決まります）',
               style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
@@ -1227,7 +1315,8 @@ class _FeedSheet extends ConsumerWidget {
                     avatar: Text(foodEmoji(item.foodId)),
                     label: Text(
                       '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}'
-                      '${_tasteMark(FoodTastes.of(speciesId, item.foodId))}',
+                      '${_tasteMark(FoodTastes.of(speciesId, item.foodId))}'
+                      '${showFull ? '　満腹 +${Satiety.foodGain(speciesId, item.foodId)}' : ''}',
                     ),
                     onPressed: () => Navigator.pop(context, item.foodId),
                   ),
@@ -1253,7 +1342,13 @@ class _BoostChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final boosts = ref.watch(boostsProvider).where((b) => !b.ended).toList();
+    // いまのパートナーに効いている物だけ。ほかの子に使って止まっている効果は「もちもの → どうぐ」に出る
+    // （島へ送り出した子とパートナーの両方に同じどうぐを使えるので、ここに全部出すと同じ物が並ぶ）
+    final partner = ref.watch(growthProvider.select((p) => p.id));
+    final boosts = [
+      for (final b in ref.watch(boostsProvider))
+        if (!b.ended && (b.petId == null || b.petId == partner)) b,
+    ];
     if (boosts.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 4, left: 12, right: 12),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/pet.dart';
 import '../../core/pet_stage_config.dart';
 import '../../core/config/ad_config.dart';
+import '../../domain/items/special_items.dart';
 import '../../domain/services/rewarded_ad_limiter.dart';
 import '../../domain/services/rewarded_reward_flow.dart';
 import '../providers/ad_providers.dart';
@@ -14,6 +15,7 @@ import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
 import '../../data/models/food.dart';
 import '../widgets/home/home_dialogs.dart';
+import '../widgets/pet2/pet_status.dart';
 
 /// インベントリ画面
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -172,6 +174,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               count: item.count,
                               petName: pet.name,
                               onFeed: () async {
+                                if (!await confirmFeedWhenFull(
+                                  context,
+                                  ref.read(growthProvider),
+                                  food,
+                                )) {
+                                  return;
+                                }
                                 final previousStage = ref
                                     .read(petProvider)
                                     .stage;
@@ -464,6 +473,10 @@ class _FoodItemTile extends StatelessWidget {
 String? rewardFlowMessage(RewardFlowResult result) {
   switch (result.status) {
     case RewardFlowStatus.granted:
+      final item = result.specialItemId == null
+          ? null
+          : SpecialItems.byId(result.specialItemId!);
+      if (item != null) return '${item.emoji} ${item.name} をもらったよ！';
       final id = result.foodId!;
       return '${foodEmoji(id)} ${findFoodById(id)?.name ?? id} をもらったよ！';
     case RewardFlowStatus.limitReached:

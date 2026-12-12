@@ -10,6 +10,7 @@ import '../../domain/achievements/achievements.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/personality.dart';
 import '../../domain/services/ad_policy.dart';
 import '../../domain/services/streak_service.dart';
@@ -100,6 +101,7 @@ class GameSnapshot {
       isPartner: true,
       form: pet.form.name,
       createdAt: '',
+      lastFedAt: lastFedAt,
     );
   }
 
@@ -216,6 +218,8 @@ abstract class GameStore {
   /// 動画広告の報酬。[sessionId] は広告の視聴ごとの ID（同じ視聴の報酬は 1 回だけ）。
   /// 1 日の上限は広告を表示する前に確かめる（見始めた広告は、最後まで見れば渡す）。
   /// 回数は、その視聴を始めた日（`shown` の記録の日付）に数える（日付をまたいで届いた報酬）。
+  ///
+  /// [foodId] には特殊アイテムの ID も渡せる（Phase 4k。**開発用データだけ**。ほかでは例外）
   Future<AdGrantResult> grantAdReward({
     required String sessionId,
     required String foodId,
@@ -263,10 +267,22 @@ abstract class GameStore {
   Future<void> debugCalmPet(String? petId) async {}
 
   /// 新しいたまごを迎える（今のパートナーがおとな以上のときだけ）。新しいペットの ID
-  Future<String?> adoptEgg(String speciesId, String name) async => null;
+  Future<String?> adoptEgg(
+    String speciesId,
+    String name, {
+    bool includeCandidates = false,
+  }) async => null;
 
   /// パートナーを替える
   Future<bool> setPartner(String petId) async => false;
+
+  /// 島で自由に暮らしてもらう（Phase 4n）。できたら null、できないときは理由
+  Future<PetCareBlock?> sendToIsland(String petId) async =>
+      PetCareBlock.notFound;
+
+  /// 島で暮らす子を、育成中のなかまに迎える（パートナーは変えない）
+  Future<PetCareBlock?> welcomeBack(String petId) async =>
+      PetCareBlock.notFound;
 
   /// きろく：日ごとの歩数（取得できなかった日は steps = null）
   Future<List<StepDayRecord>> stepDays(String from, String to) async =>
@@ -296,6 +312,15 @@ abstract class GameStore {
 
   /// 達成記録を消す（開発用データ。すぐにいまのデータで認定し直す）
   Future<void> debugResetAchievements() async {}
+
+  /// いちばん長い連続記録を変える（長期の達成記録の確認用。いまの連続日数は変えない）
+  Future<void> debugSetBestStreak(int days) async {}
+
+  /// 満腹度を決める（開発用データ。[petId] が null ならパートナー）
+  Future<void> debugSetSatiety(int value, {String? petId}) async {}
+
+  /// 時間がたったことにする（開発用データ。全員の食事・満腹度の時刻を [d] だけ前にずらす）
+  Future<void> debugPassTime(Duration d) async {}
 
   /// 特殊アイテムを足す（開発用データ）
   Future<void> debugAddSpecialItem(String id, int n) async {}

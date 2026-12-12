@@ -1,13 +1,16 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
 import '../../data/db/dev_sandbox.dart';
 import '../../domain/achievements/achievements.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/mood.dart';
 import '../../domain/pets/pet_assets.dart';
+import '../../domain/pets/satiety.dart';
+import '../../domain/pets/species.dart';
 import '../widgets/pet2/day_background.dart';
 import 'providers.dart';
 
@@ -67,10 +70,18 @@ final achievementFactsProvider = Provider<AchievementFacts>(
           stage: p.stage,
           affinity: p.affinity,
           isPartner: p.isPartner,
+          stars: p.stars,
         ),
     ],
     unlockedAreas: ref.watch(islandProvider).unlocked,
     bestStreak: ref.watch(streakProvider).bestStreak,
+    speciesPool: {
+      // DB の認定（DbGameStore.devData）と同じ決め方：公開前の種族は開発用データだけ
+      for (final s in SpeciesCatalog.available(
+        includeCandidates: BuildFlags.devTools && DevSandbox.active.value,
+      ))
+        s.id,
+    },
   ),
 );
 
@@ -79,16 +90,34 @@ final growthSupportedProvider = Provider<bool>(
   (ref) => ref.watch(gameStoreProvider).supportsGrowth,
 );
 
+/// いま出す達成（公開する種族の数に合わないものは出さない。達成ずみは必ず出す）
+final shownAchievementsProvider = Provider<List<AchievementDef>>(
+  (ref) => Achievements.shown(ref.watch(achievementFactsProvider), {
+    for (final r in ref.watch(achievementsProvider)) r.id,
+  }),
+);
+
 /// 開発用の機能（デバッグビルドと内部テスト版だけ。本番ビルドでは使えない）
 class DevTools {
   static bool get enabled => BuildFlags.devTools;
 
-  /// 公開前の種族（開発中のみの 8 種族）も出すか。
-  /// デバッグビルドは従来どおり常に。内部テスト版は開発用データで動いているときだけ
-  /// （ふだんの育成データには公開する 3 種族だけ）
-  static bool get showCandidates =>
-      kDebugMode || (BuildFlags.internalTest && DevSandbox.active.value);
+  /// 公開前の種族（開発中のみの 8 種族）も出すか。**開発用データで動いているときだけ**。
+  /// ふだんのデータでは、デバッグビルド・内部テスト版でも公開する 3 種族だけ
+  /// （図鑑の数・影絵・たまご選び・島のヒントのどれにも出さない。本番ビルドと同じ）
+  static bool get showCandidates => enabled && DevSandbox.active.value;
 }
+
+/// 開発用：図鑑・プロフィールで未発見も見せるスイッチ（[revealAllProvider] を通して使う）
+final revealSwitchProvider = StateProvider<bool>((ref) => false);
+
+/// 未発見も見せるか。**開発用データのときだけ**（内部テスト版のふだんのデータ・本番ビルドでは
+/// スイッチの値に関係なく、いつも false。Phase 4n）
+final revealAllProvider = Provider<bool>(
+  (ref) =>
+      BuildFlags.devTools &&
+      DevSandbox.active.value &&
+      ref.watch(revealSwitchProvider),
+);
 
 /// 開発用：旧ホームで表示する（比較用。デバッグビルドだけ）
 final useOldHomeProvider = StateProvider<bool>((ref) => false);
@@ -98,6 +127,47 @@ final dayPhaseOverrideProvider = StateProvider<DayPhase?>((ref) => null);
 
 /// 開発用：表情を固定する（null = ふだんの表情）
 final expressionOverrideProvider = StateProvider<PetExpression?>((ref) => null);
+
+/// 開発用：機嫌を固定する（null = 自動。開発用データのときだけ効く）
+final moodOverrideProvider = StateProvider<PetMood?>((ref) => null);
+
+/// ペットのいまの状態（Phase 4m）：満腹度と機嫌
+typedef PetStatus = ({int satiety, PetMood mood});
+
+/// 時間がたった分を数えなおす合図。**専用のタイマーは持たない**：前面に戻った・自発的なふるまい・
+/// ステータスを開いたときに進める
+final petStatusTickProvider = StateProvider<int>((ref) => 0);
+
+void refreshPetStatus(WidgetRef ref) =>
+    ref.read(petStatusTickProvider.notifier).state++;
+
+/// 個体ごとの状態（保存しない。見るときに計算する）
+final petStatusProvider = Provider.autoDispose.family<PetStatus, String>((
+  ref,
+  id,
+) {
+  ref.watch(petStatusTickProvider);
+  PetGrowth? found;
+  for (final p in ref.watch(petsProvider)) {
+    if (p.id == id) found = p;
+  }
+  final pet = found ?? ref.watch<PetGrowth>(growthProvider);
+  final now = AppClock.now();
+  final dev = BuildFlags.devTools && DevSandbox.active.value;
+  final phase = ref.watch(dayPhaseOverrideProvider) ?? DayPhaseX.of(now);
+  final forced = ref.watch(moodOverrideProvider);
+  return (
+    satiety: Satiety.now(pet, now),
+    mood: dev && forced != null
+        ? forced
+        : MoodRules.of(
+            pet,
+            now,
+            night: phase == DayPhase.night,
+            personality: dev ? ref.watch(devPersonalityProvider) : null,
+          ),
+  );
+});
 
 /// ペットの大よろこび（Phase 4）：食材・おみやげをもらったときに、ホームのペットが喜ぶ。
 /// [seq] が変わるたびに 1 回。ホームが前面にないとき（もちもの・島）は、ホームに戻ったときに 1 回

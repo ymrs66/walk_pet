@@ -6,19 +6,21 @@ import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/profile.dart';
+import '../../../domain/pets/satiety.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
-
-/// 開発用：プロフィールで未発見も見せる（ふつうのデータは変えない）
-final profileRevealAllProvider = StateProvider<bool>((ref) => false);
+import '../../widgets/pet2/pet_status.dart';
+import '../items/special_items_view.dart' show boostRemainingText;
+import 'home_tab.dart' show fmtNumber;
+import 'pet_care.dart';
 
 /// いまの発見の記録から、見せてよい範囲
 final profileRevealProvider = Provider<ProfileReveal>(
   (ref) => ProfileReveal(
     discoveries: ref.watch(discoveriesProvider),
     unlockedAreas: ref.watch(islandProvider).unlocked,
-    all: ref.watch(profileRevealAllProvider),
+    all: ref.watch(revealAllProvider),
   ),
 );
 
@@ -51,6 +53,12 @@ class ProfileScreen extends ConsumerWidget {
         children: [
           pet != null ? _PetHeader(pet: pet) : _SpeciesHeader(species: s),
           const SizedBox(height: 12),
+          if (pet != null) ...[
+            _StatusSection(pet: pet),
+            const SizedBox(height: 12),
+            PetCareActions(pet: pet, visit: true),
+            const SizedBox(height: 12),
+          ],
           ProfileDetails(profile: profile, reveal: reveal, pet: pet),
         ],
       ),
@@ -68,7 +76,6 @@ class _PetHeader extends StatelessWidget {
     final dream = pet.form != 'normal'
         ? DreamForm.all.where((f) => f.id == pet.form).firstOrNull
         : null;
-    final closeness = Closeness.of(pet.affinity);
     return Column(
       children: [
         PetSprite(
@@ -88,14 +95,102 @@ class _PetHeader extends StatelessWidget {
           '${dream == null ? '' : '（${dream.emoji} ${dream.name}）'}',
           style: TextStyle(color: Colors.grey.shade700),
         ),
-        const SizedBox(height: 6),
-        Text(
-          'なかよし ${'♥' * pet.hearts}${'♡' * (5 - pet.hearts)}'
-          '　${pet.affinity}（${closeness.label}）',
-          key: const Key('profile-affinity'),
-          style: const TextStyle(color: Color(0xFFEF6C8B)),
-        ),
       ],
+    );
+  }
+}
+
+/// いまの状態（Phase 4m）：機嫌・満腹度・なかよし度・そだち・使用中のどうぐ。
+/// 性格・好み・得意・ヒントは、下の [ProfileDetails] にある（重複して持たない）
+class _StatusSection extends ConsumerWidget {
+  const _StatusSection({required this.pet});
+  final PetGrowth pet;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(petStatusProvider(pet.id));
+    final egg = pet.stage == GrowthStage.egg;
+    final toNext = Affinity.toNext(pet.affinity);
+    final lo = Affinity.levels[pet.hearts];
+    final from = pet.previousThreshold();
+    final to = pet.nextThreshold();
+    // その子に使った効果と、島ぜんたいの効果（パートナーのページにだけ出す）
+    final boosts = [
+      for (final b in ref.watch(boostsProvider))
+        if (!b.ended && (b.petId == pet.id || b.petId == null && pet.isPartner))
+          b,
+    ];
+    return Container(
+      key: const Key('pet-status'),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFBEF),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'いまの機嫌：${status.mood.emoji} ${status.mood.label}',
+            key: const Key('status-mood'),
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          if (egg)
+            const Text('🍙 たまごのあいだは、おなかがすきません')
+          else if (pet.isFree)
+            const Text('🍙 島で すきなときに 食べているので、おなかは すきません')
+          else if (pet.satiety != null)
+            StatusGauge(
+              label: '🍙 満腹度',
+              value: status.satiety / Satiety.max,
+              text: '${status.satiety} / ${Satiety.max}',
+              textKey: const Key('status-satiety'),
+              color: satietyColor(status.satiety),
+            ),
+          StatusGauge(
+            label: '💗 なかよし度',
+            value: toNext == null
+                ? 1
+                : (pet.affinity - lo) / (pet.affinity + toNext - lo),
+            text:
+                '${'♥' * pet.hearts}${'♡' * (5 - pet.hearts)}'
+                '　${pet.affinity}（${Closeness.of(pet.affinity).label}）',
+            textKey: const Key('profile-affinity'),
+            color: const Color(0xFFEF6C8B),
+          ),
+          StatusGauge(
+            label: '🌱 そだち',
+            value: pet.branchPending ? 1 : (pet.energy - from) / (to - from),
+            text: pet.branchPending
+                ? '進化を待っています'
+                : '${fmtNumber(pet.energy)} / ${fmtNumber(to)}',
+            textKey: const Key('status-energy'),
+            color: const Color(0xFF81C784),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            '🎒 使っているどうぐ',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          Text(
+            boosts.isEmpty
+                ? 'いまは ありません'
+                : [
+                    for (final b in boosts)
+                      '${b.item?.emoji ?? ''} ${b.item?.name ?? b.itemId}'
+                          '（${boostRemainingText(b)}${b.petId == null ? '・島ぜんたい' : ''}）',
+                  ].join('\n'),
+            key: const Key('status-boosts'),
+            style: const TextStyle(fontSize: 13, height: 1.5),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'おなかがすいても、弱ったり なかよし度が下がったりはしません',
+            style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -146,14 +241,18 @@ class ProfileDetails extends StatelessWidget {
       ? unknown
       : ids.map((id) => findFoodById(id)?.name ?? id).join('・');
 
-  String _species(List<String> ids) => ids.isEmpty
-      ? unknown
-      : ids
-            .map(
-              (id) =>
-                  reveal.species(id) ? SpeciesCatalog.byId(id).name : hidden,
-            )
-            .join('・');
+  /// 相性の相手。公開前の種族は、見つけていなければ「？？？」としても出さない
+  /// （まだいない種族がいることを、ふだんの画面で見せない）
+  String _species(List<String> ids) {
+    final shown = [
+      for (final id in ids)
+        if (reveal.species(id))
+          SpeciesCatalog.byId(id).name
+        else if (SpeciesCatalog.byId(id).released)
+          hidden,
+    ];
+    return shown.isEmpty ? unknown : shown.join('・');
+  }
 
   @override
   Widget build(BuildContext context) {

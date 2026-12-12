@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/build_flags.dart';
+import '../../../data/db/dev_sandbox.dart';
 import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/profile.dart';
@@ -10,9 +12,6 @@ import '../../widgets/pet2/pet_sprite.dart';
 import 'egg_select_screen.dart';
 import 'profile_screen.dart';
 
-/// 開発用：未発見も見せる
-final _revealAllProvider = StateProvider<bool>((ref) => false);
-
 /// 図鑑（Phase 2b）：種族・段階・分岐の発見の記録と、ゆめのすがた（一時変身）。
 class ZukanScreen extends ConsumerWidget {
   const ZukanScreen({super.key});
@@ -20,8 +19,8 @@ class ZukanScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final found = ref.watch(discoveriesProvider);
-    final reveal = ref.watch(_revealAllProvider);
-    // 正式に出す種族は後で決める。開発中は 11 種類すべて
+    final reveal = ref.watch(revealAllProvider);
+    // 公開する種族だけ（SpeciesDef.released）。開発中の確認では 11 種族すべて
     final list = SpeciesCatalog.available(
       includeCandidates: DevTools.showCandidates,
     );
@@ -32,14 +31,16 @@ class ZukanScreen extends ConsumerWidget {
       appBar: AppBar(
         title: Text('図鑑  $foundCount / ${list.length}'),
         actions: [
-          if (DevTools.enabled)
+          // 開発用データだけ（本番ビルドでは、この部品ごと取り除かれる）
+          if (BuildFlags.devTools && DevSandbox.active.value)
             Row(
               children: [
                 const Text('全部見る', style: TextStyle(fontSize: 12)),
                 Switch(
+                  key: const Key('zukan-reveal-all'),
                   value: reveal,
                   onChanged: (v) =>
-                      ref.read(_revealAllProvider.notifier).state = v,
+                      ref.read(revealSwitchProvider.notifier).state = v,
                 ),
               ],
             ),
@@ -202,7 +203,7 @@ class _SpeciesCard extends StatelessWidget {
             known ? species.name : '？？？',
             style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
           ),
-          if (!species.initial)
+          if (!species.released)
             const PreparingBadge(small: true, label: '開発中のみ'),
         ],
       ),
@@ -218,7 +219,7 @@ class SpeciesDetailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final found = ref.watch(discoveriesProvider);
-    final reveal = ref.watch(_revealAllProvider);
+    final reveal = ref.watch(revealAllProvider);
     final mine = ref
         .watch(petsProvider)
         .where((p) => p.speciesId == species.id)

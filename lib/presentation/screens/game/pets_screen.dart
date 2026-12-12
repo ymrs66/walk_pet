@@ -2,13 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/pet_care.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
+import '../../widgets/pet2/pet_status.dart';
 import 'egg_select_screen.dart';
 import 'home_tab.dart' show fmtNumber;
-import 'profile_screen.dart';
+import 'pet_care.dart';
 
 /// なかま（Phase 2b）：育てたペットの一覧。どの子もパートナーに戻せる。
 /// パートナーは 1 体だけ。替える前に同期して、それまでの歩数は今のパートナーに入れる。
@@ -27,6 +29,8 @@ class PetsScreen extends ConsumerWidget {
         .where((p) => !p.grownUp)
         .firstOrNull;
     final supported = ref.watch(growthSupportedProvider);
+    final raising = PetCare.raising(pets);
+    final free = PetCare.free(pets);
     return Scaffold(
       appBar: AppBar(title: const Text('なかま')),
       body: !supported
@@ -34,20 +38,28 @@ class PetsScreen extends ConsumerWidget {
           : ListView(
               padding: const EdgeInsets.all(12),
               children: [
-                for (final p in pets)
+                _GroupTitle(
+                  '育成中のなかま  $raising / ${PetCare.maxRaising}',
+                  key: const Key('group-raising'),
+                  note: PetCare.hasRoom(raising)
+                      ? null
+                      : '育成枠が いっぱいです。プロフィールから「島で暮らしてもらう」と 枠があきます',
+                ),
+                for (final p in [
+                  ...pets.where((p) => !p.isFree),
+                  ...pets.where((p) => p.isFree),
+                ]) ...[
+                  if (p.isFree && p == pets.firstWhere((x) => x.isFree))
+                    _GroupTitle(
+                      '島で自由に暮らす仲間  $free匹',
+                      key: const Key('group-free'),
+                    ),
                   Card(
                     clipBehavior: Clip.antiAlias,
                     // タップでプロフィール（Phase 4h）
                     child: InkWell(
                       key: Key('pet-card-${p.id}'),
-                      onTap: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => ProfileScreen(
-                            speciesId: p.speciesId,
-                            petId: p.id,
-                          ),
-                        ),
-                      ),
+                      onTap: () => openPetStatus(context, ref, p),
                       child: Padding(
                         padding: const EdgeInsets.all(10),
                         child: Row(
@@ -103,32 +115,37 @@ class PetsScreen extends ConsumerWidget {
                                         'そだち ${fmtNumber(p.energy)}',
                                         style: const TextStyle(fontSize: 12),
                                       ),
+                                      PetStatusText(pet: p),
                                     ],
                                   ),
                                   if (!p.isPartner && largeText)
                                     Align(
                                       alignment: Alignment.centerRight,
-                                      child: _partnerButton(context, ref, p),
+                                      child: _action(context, ref, p),
                                     ),
                                 ],
                               ),
                             ),
                             if (!p.isPartner && !largeText)
-                              _partnerButton(context, ref, p),
+                              _action(context, ref, p),
                           ],
                         ),
                       ),
                     ),
                   ),
+                ],
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
-                  onPressed: growing == null
-                      ? () => Navigator.of(context).push(
+                  key: const Key('adopt-egg'),
+                  onPressed: growing != null
+                      ? null
+                      : !PetCare.hasRoom(raising)
+                      ? () => showSlotsFull(context, raising)
+                      : () => Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => const EggSelectScreen(),
                           ),
-                        )
-                      : null,
+                        ),
                   icon: const Icon(Icons.egg_alt_outlined),
                   label: Text(
                     growing == null
@@ -140,6 +157,15 @@ class PetsScreen extends ConsumerWidget {
             ),
     );
   }
+
+  /// カードのボタン：育成中は「パートナーに」、島で自由に暮らす子は「お迎えする」
+  Widget _action(BuildContext context, WidgetRef ref, PetGrowth p) => p.isFree
+      ? TextButton(
+          key: Key('welcome-${p.id}'),
+          onPressed: () => welcomeBackFlow(context, ref, p),
+          child: const Text('お迎えする'),
+        )
+      : _partnerButton(context, ref, p);
 
   /// 「パートナーに」ボタン（同期して確認してから替える）
   Widget _partnerButton(BuildContext context, WidgetRef ref, PetGrowth p) {
@@ -157,6 +183,28 @@ class PetsScreen extends ConsumerWidget {
       child: const Text('パートナーに'),
     );
   }
+}
+
+class _GroupTitle extends StatelessWidget {
+  const _GroupTitle(this.text, {super.key, this.note});
+  final String text;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(6, 10, 6, 4),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(text, style: const TextStyle(fontWeight: FontWeight.w700)),
+        if (note != null)
+          Text(
+            note!,
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+      ],
+    ),
+  );
 }
 
 /// パートナーを替える前（新しいたまごも）：歩数を読み、読めなかったら替えてよいか聞く。

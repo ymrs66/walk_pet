@@ -34,8 +34,13 @@ void main() {
     }
   });
 
-  test('ほかの種族・ふしぎな木の実は「ふつう」', () {
-    expect(FoodTastes.of('pokke', 'kinomi'), FoodTaste.normal);
+  test('どの種族も だいすき 1 つ・にがて 1 つ（Phase 4i）。書いていないもの・ふしぎな木の実は「ふつう」', () {
+    for (final s in SpeciesCatalog.all) {
+      final t = [for (final f in foods) FoodTastes.of(s.id, f)];
+      expect(t.where((x) => x == FoodTaste.love), hasLength(1), reason: s.id);
+      expect(t.where((x) => x == FoodTaste.meh), hasLength(1), reason: s.id);
+    }
+    expect(FoodTastes.of('unknown', 'kinomi'), FoodTaste.normal);
     expect(FoodTastes.of('sanpodori', 'mystery_berry'), FoodTaste.normal);
     expect(FoodTastes.reaction(FoodTaste.normal, 'きのみ'), isNull);
   });

@@ -3,9 +3,11 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/items/special_items.dart';
+import '../../domain/pets/satiety.dart';
 import '../db/db_schema.dart';
 import 'growth_ops.dart';
 import 'island_ops.dart';
+import 'satiety_ops.dart';
 
 /// 特殊アイテム・ブースト（Phase 4d）の DB 操作。すべてトランザクションの中で呼ぶ。
 ///
@@ -92,6 +94,7 @@ class ItemOps {
           return const ItemUseResult(ItemUseStatus.notApplicable);
         }
         await GrowthOps.addAffinity(t, partner, item.rate);
+        await SatietyOps.eat(t, partner, Satiety.specialGain(item), now);
         result = ItemUseResult(ItemUseStatus.used, gained: item.rate);
       case SpecialEffect.dreamExtend:
         final until = partner == null
@@ -119,7 +122,10 @@ class ItemOps {
         final active = await t.query(
           'item_boosts',
           columns: ['id'],
-          where: 'effect = ? AND ended_at IS NULL',
+          // 島で自由に暮らす子に使った効果は止まっているので、数えない（Phase 4n）
+          where:
+              'effect = ? AND ended_at IS NULL AND (pet_id IS NULL OR pet_id '
+              'NOT IN (SELECT id FROM pets WHERE free_since IS NOT NULL))',
           whereArgs: [item.effect.name],
         );
         if (active.isNotEmpty) {

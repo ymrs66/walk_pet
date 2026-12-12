@@ -17,6 +17,7 @@ class PetLines {
   ];
 
   static const hungry = ['おなかすいたなあ……', 'なにか食べたいな', 'ぐう……'];
+  static const grumpy = ['むむ……', 'なんだか ひまだなあ', 'ちょっとだけ かまってほしいな'];
   static const happy = ['おいしかった！', 'ごちそうさま！', 'しあわせの味！'];
   static const sleepy = ['むにゃ……', 'zzz……', 'おやすみ……'];
   static const touched = ['くすぐったい！', 'えへへ', 'もっとなでて〜'];
@@ -33,6 +34,7 @@ class PetLines {
     required bool sleeping,
     required bool branchPending,
     required bool hasSouvenir,
+    bool grumpy = false,
     Random? random,
   }) {
     if (pet.stage == GrowthStage.egg) return pick(_egg, random);
@@ -40,6 +42,7 @@ class PetLines {
     if (branchPending) return pick(branch, random);
     if (hasSouvenir) return pick(souvenir, random);
     if (hungry) return pick(PetLines.hungry, random);
+    if (grumpy) return pick(PetLines.grumpy, random);
     return pick(_byHearts[pet.hearts], random);
   }
 }

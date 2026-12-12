@@ -303,8 +303,8 @@ void main() {
         for (final t in IdleTopic.values) ...IdleTalk.lines(c, t),
       ].join();
       expect(all, isNot(contains('よつばのクローバー')));
-      // 種族の決まっていない子は、食材の話をしない
-      final f = pet('c', 'fairy');
+      // 好みの決まっていない種族は、食材の話をしない
+      final f = pet('c', 'unknown');
       expect(
         idleContextFrom(
           pet: f,
@@ -615,23 +615,30 @@ void main() {
       expect(s.ability?.name, 'くいしんぼうの鼻');
       expect(s.favoriteArea, 'meadow');
       expect(s.goodWith, ['ashipo']);
-      expect(s.bumpyWith, ['arukinoko']);
+      // よみちぼしは公開前（画面には出さない。下の「相性の相手」のテスト）
+      expect(s.bumpyWith, ['arukinoko', 'yomichiboshi']);
       expect(s.intro, SpeciesCatalog.byId('sanpodori').description);
       final a = SpeciesProfile.of('arukinoko');
       expect(a.loves, ['ninjin']);
-      expect(a.bumpyWith, ['sanpodori']);
+      expect(a.bumpyWith, ['sanpodori', 'chizurin']);
       expect(a.favoriteArea, 'forest');
       expect(a.hint, Personality.easygoing.hint);
     });
 
-    test('書いていない種族は「まだわからない」（あとから元の表に足せば出る）', () {
-      final f = SpeciesProfile.of('fairy');
-      expect(f.loves, isEmpty);
-      expect(f.ability, isNull);
-      expect(f.abilityPending, isTrue);
-      expect(f.goodWith, isEmpty);
-      // 名前だけの仮の得意も「まだわからない」
-      expect(SpeciesProfile.of('koromichi').abilityPending, isTrue);
+    test('11 種族すべて、プロフィールの項目がそろっている（Phase 4i）', () {
+      for (final s in SpeciesCatalog.all) {
+        final f = SpeciesProfile.of(s.id);
+        expect(f.loves, hasLength(1), reason: s.id);
+        expect(f.mehs, hasLength(1), reason: s.id);
+        expect(f.abilityPending, isFalse, reason: s.id);
+        expect(f.favoriteArea, isNotNull, reason: s.id);
+        expect([...f.goodWith, ...f.bumpyWith], isNotEmpty, reason: s.id);
+        expect(f.hint, isNotEmpty, reason: s.id);
+        for (final t in [f.intro, for (final b in s.branches) b.name]) {
+          expect(t, isNot(contains('未定')), reason: s.id);
+          expect(t, isNot(contains('候補')), reason: s.id);
+        }
+      }
     });
 
     test('見せてよい範囲：見つけた種族・開いたエリア・見つけたすがただけ', () {
@@ -672,6 +679,7 @@ void main() {
           overrides: [
             discoveriesProvider.overrideWithValue(found),
             islandProvider.overrideWithValue(IslandState(unlocked: areas)),
+            boostsProvider.overrideWithValue(const []),
             petsProvider.overrideWithValue(pets),
           ],
           child: MaterialApp(
@@ -749,7 +757,7 @@ void main() {
       expect(find.byKey(const Key('profile-hint')), findsNothing);
     });
 
-    testWidgets('図鑑から：種族の情報だけ（なかよし度は出さない）・まだの種族は「まだわからない」', (tester) async {
+    testWidgets('図鑑から：種族の情報だけ（なかよし度は出さない）・開いていないエリアは ？？？', (tester) async {
       await pumpProfile(
         tester,
         const ProfileScreen(speciesId: 'fairy'),
@@ -758,10 +766,14 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('profile-affinity')), findsNothing);
-      expect(row(tester, 'loves'), contains('まだ わからない'));
-      expect(row(tester, 'ability'), contains('まだ わからない'));
-      expect(row(tester, 'area'), contains('まだ わからない'));
-      expect(row(tester, 'intro'), contains('花の妖精'));
+      expect(row(tester, 'loves'), contains('きのみ'));
+      expect(row(tester, 'ability'), contains('はなのまほう'));
+      expect(row(tester, 'area'), contains('？？？'));
+      expect(row(tester, 'area'), isNot(contains('きのこの森')));
+      expect(row(tester, 'intro'), contains('妖精'));
+      // 相性：公開中の種族は ？？？、公開前の種族（小人）は いることも出さない
+      expect(row(tester, 'good'), contains('？？？'));
+      expect(row(tester, 'bumpy'), contains('まだ わからない'));
     });
 
     testWidgets('小さい画面・文字 2 倍でもはみ出さない（なかま・図鑑）', (tester) async {
@@ -790,7 +802,10 @@ void main() {
           textScale: 2,
         );
         expect(tester.takeException(), isNull);
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
+        await tester.drag(
+          find.byType(Scrollable).first,
+          const Offset(0, -3000),
+        );
         await tester.pump(const Duration(milliseconds: 100));
         expect(tester.takeException(), isNull);
       }

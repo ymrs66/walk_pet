@@ -11,13 +11,19 @@ import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
 import '../../../domain/audio/audio_catalog.dart';
 import '../../providers/audio_providers.dart';
+import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
+import '../../providers/hint_provider.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/day_background.dart';
 import '../../widgets/pet2/pet_sprite.dart';
+import '../help/help_screen.dart';
 import '../island/island_explore_dev_screen.dart';
 import 'asset_gallery_screen.dart';
+import 'badge_collection_screen.dart';
 import 'idle_dev_section.dart';
+import 'pet_care_dev_section.dart';
+import 'satiety_dev_section.dart';
 import '../../../domain/achievements/achievements.dart';
 
 /// 開発メニュー（Phase 2a）。**デバッグビルドだけ**（正式公開版では開けない）。
@@ -152,6 +158,10 @@ class DevMenuScreen extends ConsumerWidget {
                 ],
               ),
               _PatSection(canEdit: canEdit),
+              _Section('なかま管理（育成枠・島で自由に暮らす）'),
+              PetCareDevSection(canEdit: canEdit),
+              _Section('満腹度・機嫌'),
+              SatietyDevSection(canEdit: canEdit),
               _AchievementsDevSection(canEdit: canEdit),
               const IdleDevSection(),
               _Section('種族を替える（パートナー）'),
@@ -168,6 +178,18 @@ class DevMenuScreen extends ConsumerWidget {
                           : null,
                     ),
                 ],
+              ),
+              _Section('種族の解放（全 ${SpeciesCatalog.all.length} 種族）'),
+              Text(
+                [
+                  for (final s in SpeciesCatalog.all)
+                    '${s.released ? '公開' : '非公開'}・'
+                        '${SpeciesCatalog.unlocked(s, ref.watch(islandProvider).unlocked) ? '解放ずみ' : '未解放'}　'
+                        '${s.name}（${s.initial ? '最初から' : IslandCatalog.area(s.unlockArea).name}）'
+                        '　${Personalities.of(s.id).label}・${IslandCatalog.abilities[s.id]?.name ?? '得意なし'}',
+                ].join('\n'),
+                key: const Key('dev-species-status'),
+                style: const TextStyle(fontSize: 12),
               ),
               _Section('あしあと島（探索ポイント・エリア）'),
               Text(
@@ -252,12 +274,12 @@ class DevMenuScreen extends ConsumerWidget {
                     onPressed: canEdit ? actions.devClearIslandFinds : null,
                     child: const Text('できごとを消す'),
                   ),
-                  for (final sp in const ['sanpodori', 'ashipo', 'arukinoko'])
+                  for (final s in SpeciesCatalog.all)
                     OutlinedButton(
                       onPressed: canEdit
-                          ? () => actions.devAddResident(sp)
+                          ? () => actions.devAddResident(s.id)
                           : null,
-                      child: Text('住人+ ${SpeciesCatalog.byId(sp).name}'),
+                      child: Text('住人+ ${s.name}'),
                     ),
                   FilledButton.tonal(
                     onPressed: canEdit
@@ -331,10 +353,47 @@ class DevMenuScreen extends ConsumerWidget {
                   MaterialPageRoute(builder: (_) => const AssetGalleryScreen()),
                 ),
               ),
+              ListTile(
+                key: const Key('dev-help'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.help_outline),
+                title: const Text('遊び方・ヘルプ'),
+                onTap: () => openHelp(context),
+              ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    key: const Key('dev-hints-reset'),
+                    onPressed: () => ref.read(hintsProvider.notifier).reset(),
+                    child: const Text('はじめてのヒントを もう一度出す'),
+                  ),
+                ],
+              ),
               _Section('広告'),
               Text(
                 '広告：${AdConfig.adsEnabled ? '有効' : '無効（この動作モードでは表示しない）'}　'
                 'テスト広告：${AdConfig.useTestAds ? 'はい（テスト用 ID）' : 'いいえ（本番 ID）'}',
+              ),
+              SwitchListTile(
+                key: const Key('dev-interstitial-trial'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('全画面広告の表示候補を試す（テスト広告）'),
+                subtitle: Text(
+                  '20 秒以上見た画面からホームに戻ったとき。1 日 3 回・5 分の間隔は同じ\n'
+                  '直近：${ref.watch(interstitialTrialResultProvider) ?? 'なし'}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                value: ref.watch(interstitialTrialProvider),
+                onChanged: ref.watch(specialAdRewardsEnabledProvider)
+                    ? (v) =>
+                          ref
+                                  .read(
+                                    interstitialTrialSwitchProvider.notifier,
+                                  )
+                                  .state =
+                              v
+                    : null,
               ),
               const SizedBox(height: 24),
             ],
@@ -369,6 +428,13 @@ List<Widget> _specialItemsSection(
   final g = ref.watch(growthProvider);
   return [
     _Section('特殊アイテム（どうぐ）'),
+    Text(
+      ref.watch(specialAdRewardsEnabledProvider)
+          ? '動画でもらう（テスト広告）：使える → もちもの「どうぐ」のいちばん下'
+          : '動画でもらう（テスト広告）：使えない（開発用データのときだけ）',
+      key: const Key('dev-special-ad'),
+      style: const TextStyle(fontSize: 12),
+    ),
     Text(
       'エネルギー ${g.energy}　探索ポイント ${island.points}\n'
       '持っている：${items.isEmpty ? 'なし' : items.entries.map((e) => '${SpecialItems.byId(e.key)?.emoji ?? e.key}×${e.value}').join(' ')}\n'
@@ -442,7 +508,7 @@ class _AchievementsDevSection extends ConsumerWidget {
       children: [
         _Section('ちいさな目標（達成記録）'),
         Text(
-          '達成 ${done.length}/${Achievements.all.length}　'
+          '達成 ${done.length}/${ref.watch(shownAchievementsProvider).length}（全 ${Achievements.all.length}）　'
           'いまの条件で満たす ${met.length}\n'
           '達成：${done.map((r) => '${r.id}${r.reward == null ? '' : '→${r.reward}'}${r.seen ? '' : '（未通知）'}').join('、')}\n'
           'どうぐ：${items.entries.map((e) => '${e.key}×${e.value}').join('、')}',
@@ -455,6 +521,32 @@ class _AchievementsDevSection extends ConsumerWidget {
               ? () => ref.read(gameActionsProvider).devResetAchievements()
               : null,
           child: const Text('達成記録を消して認定し直す（ごほうびも もう一度）'),
+        ),
+        const Text(
+          '長期の記録（いちばん長い連続日数を変える。下げても達成ずみは消えない）',
+          style: TextStyle(fontSize: 11),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final n in const [0, 7, 14, 30, 50, 100])
+              OutlinedButton(
+                key: Key('dev-best-streak-$n'),
+                onPressed: canEdit
+                    ? () => ref.read(gameActionsProvider).devSetBestStreak(n)
+                    : null,
+                child: Text('最長 $n日'),
+              ),
+            FilledButton.tonal(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const BadgeCollectionScreen(),
+                ),
+              ),
+              child: const Text('バッジ・称号を見る'),
+            ),
+          ],
         ),
       ],
     );

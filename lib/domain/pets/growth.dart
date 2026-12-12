@@ -143,6 +143,10 @@ class PetGrowth {
     this.patStreak = 0,
     this.patAt,
     this.sulkedToday = false,
+    this.lastFedAt,
+    this.satiety,
+    this.satietyAt,
+    this.freeSince,
   });
 
   final String id;
@@ -172,6 +176,19 @@ class PetGrowth {
 
   /// きょう、なですぎでなかよし度が下がった（1 日 1 回まで）
   final bool sulkedToday;
+
+  /// 最後にごはんを食べた時刻
+  final DateTime? lastFedAt;
+
+  /// 最後に記録した満腹度と、その時刻（Phase 4m）。いまの値は `Satiety.now` で計算する
+  final double? satiety;
+  final DateTime? satietyAt;
+
+  /// 島へ送り出した時刻（Phase 4n）。null は育成中（決まりは `PetCare`）
+  final DateTime? freeSince;
+
+  /// 島で自由に暮らしている（育成枠に入らない・パートナーにできない）
+  bool get isFree => freeSince != null;
 
   bool get evolutionPending => stageSeen != stage;
   bool get branchPending => GrowthRules.branchPending(stage, energy, branch);

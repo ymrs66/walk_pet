@@ -3,7 +3,7 @@
 /// - 3 段階：だいすき／ふつう／ちょっとにがて
 /// - 効果は、ごはんで上がるなかよし度に小さな差をつけるだけ。
 ///   **食べられない・なかよし度が下がる・増えない、はない**（最低でも +1）
-/// - いまは初期 3 種族だけ。ほかの種族・ふしぎな木の実は、すべて「ふつう」
+/// - 書いていない組み合わせ・ふしぎな木の実は、すべて「ふつう」
 enum FoodTaste {
   love('だいすき'),
   normal('ふつう'),
@@ -27,6 +27,23 @@ class FoodTastes {
     'ashipo': {'osakana': FoodTaste.love, 'kinomi': FoodTaste.meh},
     // あるきのこ：土の野菜（にんじん）が好き。おさかなのにおいは少しにがて
     'arukinoko': {'ninjin': FoodTaste.love, 'osakana': FoodTaste.meh},
+    // ここから Phase 4i（暫定）
+    // ぽっけ：どんぐりや木の実が好き。おさかなはポケットがぬれるのでにがて
+    'pokke': {'kinomi': FoodTaste.love, 'osakana': FoodTaste.meh},
+    // ころみち：川のおさかなが好き。にんじんはころがって食べにくい
+    'koromichi': {'osakana': FoodTaste.love, 'ninjin': FoodTaste.meh},
+    // もふあし：ほくほくの野菜が好き。おさかなは毛がぬれる
+    'mofuashi': {'ninjin': FoodTaste.love, 'osakana': FoodTaste.meh},
+    // よみちぼし：小さくてまるい木の実が好き。にんじんはまぶしい色
+    'yomichiboshi': {'kinomi': FoodTaste.love, 'ninjin': FoodTaste.meh},
+    // ちずりん：灯台の海のおさかなが好き。木の実の汁は地図ににじむ
+    'chizurin': {'osakana': FoodTaste.love, 'kinomi': FoodTaste.meh},
+    // 妖精：あまい木の実が好き。おさかなのにおいはにがて
+    'fairy': {'kinomi': FoodTaste.love, 'osakana': FoodTaste.meh},
+    // 狼男：おさかなが大好物。野菜は少しにがて
+    'werewolf': {'osakana': FoodTaste.love, 'ninjin': FoodTaste.meh},
+    // 小人：畑のにんじんが好き。木の実は小さすぎる
+    'dwarf': {'ninjin': FoodTaste.love, 'kinomi': FoodTaste.meh},
   };
 
   static FoodTaste of(String speciesId, String foodId) =>

@@ -9,6 +9,8 @@ import '../../../domain/pets/personality.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
+import '../../widgets/pet2/pet_status.dart';
+import '../game/pet_care.dart';
 
 /// もちもの → 島の素材（Phase 3-3）。たべもの・おくりもの・コレクションに分けて見せる。
 /// 食材（おさんぽのおみやげ）とは別の ID・別の表で持つ。
@@ -143,7 +145,7 @@ Future<void> useIslandItem(
           r == null
               ? '使えませんでした'
               : m.use == MaterialUse.food
-              ? '${pet.name}といっしょに${m.name}を食べた！ なかよし +${r.gained}'
+              ? '${pet.name}といっしょに${m.name}を食べた！ なかよし +${r.gained}　満腹度も少し回復'
               : r.liked
               ? '${pet.name}は大よろこび！ 好きな場所の${m.name}だ　なかよし +${r.gained}'
               : '${pet.name}は${m.name}をうれしそうに受け取った　なかよし +${r.gained}',
@@ -284,7 +286,20 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
               '${IslandCatalog.area(IslandRules.homeArea(pet.speciesId, ref.watch(islandProvider).unlocked)).name}',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
-            const SizedBox(height: 10),
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              children: [
+                PetStatusText(pet: pet),
+                TextButton(
+                  key: const Key('resident-status'),
+                  onPressed: () => openPetStatus(context, ref, pet),
+                  child: const Text('ステータス'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
@@ -315,9 +330,7 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                   child: FilledButton.tonal(
                     key: const Key('resident-pet'),
                     onPressed: () async {
-                      final o = await ref
-                          .read(gameActionsProvider)
-                          .pat(pet.id);
+                      final o = await ref.read(gameActionsProvider).pat(pet.id);
                       if (!mounted || o == null) return;
                       setState(() {
                         _pat = o;
@@ -340,6 +353,8 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            PetCareActions(pet: pet),
           ],
         ),
       ),

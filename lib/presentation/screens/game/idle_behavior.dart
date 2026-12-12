@@ -92,16 +92,19 @@ IdleContext idleContextFrom({
   required IslandState island,
   required DayPhase phase,
   required bool sleeping,
+  bool hungry = false,
   Duration? away,
   Personality? personality,
 }) {
   final fav = FoodTastes.favorite(pet.speciesId);
   return IdleContext(
+    speciesId: pet.speciesId,
     personality: personality ?? Personalities.of(pet.speciesId),
     closeness: Closeness.of(pet.affinity),
     time: IdleTime.values[phase.index],
     egg: pet.stage == GrowthStage.egg,
     sleeping: sleeping,
+    hungry: hungry,
     favoriteFood: fav == null ? null : findFoodById(fav)?.name,
     residents: [
       for (final p in pets)

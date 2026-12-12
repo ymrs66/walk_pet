@@ -3,9 +3,11 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/clock.dart';
+import '../../core/config/build_flags.dart';
 import '../../domain/pets/food_taste.dart';
 import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
+import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/personality.dart';
 import '../../domain/pets/species.dart';
 import '../../domain/services/feed_rules.dart';
@@ -29,6 +31,9 @@ import 'growth_ops.dart';
 import 'island_ops.dart';
 import 'item_ops.dart';
 import '../../domain/items/special_items.dart';
+import '../../domain/pets/satiety.dart';
+import 'pet_care_ops.dart';
+import 'satiety_ops.dart';
 import 'step_ledger.dart';
 
 /// SQLite で動く [GameStore]（Phase 1b 1b-4・1b-5）。
@@ -41,11 +46,20 @@ import 'step_ledger.dart';
 /// 4. 画面への反映は [SnapshotRevisionGate] を通し、**今より新しい版だけ**受け入れる
 ///    （終わる順番が前後しても、古い状態で新しい状態を上書きしない）。
 class DbGameStore extends GameStore {
-  DbGameStore._(this.db, this._random);
+  DbGameStore._(this.db, this._random, this.devData);
 
   /// [db] は移行済みであること
-  static Future<DbGameStore> open(GameDatabase db, {Random? random}) async {
-    final store = DbGameStore._(db, random ?? Random());
+  /// [devData]：開発用データ（公開前の種族を数える・特殊アイテムの広告報酬。[DevSandbox]）だけ true
+  static Future<DbGameStore> open(
+    GameDatabase db, {
+    Random? random,
+    bool devData = false,
+  }) async {
+    final store = DbGameStore._(
+      db,
+      random ?? Random(),
+      devData && BuildFlags.devTools,
+    );
     // 新しい育成への移行（まだのペットだけ。何度開いても二重に足さない）
     final pending = await db.read(
       (t) => t.query('pets', columns: ['id'], where: 'growth_stage IS NULL'),
@@ -57,6 +71,16 @@ class DbGameStore extends GameStore {
       );
     }
     await store._discoverExistingPets();
+    // 満腹度（Phase 4m）：アップデートした・作ったばかりのペットに、はじめの値を 1 回だけ入れる
+    final hungerless = await db.read(
+      (t) => t.query('pets', columns: ['id'], where: 'satiety IS NULL'),
+    );
+    if (hungerless.value.isNotEmpty) {
+      await db.write(
+        'startSatiety',
+        (w) => SatietyOps.start(w.txn, AppClock.now()),
+      );
+    }
     final r = await db.read(store._readSnapshot);
     store._gate.accept(r.revision);
     store._snapshot = r.value.withRevision(r.revision);
@@ -65,6 +89,10 @@ class DbGameStore extends GameStore {
 
   final GameDatabase db;
   final Random _random;
+
+  /// 開発用データ（[DevSandbox]）か。公開前の機能をデータ層でも止めるために使う：
+  /// 達成記録で公開前の種族も数える・動画で特殊アイテムを渡す（Phase 4k）のは、ここが true のときだけ
+  final bool devData;
   final _gate = SnapshotRevisionGate();
   late GameSnapshot _snapshot;
 
@@ -82,9 +110,18 @@ class DbGameStore extends GameStore {
   ) async {
     final r = await db.write(operation, (w) async {
       final value = await body(w);
+      // 新しく迎えたペットの満腹度を数えはじめる（Phase 4m）
+      await SatietyOps.start(w.txn, AppClock.now());
       // 達成記録（Phase 4f）：どの書き込みのあとでも同じトランザクションで判定する。
       // 達成の行を初めて書けたときだけごほうびを足すので、二重にならない
-      await AchievementOps.evaluate(w.txn, _nowIso);
+      await AchievementOps.evaluate(
+        w.txn,
+        _nowIso,
+        speciesPool: {
+          for (final s in SpeciesCatalog.available(includeCandidates: devData))
+            s.id,
+        },
+      );
       return (value, await _readSnapshot(w.txn));
     });
     _publish(r.value.$2, r.revision);
@@ -234,6 +271,15 @@ class DbGameStore extends GameStore {
               )
             : base,
       );
+      if (species.isNotEmpty) {
+        // 満腹度（Phase 4m）：ごはんと同じトランザクション（食材だけ減る・満腹度だけ増える、をなくす）
+        await SatietyOps.eat(
+          t,
+          updated.id,
+          Satiety.foodGain(species.first['species_id'] as String, foodId),
+          now,
+        );
+      }
       if (updated.isTransformed && updated.form != before.form) {
         await GrowthOps.discover(
           t,
@@ -513,6 +559,12 @@ class DbGameStore extends GameStore {
     required String foodId,
     String placement = 'inventory',
   }) async {
+    // 特殊アイテム（Phase 4k）：方針が決まるまでは開発用データだけ。画面・広告の側でも止めているが、
+    // ふだんのデータに入らないことをここでも守る
+    final special = SpecialItems.byId(foodId) != null;
+    if (special && !devData) {
+      throw StateError('特殊アイテムの広告報酬は開発用データだけ');
+    }
     final now = AppClock.now();
     final today = GameDatabase.dateString(now);
     return _write('adReward', (w) async {
@@ -550,7 +602,8 @@ class DbGameStore extends GameStore {
         'created_at': now.toIso8601String(),
       });
       w.checkpoint('event');
-      await _addItem(t, foodId, 1);
+      // 特殊アイテムは食材（inventory）とは別の表
+      await (special ? ItemOps.addItem(t, foodId, 1) : _addItem(t, foodId, 1));
       return AdGrantResult.granted;
     });
   }
@@ -734,7 +787,11 @@ class DbGameStore extends GameStore {
   });
 
   @override
-  Future<String?> adoptEgg(String speciesId, String name) => _write(
+  Future<String?> adoptEgg(
+    String speciesId,
+    String name, {
+    bool includeCandidates = false,
+  }) => _write(
     'adoptEgg',
     (w) => GrowthOps.adoptEgg(
       w.txn,
@@ -742,12 +799,28 @@ class DbGameStore extends GameStore {
       name: PetName.normalize(name),
       newId: 'pet_${GameDatabase.newId()}',
       nowIso: _nowIso,
+      // 公開前の種族は、本番ビルドではどこから呼ばれても迎えられない
+      includeCandidates: includeCandidates && BuildFlags.devTools,
     ),
   );
 
   @override
-  Future<bool> setPartner(String petId) =>
-      _write('setPartner', (w) => GrowthOps.setPartner(w.txn, petId));
+  Future<bool> setPartner(String petId) => _write(
+    'setPartner',
+    (w) => GrowthOps.setPartner(w.txn, petId, now: AppClock.now()),
+  );
+
+  @override
+  Future<PetCareBlock?> sendToIsland(String petId) => _write(
+    'sendToIsland',
+    (w) => PetCareOps.sendToIsland(w.txn, petId, AppClock.now()),
+  );
+
+  @override
+  Future<PetCareBlock?> welcomeBack(String petId) => _write(
+    'welcomeBack',
+    (w) => PetCareOps.welcomeBack(w.txn, petId, AppClock.now()),
+  );
 
   @override
   Future<List<StepDayRecord>> stepDays(String from, String to) async {
@@ -798,6 +871,7 @@ class DbGameStore extends GameStore {
             'energy': GrowthConfig.current.threshold(stage),
             'stage_seen': stage.name,
             'stage': GrowthRules.toLegacyStage(stage),
+            'satiety_at': AppClock.now().toUtc().toIso8601String(),
           },
           where: 'id = ?',
           whereArgs: [id],
@@ -822,8 +896,10 @@ class DbGameStore extends GameStore {
       _write('islandClaim', (w) => IslandOps.claim(w.txn, _nowIso));
 
   @override
-  Future<IslandUseResult?> useIslandItem(String itemId, String petId) =>
-      _write('islandUse', (w) => IslandOps.useItem(w.txn, itemId, petId));
+  Future<IslandUseResult?> useIslandItem(String itemId, String petId) => _write(
+    'islandUse',
+    (w) => IslandOps.useItem(w.txn, itemId, petId, now: AppClock.now()),
+  );
 
   @override
   Future<ItemUseResult> useSpecialItem(
@@ -849,10 +925,48 @@ class DbGameStore extends GameStore {
       _write('achievementSeen', (w) => AchievementOps.markSeen(w.txn));
 
   @override
-  Future<void> debugResetAchievements() => _write(
-    'debugAchievements',
-    (w) => w.txn.delete('achievements'),
+  Future<void> debugResetAchievements() =>
+      _write('debugAchievements', (w) => w.txn.delete('achievements'));
+
+  @override
+  Future<void> debugSetBestStreak(int days) => _write(
+    'debugBestStreak',
+    (w) => w.txn.update('streak', {'best_streak': days}),
   );
+
+  @override
+  Future<void> debugSetSatiety(int value, {String? petId}) => _write(
+    'debugSatiety',
+    (w) => w.txn.update(
+      'pets',
+      {
+        'satiety': value.clamp(0, Satiety.max).toDouble(),
+        'satiety_at': AppClock.now().toUtc().toIso8601String(),
+      },
+      where: petId == null ? 'is_partner = 1' : 'id = ?',
+      whereArgs: petId == null ? null : [petId],
+    ),
+  );
+
+  @override
+  Future<void> debugPassTime(Duration d) => _write('debugPassTime', (w) async {
+    for (final r in await w.txn.query(
+      'pets',
+      columns: ['id', 'last_fed_at', 'satiety_at'],
+    )) {
+      String? back(Object? v) =>
+          DateTime.tryParse(v as String? ?? '')?.subtract(d).toIso8601String();
+      await w.txn.update(
+        'pets',
+        {
+          'last_fed_at': back(r['last_fed_at']),
+          'satiety_at': back(r['satiety_at']),
+        },
+        where: 'id = ?',
+        whereArgs: [r['id']],
+      );
+    }
+  });
 
   @override
   Future<void> debugAddSpecialItem(String id, int n) =>
@@ -894,22 +1008,21 @@ class DbGameStore extends GameStore {
     int steps, {
     bool events = false,
     bool gifts = false,
-  }) =>
-      _write('debugIslandExplore', (w) {
-        final today = GameDatabase.dateString(AppClock.now());
-        return IslandOps.settleFinds(
-          w.txn,
-          today: today,
-          nowIso: _nowIso,
-          stepsByDate: {
-            for (var i = 0; i < days.clamp(1, IslandOps.settleDays); i++)
-              IslandOps.shiftDate(today, -i): steps,
-          },
-          currentAreas: true,
-          eventChance: events ? 1 : IslandBalance.eventChance,
-          giftChance: gifts ? 1 : IslandBalance.specialFindChance,
-        );
-      });
+  }) => _write('debugIslandExplore', (w) {
+    final today = GameDatabase.dateString(AppClock.now());
+    return IslandOps.settleFinds(
+      w.txn,
+      today: today,
+      nowIso: _nowIso,
+      stepsByDate: {
+        for (var i = 0; i < days.clamp(1, IslandOps.settleDays); i++)
+          IslandOps.shiftDate(today, -i): steps,
+      },
+      currentAreas: true,
+      eventChance: events ? 1 : IslandBalance.eventChance,
+      giftChance: gifts ? 1 : IslandBalance.specialFindChance,
+    );
+  });
 
   @override
   Future<void> debugAddIslandItem(String id, int n) => _write(

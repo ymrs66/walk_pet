@@ -4,7 +4,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/audio/audioplayers_backend.dart';
 import '../../domain/audio/audio_catalog.dart';
 import '../../domain/audio/audio_service.dart';
+import '../../domain/audio/music_catalog.dart';
 import 'ad_providers.dart';
+import 'growth_providers.dart';
 import 'providers.dart';
 
 /// 音を鳴らす部分（テストでは差し替える）
@@ -47,6 +49,7 @@ AudioSettings loadAudioSettings(SharedPreferences p) => AudioSettings(
   seOn: p.getBool(AudioSettings.keySeOn) ?? AudioSettings.initial.seOn,
   seVolume:
       p.getDouble(AudioSettings.keySeVolume) ?? AudioSettings.initial.seVolume,
+  homeSong: p.getString(AudioSettings.keyHomeSong),
 );
 
 class AudioSettingsController extends StateNotifier<AudioSettings> {
@@ -63,8 +66,36 @@ class AudioSettingsController extends StateNotifier<AudioSettings> {
     await _prefs.setDouble(AudioSettings.keyBgmVolume, s.bgmVolume);
     await _prefs.setBool(AudioSettings.keySeOn, s.seOn);
     await _prefs.setDouble(AudioSettings.keySeVolume, s.seVolume);
+    final song = s.homeSong;
+    song == null
+        ? await _prefs.remove(AudioSettings.keyHomeSong)
+        : await _prefs.setString(AudioSettings.keyHomeSong, song);
   }
 }
+
+/// ホームでかける音源の候補（前にある物から使う）。夜かどうかは画面が渡す。
+/// 決まりは [MusicCatalog.homeSongs] の 1 か所（画面に種族ごとの条件分岐を書かない）
+final homeSongsProvider = Provider.family<List<String>, bool>(
+  (ref, night) => MusicCatalog.homeSongs(
+    speciesId: ref.watch(growthProvider.select((p) => p.speciesId)),
+    night: night,
+    chosen: ref.watch(audioSettingsProvider.select((s) => s.homeSong)),
+    discoveries: ref.watch(discoveriesProvider),
+  ),
+);
+
+/// ホームの曲として選べる曲：音源が入っていて、もう解放されている物だけ。
+/// まだ会っていない種族の曲は、あることも出さない（名前などのネタバレを防ぐ）
+final selectableSongsProvider = FutureProvider.autoDispose<List<SongDef>>((
+  ref,
+) async {
+  final found = ref.watch(discoveriesProvider);
+  final files = await ref.watch(audioServiceProvider).loadAvailable();
+  return [
+    for (final s in MusicCatalog.songs)
+      if (s.loop && files.containsKey(s.id) && s.unlock.isOpen(found)) s,
+  ];
+});
 
 /// 効果音を鳴らす（オフ・音源なしなら何もしない）
 void playSe(WidgetRef ref, SoundEffect se) =>

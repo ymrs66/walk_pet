@@ -50,6 +50,6 @@ class DevSandbox {
         });
       });
     }
-    return DbGameStore.open(db);
+    return DbGameStore.open(db, devData: true);
   }
 }

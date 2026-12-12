@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 8;
+  static const gameVersion = 9;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -224,6 +224,21 @@ CREATE TABLE achievements (
   seen INTEGER NOT NULL DEFAULT 0
 )''',
     'ALTER TABLE island_finds ADD COLUMN gift_item TEXT',
+  ];
+
+  /// ゲーム用 DB（版 9、Phase 4m・4n）：満腹度と、島で自由に暮らす仲間。pets に列を足すだけ。
+  /// - `satiety`・`satiety_at`：最後に食べた（または数えはじめた）ときの満腹度と時刻（UTC）。
+  ///   時間で減った値は保存しない（見るときに計算する）。NULL は、まだ数えていない
+  /// - `free_since`：島へ送り出した時刻（UTC）。NULL は育成中（前からいる子は、みんな育成中のまま）
+  /// - 使用中の効果は「同じ種類は 1 つ」→「同じ種類・同じペットに 1 つ」。島へ送り出した子の
+  ///   効果は止めたまま残すので、そのあいだも別の子に使えるように
+  static const gameV9 = <String>[
+    'ALTER TABLE pets ADD COLUMN satiety REAL',
+    'ALTER TABLE pets ADD COLUMN satiety_at TEXT',
+    'ALTER TABLE pets ADD COLUMN free_since TEXT',
+    'DROP INDEX IF EXISTS item_boosts_one_active',
+    'CREATE UNIQUE INDEX item_boosts_one_active ON item_boosts '
+        "(effect, IFNULL(pet_id, '')) WHERE ended_at IS NULL",
   ];
 
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。

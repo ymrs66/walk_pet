@@ -96,8 +96,10 @@ class IdleContext {
     required this.personality,
     required this.closeness,
     required this.time,
+    this.speciesId,
     this.egg = false,
     this.sleeping = false,
+    this.hungry = false,
     this.favoriteFood,
     this.residents = const [],
     this.finds = const [],
@@ -108,8 +110,14 @@ class IdleContext {
   final Personality personality;
   final Closeness closeness;
   final IdleTime time;
+
+  /// 種族だけのセリフ（[IdleLines.bySpecies]）に使う。なければ性格のセリフだけ
+  final String? speciesId;
   final bool egg;
   final bool sleeping;
+
+  /// おなかぺこぺこ（Phase 4m）。ひとりごとに少しまざるだけ（責めない・急かさない）
+  final bool hungry;
 
   /// だいすきな食材の名前（決まっていない種族は null）
   final String? favoriteFood;
@@ -293,7 +301,70 @@ class IdleLines {
     ),
   };
 
+  /// 種族だけのセリフ（Phase 4i・暫定）。性格のセリフに**足す**（初期 3 種族は今までどおり）
+  static const bySpecies = <String, IdleVoice>{
+    'pokke': IdleVoice(
+      favored: {IdleTopic.resident},
+      lines: {
+        IdleTopic.musing: ['ポケットの なか、せいり しなくちゃ', 'おとどけもの、ないかな〜'],
+        IdleTopic.finds: ['{mat}、ポケットに しまっておいたよ'],
+        IdleTopic.hop: ['はいたつ、いってきまーす！ ……なんてね'],
+      },
+    ),
+    'koromichi': IdleVoice(
+      lines: {
+        IdleTopic.musing: ['……ころ', '……ころころ'],
+        IdleTopic.hop: ['……（ごろん）'],
+        IdleTopic.finds: ['……{mat}、いい かたち'],
+      },
+    ),
+    'mofuashi': IdleVoice(
+      favored: {IdleTopic.nap},
+      lines: {
+        IdleTopic.musing: ['もふもふ、ととのえなきゃ', 'ちょっと さむいな〜。ぎゅって して？'],
+        IdleTopic.nap: ['……もふぅ……（まるくなっている）'],
+        IdleTopic.curiosity: ['かぜの むこうには、なにが あるのかな'],
+      },
+    ),
+    'yomichiboshi': IdleVoice(
+      lines: {
+        IdleTopic.musing: ['……あかり、まだ だいじょうぶ', '……星は、ひるまも そらに いるんだよ'],
+        IdleTopic.finds: ['……{area}の こと、ほしに はなしておいた'],
+      },
+    ),
+    'chizurin': IdleVoice(
+      favored: {IdleTopic.curiosity, IdleTopic.finds},
+      lines: {
+        IdleTopic.musing: ['……ちず、せいしょ しないと', '……ここに しるしを つけて、と'],
+        IdleTopic.curiosity: ['……ちずの はしっこ、まだ まっしろ なんだ'],
+        IdleTopic.finds: ['……{area}、ちずに かきたしたよ'],
+      },
+    ),
+    'fairy': IdleVoice(
+      favored: {IdleTopic.hop},
+      lines: {
+        IdleTopic.musing: ['ふふっ、いいこと おもいついちゃった', 'きれいな もの、ないかな〜'],
+        IdleTopic.hop: ['ひらひら〜っ', 'くるっと いっかいてん！'],
+      },
+    ),
+    'werewolf': IdleVoice(
+      lines: {
+        IdleTopic.musing: ['……いまの おと、なに？', '……みまわり、しておくね'],
+        IdleTopic.resident: ['……{name}が いると、すこし こころづよい'],
+      },
+    ),
+    'dwarf': IdleVoice(
+      favored: {IdleTopic.musing, IdleTopic.finds},
+      lines: {
+        IdleTopic.musing: ['むかしむかし……あれ、どこまで はなしたっけ？', 'どうぐの ていれは だいじだよ！'],
+        IdleTopic.finds: ['{mat}で、なにか つくれそう！'],
+      },
+    ),
+  };
+
   /// 話題の基本の重み
+  static const hungry = ['ぐう……おなかが なったよ', 'いいにおい、しないかなあ', 'きのみ、おちてないかな'];
+
   static const weights = <IdleTopic, int>{
     IdleTopic.musing: 3,
     IdleTopic.time: 2,
@@ -311,6 +382,12 @@ class IdleLines {
 
   static List<String> of(Personality p, IdleTopic t) =>
       voices[p]?.lines[t] ?? common[t] ?? const [];
+
+  /// 性格のセリフ ＋ 種族だけのセリフ
+  static List<String> forContext(IdleContext c, IdleTopic t) => [
+    ...of(c.personality, t),
+    ...?bySpecies[c.speciesId]?.lines[t],
+  ];
 }
 
 /// どの話題をするか・何を言うか（純粋な関数）
@@ -353,30 +430,35 @@ class IdleTalk {
   /// その話題で言えるセリフ（`{…}` を埋めたもの）。開発メニューの一覧・テストでも使う
   static List<String> lines(IdleContext c, IdleTopic t) {
     if (c.egg) return IdleLines.egg;
-    final p = c.personality;
     switch (t) {
       case IdleTopic.time:
         return IdleLines.time[c.time]!;
       case IdleTopic.greet:
         final away = c.away;
-        final base = IdleLines.of(p, t);
+        final base = IdleLines.forContext(c, t);
         return away != null && away >= IdleRules.longAway
             ? [...IdleLines.longAway, ...base]
             : base;
       case IdleTopic.musing:
         final low = c.closeness.index <= Closeness.warming.index;
-        return [...IdleLines.of(p, t), if (low) ...IdleLines.musingShy];
+        return [
+          ...IdleLines.forContext(c, t),
+          if (low) ...IdleLines.musingShy,
+          if (c.hungry) ...IdleLines.hungry,
+        ];
       case IdleTopic.food:
         final f = c.favoriteFood;
         if (f == null) return const [];
-        return [for (final l in IdleLines.of(p, t)) l.replaceAll('{food}', f)];
+        return [
+          for (final l in IdleLines.forContext(c, t)) l.replaceAll('{food}', f),
+        ];
       case IdleTopic.resident:
         return [
           for (final r in c.residents)
             if (r.egg)
               '${r.name}、まだ たまごの なか かな'
             else
-              for (final l in IdleLines.of(p, t))
+              for (final l in IdleLines.forContext(c, t))
                 l.replaceAll('{name}', r.name),
         ];
       case IdleTopic.finds:
@@ -384,7 +466,7 @@ class IdleTalk {
           // 新しい 3 件まで
           for (final f in c.finds.take(3))
             for (final l in [
-              ...IdleLines.of(p, t),
+              ...IdleLines.forContext(c, t),
               if (!f.byMe) '{who}が {mat}を みつけたんだって',
             ])
               l
@@ -393,7 +475,7 @@ class IdleTalk {
                   .replaceAll('{who}', f.finderName),
         ];
       default:
-        return IdleLines.of(p, t);
+        return IdleLines.forContext(c, t);
     }
   }
 
@@ -419,7 +501,10 @@ class IdleTalk {
       final pool = available.length > 1
           ? available.where((t) => t != lastTopic).toList()
           : available;
-      final favored = IdleLines.voices[c.personality]?.favored ?? const {};
+      final favored = {
+        ...?IdleLines.voices[c.personality]?.favored,
+        ...?IdleLines.bySpecies[c.speciesId]?.favored,
+      };
       final weighted = [
         for (final t in pool)
           for (

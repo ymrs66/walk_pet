@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/help/help_topics.dart';
 import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
@@ -8,9 +9,11 @@ import '../../../domain/pets/species.dart';
 import '../../../domain/audio/audio_catalog.dart';
 import '../../providers/audio_providers.dart';
 import '../../providers/growth_providers.dart';
+import '../../providers/hint_provider.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../game/home_tab.dart' show fmtNumber;
+import '../help/help_widgets.dart';
 import 'island_events_screen.dart';
 import 'island_items.dart';
 import 'island_map.dart';
@@ -117,7 +120,17 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
                     ),
                   ),
                 ),
-                if (residents.isEmpty) const _ResidentHint(),
+                // はじめてのときは島の説明、そのあとは住人の案内（重ねて出さない）
+                if (ref.watch(hintsProvider).contains(HelpTopics.island.id))
+                  if (residents.isEmpty)
+                    const _ResidentHint()
+                  else
+                    const SizedBox.shrink()
+                else
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                    child: FirstHint(topic: HelpTopics.island),
+                  ),
                 Expanded(
                   child: Center(
                     child: AspectRatio(
@@ -169,8 +182,10 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      // 自由に暮らす仲間がふえても、はみ出さずスクロールできる（Phase 4n）
       builder: (c) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
           child: open
               ? _AreaDetail(
@@ -181,6 +196,10 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
                           a.id)
                         p,
                   ],
+                  onResident: (p) {
+                    Navigator.of(c).pop();
+                    showResidentSheet(context, ref, p);
+                  },
                 )
               : Column(
                   mainAxisSize: MainAxisSize.min,
@@ -478,9 +497,16 @@ class _Label extends StatelessWidget {
 }
 
 class _AreaDetail extends StatelessWidget {
-  const _AreaDetail({required this.area, required this.residents});
+  const _AreaDetail({
+    required this.area,
+    required this.residents,
+    required this.onResident,
+  });
   final IslandArea area;
   final List<PetGrowth> residents;
+
+  /// 会いに行く（地図に出しきれない子も、ここから）
+  final void Function(PetGrowth) onResident;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -520,9 +546,24 @@ class _AreaDetail extends StatelessWidget {
         )
       else
         for (final p in residents)
-          Text(
-            '${p.name}（${SpeciesCatalog.byId(p.speciesId).name}）'
-            '${IslandCatalog.abilities[p.speciesId] == null ? '' : '　とくい：${IslandCatalog.abilities[p.speciesId]!.name}'}',
+          InkWell(
+            key: Key('area-resident-${p.id}'),
+            onTap: () => onResident(p),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${p.isFree ? '🏝️ ' : ''}'
+                      '${p.name}（${SpeciesCatalog.byId(p.speciesId).name}）'
+                      '${IslandCatalog.abilities[p.speciesId] == null ? '' : '　とくい：${IslandCatalog.abilities[p.speciesId]!.name}'}',
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, size: 18),
+                ],
+              ),
+            ),
           ),
     ],
   );
@@ -628,6 +669,22 @@ class _RevealOverlay extends StatelessWidget {
                               '${defs.expand((a) => a.materials.take(3)).map((m) => IslandCatalog.material(m).icon).join(' ')}',
                               style: const TextStyle(fontSize: 13),
                             ),
+                            // 新しい種族を迎えられる（名前は出さない。Phase 4i）
+                            if (SpeciesCatalog.unlockedBy(
+                              areas,
+                              includeCandidates: DevTools.showCandidates,
+                            ).isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              const Text(
+                                '🥚 新しい種族のたまごを\nむかえられるようになったよ！',
+                                key: Key('reveal-new-species'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                             if (done) ...[
                               const SizedBox(height: 8),
                               Text(
@@ -690,31 +747,5 @@ class _ResidentHint extends StatelessWidget {
 }
 
 /// 島の住人のしくみ（必要最小限）
-Future<void> showResidentHelp(BuildContext context) => showDialog<void>(
-  context: context,
-  builder: (context) => AlertDialog(
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-    title: const Text('島の住人'),
-    content: const Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('・ペットがおとなになると、新しいたまごを迎えられます'),
-        SizedBox(height: 4),
-        Text('・新しいたまごを迎えると、それまでの子は島の住人になります'),
-        SizedBox(height: 4),
-        Text('・住む場所は、その子の好きな場所に自動で決まります（配置の操作はいりません。まだ霧の中なら草原で待っています）'),
-        SizedBox(height: 4),
-        Text('・住人をタップすると、おしゃべり・なでる・おくりものができます'),
-        SizedBox(height: 4),
-        Text('・パートナーは「なかま」からいつでも交代できます'),
-      ],
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.of(context).pop(),
-        child: const Text('わかった'),
-      ),
-    ],
-  ),
-);
+Future<void> showResidentHelp(BuildContext context) =>
+    showHelpTopic(context, HelpTopics.residents);

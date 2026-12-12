@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/clock.dart';
+import '../../../data/db/dev_sandbox.dart';
 import '../../../domain/pets/idle_talk.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
@@ -62,6 +63,7 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
       away: _longAway ? IdleRules.longAway : IdleRules.greetAfter,
     );
     final c = IdleContext(
+      speciesId: g.speciesId,
       personality: p,
       closeness: _c,
       time: t,
@@ -215,7 +217,7 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
               ),
               child: const Text('パートナーのプロフィール'),
             ),
-            for (final s in SpeciesCatalog.all.where((s) => s.initial))
+            for (final s in SpeciesCatalog.all)
               OutlinedButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
@@ -230,10 +232,11 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
           key: const Key('dev-profile-reveal'),
           contentPadding: EdgeInsets.zero,
           dense: true,
-          title: const Text('プロフィールで未発見も見せる（表示だけ）'),
-          value: ref.watch(profileRevealAllProvider),
-          onChanged: (v) =>
-              ref.read(profileRevealAllProvider.notifier).state = v,
+          title: const Text('図鑑・プロフィールで未発見も見せる（開発用データだけ）'),
+          value: ref.watch(revealAllProvider),
+          onChanged: DevSandbox.active.value
+              ? (v) => ref.read(revealSwitchProvider.notifier).state = v
+              : null,
         ),
       ],
     );

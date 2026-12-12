@@ -50,8 +50,14 @@ void main() {
         ),
         GrowthStage.child,
       );
-      expect(GrowthRules.branchPending(GrowthStage.child, 120000, null), isTrue);
-      expect(GrowthRules.branchPending(GrowthStage.child, 119999, null), isFalse);
+      expect(
+        GrowthRules.branchPending(GrowthStage.child, 120000, null),
+        isTrue,
+      );
+      expect(
+        GrowthRules.branchPending(GrowthStage.child, 119999, null),
+        isFalse,
+      );
       expect(
         GrowthRules.advance(
           current: GrowthStage.child,
@@ -209,16 +215,17 @@ void main() {
       expect(growth().stage, GrowthStage.child);
       expect(growth().branchPending, isTrue);
       expect(growth().energy, 150000);
-      expect(
-        await store().chooseBranch(growth().id, 'tabi'),
-        isTrue,
-      );
+      expect(await store().chooseBranch(growth().id, 'tabi'), isTrue);
       expect((growth().stage, growth().branch), (GrowthStage.adult, 'tabi'));
       expect(await store().chooseBranch(growth().id, 'genki'), isFalse);
       expect(growth().branch, 'tabi');
       final d = store().snapshot.discoveries;
       expect(d, contains('sanpodori/adult/tabi'));
-      expect(d, isNot(contains('sanpodori/adult/genki')), reason: '選ばなかった分岐は未発見');
+      expect(
+        d,
+        isNot(contains('sanpodori/adult/genki')),
+        reason: '選ばなかった分岐は未発見',
+      );
     });
 
     test('エネルギーが足りないうちは分岐を選べない', () async {
@@ -237,7 +244,11 @@ void main() {
       expect(growth().energy, 5000);
       expect(growth().stage, GrowthStage.baby);
       await sync();
-      expect(growth().energy, 5000, reason: '今日の分は反映済み → 台帳は明日から。今日の歩数を二重に足さない');
+      expect(
+        growth().energy,
+        5000,
+        reason: '今日の分は反映済み → 台帳は明日から。今日の歩数を二重に足さない',
+      );
     });
 
     test('ふれあいは 1 日 3 回まで。次の日はまた増える', () async {
@@ -344,7 +355,10 @@ void main() {
       await launch({});
       health.setSuccess(1000);
       await sync();
-      expect(await c.read(gameActionsProvider).syncBeforePartnerChange(), isTrue);
+      expect(
+        await c.read(gameActionsProvider).syncBeforePartnerChange(),
+        isTrue,
+      );
       health.setFailure();
       clock.advance(const Duration(minutes: 1)); // 30 秒の省略を越える
       expect(
@@ -410,6 +424,11 @@ void main() {
         'pat_streak',
         'pat_at',
         'sulk_date',
+        // 版 9（Phase 4m・満腹度）
+        'satiety',
+        'satiety_at',
+        // 版 9（Phase 4n・島で自由に暮らす）
+        'free_since',
       ]) {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }
