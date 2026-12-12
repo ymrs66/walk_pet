@@ -8,6 +8,7 @@ import '../providers/audio_providers.dart';
 Future<void> showSoundSettings(BuildContext context) => showModalBottomSheet(
   context: context,
   showDragHandle: true,
+  isScrollControlled: true, // 曲の一覧・大きな文字でも、全体をスクロールできるように
   builder: (_) => const SoundSettingsSheet(),
 );
 
@@ -19,7 +20,7 @@ class SoundSettingsSheet extends ConsumerWidget {
     final s = ref.watch(audioSettingsProvider);
     final c = ref.read(audioSettingsProvider.notifier);
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -47,6 +48,7 @@ class SoundSettingsSheet extends ConsumerWidget {
               enabled: s.bgmOn,
               onChanged: (v) => c.update(s.copyWith(bgmVolume: v)),
             ),
+            const _HomeSongPicker(),
             SwitchListTile(
               key: const Key('sound-se'),
               contentPadding: EdgeInsets.zero,
@@ -67,6 +69,46 @@ class SoundSettingsSheet extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// ホームでかける曲：「キャラクターにおまかせ」か、好きな 1 曲
+class _HomeSongPicker extends ConsumerWidget {
+  const _HomeSongPicker();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(audioSettingsProvider);
+    final c = ref.read(audioSettingsProvider.notifier);
+    final songs = ref.watch(selectableSongsProvider).valueOrNull ?? const [];
+    // 選んだ曲がいまは使えない（音源がない・データを替えた）→ おまかせと同じに鳴るので、そう見せる
+    final chosen = songs.any((x) => x.id == s.homeSong) ? s.homeSong : null;
+    Widget tile(String? id, String title, String? note) => RadioListTile(
+      key: Key('home-song-${id ?? 'auto'}'),
+      contentPadding: EdgeInsets.zero,
+      dense: true,
+      value: id ?? '',
+      title: Text(title),
+      subtitle: note == null ? null : Text(note),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('ホームのBGM', style: TextStyle(fontWeight: FontWeight.bold)),
+        RadioGroup<String>(
+          groupValue: chosen ?? '',
+          onChanged: (v) =>
+              c.update(s.withHomeSong(v == null || v.isEmpty ? null : v)),
+          child: Column(
+            children: [
+              tile(null, 'キャラクターにおまかせ', 'いっしょにいる子に合わせて 曲が変わります'),
+              for (final x in songs) tile(x.id, x.displayTitle, x.note),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+      ],
     );
   }
 }

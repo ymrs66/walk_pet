@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -60,6 +61,9 @@ class AudioService with WidgetsBindingObserver {
   Map<String, String>? _available;
   bool _configured = false;
   BgmTrack? _scene;
+
+  /// 場面の曲より先に探す音源（種族のテーマ・好きな曲など。[MusicCatalog.homeSongs]）
+  List<String> _prefer = const [];
   final _suspend = <String>{};
 
   /// 読み込んでいる BGM のファイル（一時停止中も残る）
@@ -76,6 +80,9 @@ class AudioService with WidgetsBindingObserver {
   bool get bgmPlaying => _loaded != null && !_paused;
   Set<String> get suspendReasons => Set.unmodifiable(_suspend);
   Map<String, String> get available => _available ?? const {};
+
+  /// 入っている音源（名前 → ファイル）。まだなら読む。設定の画面で、選べる曲を出すため
+  Future<Map<String, String>> loadAvailable() => _assets();
 
   static Future<Iterable<String>> _bundleAssets() async =>
       (await AssetManifest.loadFromAssetBundle(rootBundle)).listAssets();
@@ -109,10 +116,12 @@ class AudioService with WidgetsBindingObserver {
     return _sync();
   }
 
-  /// いまの場面の曲（null なら BGM なし）
-  Future<void> setScene(BgmTrack? track) {
-    if (_scene == track) return _queue;
+  /// いまの場面の曲（null なら BGM なし）。[prefer] の音源があれば、前にある物から使う。
+  /// 使う音源が変わらなければ、鳴らし直さない
+  Future<void> setScene(BgmTrack? track, {List<String> prefer = const []}) {
+    if (_scene == track && listEquals(_prefer, prefer)) return _queue;
     _scene = track;
+    _prefer = List.unmodifiable(prefer);
     return _sync();
   }
 
@@ -202,12 +211,12 @@ class AudioService with WidgetsBindingObserver {
     if (_settings.bgmOn && _scene != null) {
       final assets = await _assets();
       if (gen != _gen) return;
-      for (BgmTrack? t = _scene; t != null; t = t.fallback) {
-        if (assets[t.file] case final path?) {
-          target = path;
-          loop = t.loop;
-          break;
-        }
+      for (final name in _prefer) {
+        target ??= assets[name];
+      }
+      for (BgmTrack? t = _scene; t != null && target == null; t = t.fallback) {
+        target = assets[t.file];
+        loop = t.loop;
       }
     }
     final suspended = _suspend.isNotEmpty;

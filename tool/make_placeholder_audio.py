@@ -10,6 +10,7 @@
 import math
 import os
 import struct
+import sys
 import wave
 
 RATE = 22050
@@ -58,6 +59,9 @@ def melody(notes, beat, bass=None, total_beats=None, vol=0.22):
 
 
 def write(name, samples):
+    if os.path.exists(os.path.join(OUT, name + ".m4a")):
+        print(f"{name}: m4a があるので作らない（2 つとも同梱されてしまうため）")
+        return
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name + ".wav")
     peak = max(1e-9, max(abs(s) for s in samples))
@@ -79,7 +83,9 @@ def main():
 
     beat_n = 60 / 72
     night = [(0, C5, 2), (2, A4, 2), (4, G4, 4), (8, E4, 2), (10, D4, 2), (12, C4, 4)]
-    write("bgm_home_night", melody(night, beat_n, [(0, C4, 8), (8, A4 / 2, 8)], 16, vol=0.15))
+    # 夜の曲は、あると夜のホームで必ず使われる。仮の音で昼の曲をさえぎらないよう、頼まれたときだけ作る
+    if "--night" in sys.argv:
+        write("bgm_home_night", melody(night, beat_n, [(0, C4, 8), (8, A4 / 2, 8)], 16, vol=0.15))
 
     beat_i = 60 / 100
     island = [(0, G4, 1), (1, A4, 1), (2, C5, 1), (3, D5, 1), (4, E5, 2), (6, D5, 2),

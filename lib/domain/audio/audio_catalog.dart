@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'music_catalog.dart';
+
 /// BGM・SE の一覧（Phase 4c。報告書 84・85）。
 ///
 /// 音源は `assets/audio/<名前>.<拡張子>` に置く。拡張子は [AudioCatalog.extensions] の順に探す
@@ -49,6 +51,7 @@ class AudioCatalog {
     final keys = assetKeys.toSet();
     for (final name in [
       for (final t in BgmTrack.values) t.file,
+      for (final s in MusicCatalog.songs) s.id,
       for (final s in SoundEffect.values) s.file,
     ]) {
       for (final ext in extensions) {
@@ -71,6 +74,7 @@ class AudioSettings {
     this.bgmVolume = 0.6,
     this.seOn = false,
     this.seVolume = 0.8,
+    this.homeSong,
   });
 
   /// 最初は BGM・SE ともオフ（プレイテストで調整する）
@@ -81,10 +85,14 @@ class AudioSettings {
   final bool seOn;
   final double seVolume;
 
+  /// ホームでかける曲（[SongDef.id]）。null は「キャラクターにおまかせ」
+  final String? homeSong;
+
   static const keyBgmOn = 'audio_bgm_on';
   static const keyBgmVolume = 'audio_bgm_vol';
   static const keySeOn = 'audio_se_on';
   static const keySeVolume = 'audio_se_vol';
+  static const keyHomeSong = 'audio_home_song';
 
   AudioSettings copyWith({
     bool? bgmOn,
@@ -96,6 +104,16 @@ class AudioSettings {
     bgmVolume: (bgmVolume ?? this.bgmVolume).clamp(0.0, 1.0),
     seOn: seOn ?? this.seOn,
     seVolume: (seVolume ?? this.seVolume).clamp(0.0, 1.0),
+    homeSong: homeSong,
+  );
+
+  /// ホームの曲を変える（null で「キャラクターにおまかせ」）
+  AudioSettings withHomeSong(String? id) => AudioSettings(
+    bgmOn: bgmOn,
+    bgmVolume: bgmVolume,
+    seOn: seOn,
+    seVolume: seVolume,
+    homeSong: id,
   );
 
   @override
@@ -104,8 +122,9 @@ class AudioSettings {
       other.bgmOn == bgmOn &&
       other.bgmVolume == bgmVolume &&
       other.seOn == seOn &&
-      other.seVolume == seVolume;
+      other.seVolume == seVolume &&
+      other.homeSong == homeSong;
 
   @override
-  int get hashCode => Object.hash(bgmOn, bgmVolume, seOn, seVolume);
+  int get hashCode => Object.hash(bgmOn, bgmVolume, seOn, seVolume, homeSong);
 }
