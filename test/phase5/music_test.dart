@@ -64,25 +64,15 @@ void main() {
       }
     });
 
-    test('おまかせ：夜の曲 → 種族のテーマ → 共通。好きな曲は、時間帯・種族より先', () {
-      List<String> songs(String sp, {bool night = false, String? chosen}) =>
-          MusicCatalog.homeSongs(
-            speciesId: sp,
-            night: night,
-            chosen: chosen,
-            discoveries: {DiscoveryKey.species('ashipo')},
-          );
+    test('おまかせ：種族のテーマ → 共通。好きな曲は、種族より先', () {
+      List<String> songs(String sp, {String? chosen}) => MusicCatalog.mainSongs(
+        speciesId: sp,
+        chosen: chosen,
+        discoveries: {DiscoveryKey.species('ashipo')},
+      );
       expect(songs('sanpodori'), ['bgm_home']);
       expect(songs('ashipo'), ['bgm_ashipo', 'bgm_home']);
-      expect(songs('ashipo', night: true), [
-        'bgm_home_night',
-        'bgm_ashipo',
-        'bgm_home',
-      ]);
-      expect(
-        songs('sanpodori', night: true, chosen: 'bgm_island').first,
-        'bgm_island',
-      );
+      expect(songs('ashipo', chosen: 'bgm_island').first, 'bgm_island');
       // まだ会っていない種族の曲・一覧にない曲・ジングルは、選んであっても使わない
       for (final bad in ['bgm_fairy', 'なし', 'bgm_evolve']) {
         expect(songs('sanpodori', chosen: bad), ['bgm_home'], reason: bad);
@@ -97,16 +87,15 @@ void main() {
       listAssets: () async => [..._base, 'assets/audio/bgm_ashipo.m4a'],
       fade: Duration.zero,
     );
-    Future<void> home(String sp, {bool night = false}) => a.setScene(
+    Future<void> home(String sp) => a.setScene(
       BgmTrack.home,
-      prefer: MusicCatalog.homeSongs(speciesId: sp, night: night),
+      prefer: MusicCatalog.mainSongs(speciesId: sp),
     );
     await home('sanpodori');
     await home('arukinoko'); // 専用の音源がない → 共通のまま
-    await home('arukinoko', night: true); // 夜の曲がない → いまの曲のまま
     expect(played(), ['bgm_home.m4a']);
     await home('ashipo');
-    await home('ashipo', night: true);
+    await home('ashipo');
     await home('sanpodori');
     expect(played(), ['bgm_home.m4a', 'bgm_ashipo.m4a', 'bgm_home.m4a']);
   });
@@ -176,7 +165,7 @@ void main() {
       onRequestPermission: () async {},
     );
 
-    testWidgets('パートナー交代・島・図鑑・好きな曲・広告を通して、決まりどおりに切り替わる', (t) async {
+    testWidgets('パートナー交代・全タブ・好きな曲・広告を通して、決まりどおりに切り替わる', (t) async {
       prefs = await preparePrefs({AudioSettings.keyBgmOn: true});
       final c = container([..._base, 'assets/audio/bgm_ashipo.m4a']);
       await show(t, c, shell());
@@ -186,19 +175,16 @@ void main() {
       await settle(t);
       expect(played().last, 'bgm_ashipo.m4a');
 
-      await t.tap(find.text('しま'));
-      await settle(t);
-      expect(played().last, 'bgm_island.m4a');
-      final n = played().length;
-      for (final tab in ['図鑑', 'もちもの', 'きろく']) {
+      // どの画面に移っても同じ曲を続ける（鳴らし直さない・止めない）
+      final n = backend.log.length;
+      for (final tab in ['しま', '図鑑', 'もちもの', 'きろく', 'ホーム']) {
         await t.tap(find.text(tab).last);
         await settle(t);
       }
-      expect(played().length, n, reason: '前の曲を続ける');
-      expect(backend.bgm, 'audio/bgm_island.m4a');
-      await t.tap(find.text('ホーム'));
+      c.read(dayPhaseOverrideProvider.notifier).state = DayPhase.night;
       await settle(t);
-      expect(played().last, 'bgm_ashipo.m4a');
+      expect(backend.log.length, n, reason: '画面・時間帯では曲を変えない');
+      expect(backend.bgm, 'audio/bgm_ashipo.m4a');
 
       // 好きな曲にすると、交代しても変わらない
       final set = c.read(audioSettingsProvider.notifier);
@@ -251,7 +237,7 @@ void main() {
       expect(c.read(audioSettingsProvider).homeSong, 'bgm_island');
       final s = loadAudioSettings(prefs);
       expect(s.homeSong, 'bgm_island');
-      expect((s.bgmOn, s.bgmVolume, s.seOn), (false, 0.4, false));
+      expect((s.bgmOn, s.bgmVolume, s.seOn), (true, 0.4, false));
       // 音量を変えても、選んだ曲は消えない
       await c
           .read(audioSettingsProvider.notifier)
@@ -289,8 +275,8 @@ void main() {
     });
   });
 
-  test('最初の設定：BGM・効果音はオフのまま、ホームの曲はおまかせ', () {
-    expect(AudioSettings.initial.bgmOn, isFalse);
+  test('最初の設定：BGM はオン・効果音はオフ、曲はおまかせ', () {
+    expect(AudioSettings.initial.bgmOn, isTrue);
     expect(AudioSettings.initial.seOn, isFalse);
     expect(AudioSettings.initial.homeSong, isNull);
   });

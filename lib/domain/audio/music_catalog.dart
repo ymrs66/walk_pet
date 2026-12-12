@@ -51,19 +51,18 @@ class SongDef {
       (species.isEmpty ? id : '${SpeciesCatalog.byId(species.first).name}のテーマ');
 }
 
-/// 曲の一覧と、ホームでかける曲の決まり（Phase 5d。報告書 105）。
+/// 曲の一覧と、メイン BGM の決まり（Phase 5d・4o。報告書 105・110）。
 ///
 /// 種族のテーマを足すとき：`assets/audio/bgm_<種族ID>.m4a` を置き、台帳を書きかえ、
 /// 曲名が決まったら下の [songs] に `title` を入れる。画面のコードは変えない。
 class MusicCatalog {
-  /// 共通のホーム曲。専用のテーマの音源がない種族は、これを使う
+  /// 共通のメイン BGM。専用のテーマの音源がない種族は、これを使う
   static const common = 'bgm_home';
-  static const night = 'bgm_home_night';
 
   static const songs = <SongDef>[
     SongDef(common, title: 'Sunny Meadow Friends', species: {'sanpodori'}),
-    SongDef(night, title: '夜のホーム'),
-    SongDef('bgm_island', title: 'Island Discovery', note: 'あしあと島の曲'),
+    SongDef('bgm_home_night', title: '夜のホーム'),
+    SongDef('bgm_island', title: 'Island Discovery'),
     SongDef(
       'bgm_ashipo',
       species: {'ashipo'},
@@ -132,21 +131,20 @@ class MusicCatalog {
     return null;
   }
 
-  /// ホームでかける曲の ID を、使いたい順に返す（音源がない物は、再生のときにとばす）。
+  /// メイン BGM の曲の ID を、使いたい順に返す（音源がない物は、再生のときにとばす）。
+  /// **どの画面でも・どの時間帯でも同じ**（Phase 4o。画面を移るたびに曲が変わらないように）
   ///
-  /// - 好きな曲（[chosen]）：時間帯・パートナーに関係なく、いちばん先
-  /// - おまかせ：夜なら夜の曲 → 種族のテーマ → 共通のホーム曲
+  /// - 好きな曲（[chosen]）：パートナーに関係なく、いちばん先
+  /// - おまかせ：種族のテーマ → 共通のメイン BGM
   /// - 選んだ曲がまだ解放されていない（データを替えた・初期化した）ときは、おまかせと同じ
-  static List<String> homeSongs({
+  static List<String> mainSongs({
     required String speciesId,
-    required bool night,
     String? chosen,
     Set<String> discoveries = const {},
   }) {
     final song = byId(chosen);
     return <String>{
       if (song != null && song.loop && song.unlock.isOpen(discoveries)) song.id,
-      if (night) MusicCatalog.night,
       ?themeOf(speciesId)?.id,
       common,
     }.toList();

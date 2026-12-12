@@ -2,13 +2,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/clock.dart';
 import '../../../domain/audio/audio_catalog.dart';
 import '../../../domain/audio/audio_service.dart';
 import '../../../domain/services/ad_policy.dart';
 import '../../../domain/services/ads_bootstrap_service.dart';
 import '../../providers/audio_providers.dart';
-import '../../widgets/pet2/day_background.dart';
 import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
@@ -87,27 +85,16 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
             !evolutionShowing.value,
       );
 
-  /// いまの場面の BGM（Phase 4c）。ホーム（夜は夜の曲）・しまで切り替え、ほかのタブでは前の曲を続ける
-  BgmTrack? _scene;
-  List<String> _prefer = const [];
+  /// メイン BGM（Phase 4o）。**タブでは変えない**。変わるのは、パートナーの交代と曲の設定だけ
+  List<String>? _songs;
 
   void _syncBgm() {
-    final night =
-        (ref.read(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now())) ==
-        DayPhase.night;
-    // パートナーの交代・曲の設定が変わったら、ホームではすぐに切り替える
-    final home = ref.watch(homeSongsProvider(night));
-    final (scene, prefer) = switch (_tab) {
-      0 => (BgmTrack.home, home),
-      _island => (BgmTrack.island, const <String>[]),
-      _ => _scene == null ? (BgmTrack.home, home) : (_scene!, _prefer),
-    };
-    if (scene == _scene && listEquals(prefer, _prefer)) return;
-    _scene = scene;
-    _prefer = prefer;
+    final songs = ref.watch(mainSongsProvider);
+    if (listEquals(songs, _songs)) return;
+    _songs = songs;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(audioServiceProvider).setScene(_scene, prefer: _prefer);
+        ref.read(audioServiceProvider).setScene(BgmTrack.home, prefer: songs);
       }
     });
   }

@@ -108,10 +108,11 @@ void main() {
     expect(m.length, 2);
   });
 
-  test('最初はオフ：場面を決めても、効果音を呼んでも何も鳴らさない（音源の一覧も読まない）', () async {
+  test('オフ：場面を決めても、効果音を呼んでも何も鳴らさない（音源の一覧も読まない）', () async {
     var listed = false;
     final a = AudioService(
       backend: backend,
+      settings: const AudioSettings(bgmOn: false),
       listAssets: () async {
         listed = true;
         return _all;
@@ -124,11 +125,11 @@ void main() {
     expect(listed, isFalse);
   });
 
-  test('ホーム → 島で曲を切り替え、ループする。同じ場面では鳴らし直さない', () async {
+  test('曲が変わるときだけ切り替え、ループする。同じ曲では鳴らし直さない', () async {
     final a = make();
     await a.setScene(BgmTrack.home);
     await a.setScene(BgmTrack.home);
-    await a.setScene(BgmTrack.island);
+    await a.setScene(BgmTrack.home, prefer: ['bgm_island']);
     expect(backend.log.where((l) => l.startsWith('playBgm')), [
       'playBgm audio/bgm_home.m4a loop=true',
       'playBgm audio/bgm_island.wav loop=true',
@@ -136,14 +137,14 @@ void main() {
     expect(backend.bgmSounding, isTrue);
   });
 
-  test('夜の曲がなければ昼の曲。音源がまったくなくても落ちない', () async {
+  test('選んだ曲の音源がなければ共通の曲。音源がまったくなくても落ちない', () async {
     final a = make();
-    await a.setScene(BgmTrack.homeNight);
+    await a.setScene(BgmTrack.home, prefer: ['bgm_home_night']);
     expect(backend.bgm, 'audio/bgm_home.m4a');
 
     backend = FakeAudioBackend();
     final none = make(assets: const []);
-    await none.setScene(BgmTrack.island);
+    await none.setScene(BgmTrack.home, prefer: ['bgm_island']);
     await none.play(SoundEffect.feed);
     await none.jingle();
     expect(backend.log.where((l) => l != 'configure'), isEmpty);
@@ -197,7 +198,7 @@ void main() {
 
   test('効果音：同じ音の連打は 100ms 以内なら 1 回。BGM がオフでも SE だけ鳴らせる', () async {
     var t = DateTime(2026, 12, 11, 10);
-    final a = make(settings: const AudioSettings(seOn: true), now: () => t);
+    final a = make(settings: const AudioSettings(bgmOn: false, seOn: true), now: () => t);
     await a.play(SoundEffect.feed);
     t = t.add(const Duration(milliseconds: 50));
     await a.play(SoundEffect.feed);
@@ -213,7 +214,7 @@ void main() {
     final a = make();
     await a.setScene(BgmTrack.home);
     await a.play(SoundEffect.feed);
-    await a.setScene(BgmTrack.island);
+    await a.setScene(BgmTrack.home, prefer: ['bgm_island']);
   });
 
   // ---- Phase 4g の追加確認（報告書 89 §サウンド） ----
@@ -294,7 +295,7 @@ void main() {
     expect(backend.log.where((l) => l.startsWith('playBgm')), hasLength(1));
 
     // オフのまま場面が変わる・広告から戻る → 鳴らない
-    await a.setScene(BgmTrack.island);
+    await a.setScene(BgmTrack.home, prefer: ['bgm_island']);
     await a.suspend('ad');
     await a.resume('ad');
     await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -315,7 +316,7 @@ void main() {
     expect(backend.bgmSounding, isFalse);
   });
 
-  testWidgets('設定は端末に保存され、次の起動でも同じ。最初はどちらもオフ', (tester) async {
+  testWidgets('設定は端末に保存され、次の起動でも同じ。最初は BGM だけオン', (tester) async {
     final prefs = await preparePrefs({});
     ProviderContainer make() => ProviderContainer(
       overrides: [
@@ -325,7 +326,7 @@ void main() {
     );
     final c1 = make();
     expect(c1.read(audioSettingsProvider), AudioSettings.initial);
-    expect(AudioSettings.initial.bgmOn, isFalse);
+    expect(AudioSettings.initial.bgmOn, isTrue);
     expect(AudioSettings.initial.seOn, isFalse);
     await c1
         .read(audioSettingsProvider.notifier)
@@ -356,5 +357,51 @@ void main() {
     gate.release();
     expect(audio.suspendReasons, isEmpty);
     c2.dispose();
+  });
+
+  // ---- Phase 4o：BGM の初期 ON ----
+
+  group('BGM の初期設定', () {
+    Future<(ProviderContainer, AudioSettings)> start(
+      Map<String, Object> saved,
+    ) async {
+      final prefs = await preparePrefs(saved);
+      final c = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(prefs),
+          audioBackendProvider.overrideWithValue(backend),
+        ],
+      );
+      addTearDown(c.dispose);
+      return (c, c.read(audioSettingsProvider));
+    }
+
+    test('保存がない人（新規・一度も触っていない更新の人）だけオン。音量は 60%、効果音はオフ', () async {
+      final (_, s) = await start({});
+      expect((s.bgmOn, s.bgmVolume, s.seOn), (true, 0.6, false));
+    });
+
+    test('保存したオフは、アップデートしてもオフのまま', () async {
+      final (_, s) = await start({
+        AudioSettings.keyBgmOn: false,
+        AudioSettings.keyBgmVolume: 0.2,
+      });
+      expect((s.bgmOn, s.bgmVolume), (false, 0.2));
+    });
+
+    test('変えた項目だけを保存する。オフにしたら、次もオフ', () async {
+      final (c, s) = await start({});
+      final prefs = c.read(sharedPreferencesProvider);
+      final set = c.read(audioSettingsProvider.notifier);
+      await set.update(s.copyWith(seOn: true));
+      expect(prefs.containsKey(AudioSettings.keyBgmOn), isFalse);
+      expect(prefs.getBool(AudioSettings.keySeOn), isTrue);
+      await set.update(c.read(audioSettingsProvider).copyWith(bgmOn: false));
+      expect(loadAudioSettings(prefs).bgmOn, isFalse);
+      // 開発メニューの「はじめての設定で聞く」は保存しない
+      await set.previewInitial();
+      expect(c.read(audioSettingsProvider).bgmOn, isTrue);
+      expect(loadAudioSettings(prefs).bgmOn, isFalse);
+    });
   });
 }

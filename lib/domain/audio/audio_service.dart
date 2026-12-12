@@ -29,9 +29,10 @@ abstract class AudioBackend {
 ///
 /// - BGM は 1 曲だけ。切り替えはフェードアウト → フェードイン。ループする。
 /// - 止める理由（全画面広告・バックグラウンド）が 1 つでもあれば一時停止し、すべてなくなったら再開する。
-/// - 設定（オン・オフ・音量）は [apply] で変える。最初はどちらもオフ。
+/// - 設定（オン・オフ・音量）は [apply] で変える。最初は BGM だけオン。
 /// - 音源がない・再生に失敗した → 鳴らさないだけ（ゲームは止めない）。
-/// - 画面は「いまの場面の曲」を [setScene] で伝えるだけ（曲を直接は鳴らさない）。
+/// - 画面は「いまの曲」を [setScene] で伝えるだけ（曲を直接は鳴らさない）。
+///   タブ・画面の行き来では曲を変えない（Phase 4o）。
 class AudioService with WidgetsBindingObserver {
   AudioService({
     required AudioBackend backend,
@@ -62,7 +63,7 @@ class AudioService with WidgetsBindingObserver {
   bool _configured = false;
   BgmTrack? _scene;
 
-  /// 場面の曲より先に探す音源（種族のテーマ・好きな曲など。[MusicCatalog.homeSongs]）
+  /// 場面の曲より先に探す音源（種族のテーマ・好きな曲など。[MusicCatalog.mainSongs]）
   List<String> _prefer = const [];
   final _suspend = <String>{};
 
@@ -214,9 +215,9 @@ class AudioService with WidgetsBindingObserver {
       for (final name in _prefer) {
         target ??= assets[name];
       }
-      for (BgmTrack? t = _scene; t != null && target == null; t = t.fallback) {
-        target = assets[t.file];
-        loop = t.loop;
+      if (target == null) {
+        target = assets[_scene!.file];
+        loop = _scene!.loop;
       }
     }
     final suspended = _suspend.isNotEmpty;

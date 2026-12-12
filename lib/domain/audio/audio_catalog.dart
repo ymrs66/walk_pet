@@ -8,14 +8,8 @@ import 'music_catalog.dart';
 /// （正式音源は m4a、仮音源は wav でもよい）。**正式音源は公開リポジトリに入れない**
 /// （`.gitignore` で除外。ビルドするマシンでだけ置く）。音源がなければ鳴らさないだけ。
 enum BgmTrack {
-  /// 昼のホーム
+  /// メイン BGM（Phase 4o からは、どの画面でもこれ 1 つ。実際の曲は [MusicCatalog.mainSongs]）
   home('bgm_home'),
-
-  /// 夜のホーム（なければ昼のホームを使う）
-  homeNight('bgm_home_night'),
-
-  /// あしあと島
-  island('bgm_island'),
 
   /// 進化・発見の短いジングル（ループしない）
   evolve('bgm_evolve', loop: false);
@@ -23,9 +17,6 @@ enum BgmTrack {
   const BgmTrack(this.file, {this.loop = true});
   final String file;
   final bool loop;
-
-  /// 音源がないときに代わりに使う曲
-  BgmTrack? get fallback => this == homeNight ? home : null;
 }
 
 enum SoundEffect {
@@ -70,14 +61,15 @@ class AudioCatalog {
 @immutable
 class AudioSettings {
   const AudioSettings({
-    this.bgmOn = false,
+    this.bgmOn = true,
     this.bgmVolume = 0.6,
     this.seOn = false,
     this.seVolume = 0.8,
     this.homeSong,
   });
 
-  /// 最初は BGM・SE ともオフ（プレイテストで調整する）
+  /// 最初は BGM だけオン（Build 20 のプレイテストの結果。Phase 4o）。
+  /// 保存した設定があれば、いつもそちらを使う（オフにした人を勝手にオンへ戻さない）
   static const initial = AudioSettings();
 
   final bool bgmOn;
@@ -85,7 +77,7 @@ class AudioSettings {
   final bool seOn;
   final double seVolume;
 
-  /// ホームでかける曲（[SongDef.id]）。null は「キャラクターにおまかせ」
+  /// メイン BGM に選んだ曲（[SongDef.id]）。null は「キャラクターにおまかせ」
   final String? homeSong;
 
   static const keyBgmOn = 'audio_bgm_on';

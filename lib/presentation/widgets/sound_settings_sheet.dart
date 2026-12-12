@@ -73,7 +73,7 @@ class SoundSettingsSheet extends ConsumerWidget {
   }
 }
 
-/// ホームでかける曲：「キャラクターにおまかせ」か、好きな 1 曲
+/// メイン BGM（どの画面でも同じ曲）：「キャラクターにおまかせ」か、好きな 1 曲
 class _HomeSongPicker extends ConsumerWidget {
   const _HomeSongPicker();
 
@@ -95,7 +95,7 @@ class _HomeSongPicker extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('ホームのBGM', style: TextStyle(fontWeight: FontWeight.bold)),
+        const Text('メインBGM', style: TextStyle(fontWeight: FontWeight.bold)),
         RadioGroup<String>(
           groupValue: chosen ?? '',
           onChanged: (v) =>
