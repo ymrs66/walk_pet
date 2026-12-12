@@ -1,0 +1,135 @@
+// 更新テスト用のデータ（test/fixtures/testflight19）を作る。
+// **2351148（2.0.0+19・DB 版 8）のコードの中で**動かす（いまのコードでは動かさない）。手順は README.md
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:walk_pet/data/db/dev_sandbox.dart';
+import 'package:walk_pet/data/db/storage_locations.dart';
+import 'package:walk_pet/data/store/db_game_store.dart';
+import 'package:walk_pet/domain/pets/growth.dart';
+import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
+import 'package:walk_pet/presentation/providers/providers.dart';
+
+import 'db/db_test_support.dart';
+import 'helpers/fake_clock.dart';
+import 'helpers/fake_health_repository.dart';
+import 'helpers/test_harness.dart';
+
+void main() {
+  test('make', () async {
+    final out = Platform.environment['FIXTURE_OUT']!;
+    final clock = FakeClock(DateTime(2026, 12, 1, 9))..install();
+    addTearDown(clock.uninstall);
+    final loc = await tempLocations();
+    final prefs = await preparePrefs({
+      'intro_seen': true,
+      'onboarding_completed': true,
+    });
+    final health = FakeHealthRepository(steps: 0);
+    var c = await createDbContainer(prefs: prefs, health: health, locations: loc);
+    c.listen(stepProvider, (_, _) {});
+    GameActions a() => c.read(gameActionsProvider);
+    DbGameStore s() => c.read(gameStoreProvider) as DbGameStore;
+    String partner() => s().snapshot.growth.id;
+
+    Future<void> day(int steps) async {
+      health.steps = steps ~/ 2;
+      await a().sync(SyncReason.launch);
+      for (var i = 0; i < 4; i++) {
+        await a().touchPet();
+        clock.advance(const Duration(minutes: 3));
+      }
+      clock.advance(const Duration(hours: 5));
+      health.steps = steps;
+      await a().sync(SyncReason.resume);
+      for (final f in ['kinomi', 'ninjin', 'osakana']) {
+        await a().feedPet(f);
+      }
+      await a().markSouvenirsSeen((await a().pendingSouvenirs()).upTo);
+      final g = s().snapshot.growth;
+      if (g.stageSeen != g.stage) await a().markEvolutionSeen(g.id);
+      await a().markAchievementsSeen();
+    }
+
+    Future<void> next() async {
+      await closeDbContainer(c);
+      final d = clock.now;
+      clock.setTo(DateTime(d.year, d.month, d.day + 1, 9));
+      c = await createDbContainer(prefs: prefs, health: health, locations: loc);
+      c.listen(stepProvider, (_, _) {});
+    }
+
+    await a().renamePet('ぴよすけ');
+    for (final n in [8000, 12000, 9000]) {
+      await day(n);
+      await next();
+    }
+    // 早く育てる（段階・分岐は開発用の道筋。値はふつうの範囲）
+    await s().debugSetGrowth(GrowthStage.adult, 'wander');
+    await day(7000);
+    expect(await a().adoptEgg('ashipo', 'てくた'), isNotNull);
+    await next();
+    await day(10000);
+    await s().debugSetGrowth(GrowthStage.adult, 'kake');
+    expect(await a().adoptEgg('arukinoko', 'きのすけ'), isNotNull);
+    await next();
+    await day(11000);
+    await s().debugSetGrowth(GrowthStage.child, null);
+    // 育成枠（5）より多い状態：住人 4 匹
+    for (final x in ['sanpodori', 'ashipo', 'arukinoko', 'ashipo']) {
+      await s().debugAddResident(x);
+    }
+    await a().claimIslandFinds();
+    final gift = s().snapshot.islandItems.keys.toList();
+    for (final id in gift) {
+      await a().useIslandItem(id, partner());
+    }
+    await s().debugAddIslandPoints(60000);
+    await a().markIslandSeen();
+    for (final (id, n) in [
+      ('boost_shoes', 2), ('magic_compass', 1), ('lucky_clover', 1),
+      ('friendship_berry', 2), ('souvenir_bag', 1), ('dream_bell', 1),
+    ]) {
+      await s().debugAddSpecialItem(id, n);
+    }
+    await next();
+    // 広告の履歴：リワード 2 回・インタースティシャル 1 回
+    for (final x in ['s1', 's2']) {
+      for (final e in ['shown', 'dismissed']) {
+        await s().recordAdEvent(sessionId: x, format: 'rewarded', placement: 'home', event: e);
+      }
+      await s().grantAdReward(sessionId: x, foodId: 'mystery_berry');
+    }
+    await s().recordAdEvent(sessionId: 's3', format: 'interstitial', placement: 'inventory_to_home', event: 'shown');
+    await day(5000);
+    await a().useSpecialItem('friendship_berry');
+    await a().useSpecialItem('boost_shoes');
+    await a().useSpecialItem('magic_compass');
+    health.steps = 6200; // 使ったあとに 1,200 歩：途中まで効いている
+    await a().sync(SyncReason.manual);
+    await a().feedPet('mystery_berry'); // ゆめのすがたの途中
+    await closeDbContainer(c);
+
+    // 開発用データ（別のファイル）：ふだんのデータとちがう名前・進み具合
+    final dev = await DevSandbox.open(testDbFactory, loc);
+    await dev.rename('かいはつ');
+    await dev.debugSetGrowth(GrowthStage.light, 'genki');
+    await dev.debugAddResident('fairy');
+    await dev.debugAddSpecialItem('dream_bell', 9);
+    await dev.db.close();
+
+    final devLoc = DevSandbox.locationsFor(loc);
+    void copy(StorageLocations l, String dir) {
+      Directory(p.join(dir, 'no_backup')).createSync(recursive: true);
+      File(l.gameDbPath).copySync(p.join(dir, 'walkpet.db'));
+      File(l.healthDbPath).copySync(p.join(dir, 'no_backup', 'walkpet_health.db'));
+    }
+    copy(loc, out);
+    copy(devLoc, p.join(out, 'dev_sandbox'));
+    File(p.join(out, 'prefs.json')).writeAsStringSync(
+      const JsonEncoder.withIndent('  ').convert({for (final k in prefs.getKeys()) k: prefs.get(k)}),
+    );
+  });
+}
