@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import '../../../core/config/ad_config.dart';
+import '../../../domain/services/ads_bootstrap_service.dart';
 
 /// 画面の下に固定するアンカー型アダプティブバナー（Phase 1b-Ads）。
 ///
@@ -61,7 +62,8 @@ class _AnchoredBannerAdState extends State<AnchoredBannerAd> {
     final size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
       width,
     );
-    if (!mounted || size == null) return;
+    // ほかの 2 形式と同じく、要求の直前にも同意の判定を確かめる
+    if (!mounted || size == null || !AdsBootstrapService.isInitialized) return;
     _ad?.dispose();
     setState(() {
       _ad = null;

@@ -81,20 +81,6 @@ void refreshAdsAfterConsentChange(
   if (interstitial is InterstitialAdManager) interstitial.load();
 }
 
-/// インタースティシャルの表示候補を試すスイッチ（開発メニュー。最初はオフ・保存しない）
-final interstitialTrialSwitchProvider = StateProvider<bool>((ref) => false);
-
-/// 候補（[InterstitialCandidate]）で動かすか。特殊アイテムの広告と同じ条件：
-/// 開発機能のあるビルド ＋ 開発用データ ＋ テスト広告のときだけ
-final interstitialTrialProvider = Provider<bool>(
-  (ref) =>
-      ref.watch(interstitialTrialSwitchProvider) &&
-      ref.watch(specialAdRewardsEnabledProvider),
-);
-
-/// 候補の直近の結果（開発メニューに出す）
-final interstitialTrialResultProvider = StateProvider<String?>((ref) => null);
-
 final interstitialControllerProvider = Provider<InterstitialController>(
   (ref) => InterstitialController(
     store: ref.watch(gameStoreProvider),

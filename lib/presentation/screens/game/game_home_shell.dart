@@ -57,39 +57,25 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
   int _tab = 0;
   DateTime? _fedAtWhenOpened;
 
-  /// いまのタブを開いたとき、今回の利用が始まってからどれだけたっていたか（候補の試し用）
-  Duration _openedAt = Duration.zero;
-
   void _select(int i) {
     final from = _tab;
     setState(() => _tab = i);
-    if (ref.read(interstitialTrialProvider)) {
-      _tryCandidate(from, i);
-      return;
-    }
     if (i == _inventory) {
       _fedAtWhenOpened = ref.read(gameStateProvider).lastFedAt;
     }
     // もちものでごはんをあげてからホームに戻ったとき：条件を満たせばインタースティシャル
-    // （回数・間隔の上限は従来どおり。進化の演出中・演出待ちは出さない）
+    // （条件は AdPolicy。進化の演出中・演出待ちは出さない）。
+    // **全画面広告を出すのはここだけ**。遊びやすさのため、ほかの画面には広げない（報告書 107）
     if (from == _inventory && i == 0) {
       final fed = ref.read(gameStateProvider).lastFedAt;
-      if (fed != null && fed != _fedAtWhenOpened) _maybeShowInterstitial(from);
+      if (fed != null && fed != _fedAtWhenOpened) _maybeShowInterstitial();
     }
   }
 
-  static const _placements = [
-    'home',
-    'island_to_home',
-    'inventory_to_home',
-    'zukan_to_home',
-    'records_to_home',
-  ];
-
-  Future<AdBlock?> _maybeShowInterstitial(int from) => ref
+  Future<AdBlock?> _maybeShowInterstitial() => ref
       .read(interstitialControllerProvider)
       .maybeShow(
-        placement: _placements[from],
+        placement: 'inventory_to_home',
         screenBusy:
             evolutionShowing.value ||
             islandRevealShowing.value ||
@@ -100,26 +86,6 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
                 AppLifecycleState.resumed &&
             !evolutionShowing.value,
       );
-
-  /// 表示場所の候補（[InterstitialCandidate]。開発用データ ＋ テスト広告だけ）：
-  /// 20 秒以上見た画面からホームに戻ったとき。見た時間に、アプリを離れていた間は含めない
-  Future<void> _tryCandidate(int from, int to) async {
-    final usage = ref.read(adUsageTrackerProvider).usage;
-    final now = AppClock.now().difference(usage.sessionStart);
-    final stay = now - _openedAt;
-    _openedAt = now;
-    if (from == 0 || from == to) return;
-    final result = ref.read(interstitialTrialResultProvider.notifier);
-    if (!InterstitialCandidate.stayedEnough(stay)) {
-      result.state = '${_placements[from]}：出さない（見た時間 ${stay.inSeconds} 秒）';
-      return;
-    }
-    await ref.read(interstitialControllerProvider).recordAction();
-    if (to != 0 || !mounted || _tab != 0) return;
-    final block = await _maybeShowInterstitial(from);
-    result.state =
-        '${_placements[from]}：${block == null ? '出した' : '出さない（${block.name}）'}';
-  }
 
   /// いまの場面の BGM（Phase 4c）。ホーム（夜は夜の曲）・しまで切り替え、ほかのタブでは前の曲を続ける
   BgmTrack? _scene;

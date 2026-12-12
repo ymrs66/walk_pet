@@ -375,27 +375,10 @@ class DevMenuScreen extends ConsumerWidget {
                 '広告：${AdConfig.adsEnabled ? '有効' : '無効（この動作モードでは表示しない）'}　'
                 'テスト広告：${AdConfig.useTestAds ? 'はい（テスト用 ID）' : 'いいえ（本番 ID）'}',
               ),
-              SwitchListTile(
-                key: const Key('dev-interstitial-trial'),
-                contentPadding: EdgeInsets.zero,
-                title: const Text('全画面広告の表示候補を試す（テスト広告）'),
-                subtitle: Text(
-                  '20 秒以上見た画面からホームに戻ったとき。操作時間が合計 5 分から 1 回、'
-                  '合計 20 分・前回から 30 分で 2 回目（1 日 2 回まで）\n'
-                  '今日の操作時間：${_mmss(ref.read(adUsageTrackerProvider).usage.playToday)}\n'
-                  '直近：${ref.watch(interstitialTrialResultProvider) ?? 'なし'}',
-                  style: const TextStyle(fontSize: 12),
-                ),
-                value: ref.watch(interstitialTrialProvider),
-                onChanged: ref.watch(specialAdRewardsEnabledProvider)
-                    ? (v) =>
-                          ref
-                                  .read(
-                                    interstitialTrialSwitchProvider.notifier,
-                                  )
-                                  .state =
-                              v
-                    : null,
+              Text(
+                '今日の操作時間：${_mmss(ref.read(adUsageTrackerProvider).usage.playToday)}'
+                '（全画面広告は 5 分から 1 回、20 分から 2 回目）',
+                style: const TextStyle(fontSize: 12),
               ),
               const SizedBox(height: 24),
             ],

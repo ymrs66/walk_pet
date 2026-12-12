@@ -1,4 +1,4 @@
-// インタースティシャルの表示場所の候補（報告書 104 §4）。採用前の見積もりと、試す仕組み
+// インタースティシャルが出る回数の見積もりと、出す場所（報告書 106・107）
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,13 +15,13 @@ import '../helpers/fake_health_repository.dart';
 import '../helpers/test_harness.dart';
 
 /// 1 回の行動：その画面にいた秒数と、した操作
-typedef Step = ({String screen, int sec, int feeds, int claims});
+typedef Step = ({String screen, int sec, int feeds});
 
-Step at(String screen, int sec, {int feeds = 0, int claims = 0}) =>
-    (screen: screen, sec: sec, feeds: feeds, claims: claims);
+Step at(String screen, int sec, {int feeds = 0}) =>
+    (screen: screen, sec: sec, feeds: feeds);
 
 /// 1 日ぶんの使い方（1 行が 1 回の起動）を流して、広告が出る回数を数える
-int simulate(List<List<Step>> day, {required bool candidate}) {
+int simulate(List<List<Step>> day) {
   const policy = AdPolicy();
   var now = DateTime(2026, 12, 12, 7);
   var actions = 0, shown = 0, opens = 10;
@@ -30,12 +30,9 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
   for (final session in day) {
     opens++;
     final start = now;
-    var from = 'home', fed = false, stay = 0;
+    var from = 'home', fed = false;
     for (final s in session) {
       if (s.screen == 'home' && from != 'home') {
-        final try_ = candidate
-            ? InterstitialCandidate.stayedEnough(Duration(seconds: stay))
-            : from == 'inventory' && fed;
         final block = policy.checkInterstitial(
           now: now,
           usage: AdUsage(
@@ -54,7 +51,7 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
           screenBusy: false,
           loaded: true,
         );
-        if (try_ && block == null) {
+        if (from == 'inventory' && fed && block == null) {
           shown++;
           actions = 0;
           last = now;
@@ -63,13 +60,8 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
       now = now.add(Duration(seconds: s.sec));
       play += Duration(seconds: s.sec); // 多めに見て、全部を操作時間とする
       from = s.screen;
-      stay = s.sec;
       fed = s.feeds > 0;
-      if (s.screen == 'inventory' || candidate) actions += s.feeds;
-      if (candidate) {
-        actions += s.claims;
-        if (s.screen != 'home' && s.sec >= 20) actions++;
-      }
+      if (s.screen == 'inventory') actions += s.feeds;
     }
     now = now.add(const Duration(hours: 3));
   }
@@ -77,10 +69,10 @@ int simulate(List<List<Step>> day, {required bool candidate}) {
 }
 
 void main() {
-  test('見積もり：短い利用・タブの連打では出ない。ふつうは 1 回、長く遊ぶ日だけ 2 回', () {
+  test('見積もり：短い利用・タブの連打では出ない。ふつうは 1 回まで、長く遊ぶ日だけ 2 回', () {
     final quick = [
       for (var i = 0; i < 4; i++)
-        [at('home', 15, feeds: 1), at('island', 10, claims: 1), at('home', 5)],
+        [at('home', 15, feeds: 1), at('island', 10), at('home', 5)],
     ];
     final tapping = [
       [
@@ -94,7 +86,7 @@ void main() {
       for (var i = 0; i < 3; i++)
         [
           at('home', 40, feeds: 1),
-          at('island', 45, claims: 1),
+          at('island', 45),
           at('home', 20),
           at('zukan', 30),
           at('home', 15),
@@ -109,7 +101,7 @@ void main() {
         [
           at('home', 60, feeds: 2),
           for (var k = 0; k < 4; k++) ...[
-            at('island', 60, claims: 1),
+            at('island', 60),
             at('home', 60),
             at('zukan', 60),
             at('home', 30),
@@ -126,29 +118,23 @@ void main() {
         'もちもので ごはん 3 回': bagUser,
         '長く遊ぶ 5 回': long,
       }.entries)
-        e.key: (
-          simulate(e.value, candidate: false),
-          simulate(e.value, candidate: true),
-        ),
+        e.key: simulate(e.value),
     };
     printOnFailure('$result');
     expect(result, {
-      '短い確認 4 回': (0, 0),
-      'タブの連打': (0, 0),
-      'ふつう 3 回': (0, 1),
-      'もちもので ごはん 3 回': (1, 1),
-      '長く遊ぶ 5 回': (2, 2),
+      '短い確認 4 回': 0,
+      'タブの連打': 0,
+      'ふつう 3 回': 0,
+      'もちもので ごはん 3 回': 1,
+      '長く遊ぶ 5 回': 2,
     });
   });
 
-  group('試す仕組み', () {
+  group('出す場所', () {
     late _Recorder rec;
     late DateTime now;
 
-    Future<ProviderContainer> open(
-      WidgetTester t, {
-      required bool trial,
-    }) async {
+    Future<void> open(WidgetTester t) async {
       now = DateTime(2026, 12, 12, 12);
       AppClock.setForTesting(() => now);
       addTearDown(AppClock.reset);
@@ -177,7 +163,6 @@ void main() {
           petsProvider.overrideWithValue(const [pet]),
           growthSupportedProvider.overrideWithValue(true),
           boostsProvider.overrideWithValue(const []),
-          if (trial) interstitialTrialProvider.overrideWithValue(true),
           interstitialControllerProvider.overrideWith(
             (ref) => rec = _Recorder(
               store: ref.watch(gameStoreProvider),
@@ -206,7 +191,6 @@ void main() {
         ),
       );
       await t.pump(const Duration(milliseconds: 50));
-      return c;
     }
 
     Future<void> visit(WidgetTester t, String tab, int sec) async {
@@ -217,42 +201,13 @@ void main() {
       await t.pump(const Duration(milliseconds: 50));
     }
 
-    testWidgets('オフ（通常）：図鑑・しま・きろくから戻っても、広告の判定をしない', (t) async {
-      await open(t, trial: false);
+    testWidgets('図鑑・しま・きろく・ごはんをあげていないもちものから戻っても、広告の判定をしない', (t) async {
+      await open(t);
       for (final tab in ['図鑑', 'しま', 'きろく', 'もちもの']) {
         await visit(t, tab, 60);
       }
       expect(rec.placements, isEmpty);
       expect(rec.actions, 0);
-    });
-
-    testWidgets('オン：20 秒以上見た画面から戻ったときだけ判定する', (t) async {
-      final c = await open(t, trial: true);
-      for (final tab in ['図鑑', 'しま', 'きろく', 'もちもの']) {
-        await visit(t, tab, 19);
-      }
-      expect(rec.placements, isEmpty);
-      for (final tab in ['図鑑', 'しま', 'きろく', 'もちもの']) {
-        await visit(t, tab, 20);
-      }
-      expect(rec.placements, [
-        'zukan_to_home',
-        'island_to_home',
-        'records_to_home',
-        'inventory_to_home',
-      ]);
-      expect(rec.actions, 4);
-      expect(
-        c.read(interstitialTrialResultProvider),
-        'inventory_to_home：出さない（disabled）',
-      );
-    });
-
-    test('スイッチを入れても、開発用データでなければ動かない', () async {
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
-      c.read(interstitialTrialSwitchProvider.notifier).state = true;
-      expect(c.read(interstitialTrialProvider), isFalse);
     });
   });
 }

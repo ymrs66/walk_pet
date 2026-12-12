@@ -482,7 +482,7 @@ String? rewardFlowMessage(RewardFlowResult result) {
     case RewardFlowStatus.limitReached:
       return 'きょうの動画はここまで（1日${RewardedAdLimiter.dailyLimit}回）。またあしたね！';
     case RewardFlowStatus.notReady:
-      return '動画を準備しています…少し待ってからもう一度お試しください';
+      return 'いまは動画を見られません。少し待ってからもう一度お試しください';
     case RewardFlowStatus.cancelled:
       return '最後まで見ると食材がもらえます（回数は減っていません）';
     case RewardFlowStatus.failed:

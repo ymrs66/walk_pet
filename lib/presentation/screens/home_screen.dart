@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/step_state.dart' as models;
@@ -88,10 +90,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }
 
   Future<void> _onResumed() async {
+    unawaited(_stopAdsIfMovedToEurope());
     // 30秒以内の再実行は省略される（日付が変わった・前回失敗した場合は省略しない）
     final result = await _sync(SyncReason.resume);
     if (result != null && mounted) _showFormExpiredIfNeeded(result);
     await _showSouvenirsIfAny();
+  }
+
+  Future<void> _stopAdsIfMovedToEurope() async {
+    if (!await AdsBootstrapService.stopIfMovedToEurope() || !mounted) return;
+    refreshAdsAfterConsentChange(
+      ref.read(rewardedShowerProvider),
+      ref.read(interstitialShowerProvider),
+      false,
+    );
   }
 
   bool _showingSouvenirs = false;

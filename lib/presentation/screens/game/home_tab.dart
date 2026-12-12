@@ -327,9 +327,6 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     final ok = await ref.read(gameActionsProvider).feedPet(foodId);
     if (!mounted) return;
     if (ok) {
-      if (ref.read(interstitialTrialProvider)) {
-        ref.read(interstitialControllerProvider).recordAction();
-      }
       // 好み（Phase 4）：だいすきは大よろこび。にがてでも食べる（なかよし度は必ず増える）
       final normalFood = food != null && food.kind == FoodKind.normal;
       final taste = normalFood

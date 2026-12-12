@@ -205,7 +205,37 @@ void main() {
     expect((r.store! as DbGameStore).snapshot.totalSteps, 8765);
   });
 
-  test('使いかけのどうぐは 1 個に戻し、未受け取りの島のおみやげも入れる（受け取りずみは入れない）', () async {
+  test('ファイルが壊れていても、いまのデータは 1 バイトも変えない・旧データにも戻さない', () async {
+    final s = await playedPhone();
+    await s.db.close();
+    final game = File(oldPhone.gameDbPath);
+    final before = await game.readAsBytes();
+    final f = File(oldPhone.transferPath!);
+    await f.parent.create(recursive: true);
+    for (final broken in ['', 'こわれた', '{"format":1,"pets":[{}]}', '[]']) {
+      await f.writeAsString(broken);
+      final r = await StorageBootstrap.start(
+        factory: testDbFactory,
+        locations: oldPhone,
+        prefs: await preparePrefs({LegacyKeys.schemaVersion: 2}),
+      );
+      expect(r.mode, StorageMode.database);
+      await r.db!.close();
+      expect(await game.readAsBytes(), before, reason: broken);
+    }
+  });
+
+  test('データベースが読めないときも、引き継ぎファイルで上書きしない', () async {
+    await backupAndRestore(await playedPhone());
+    final game = File(newPhone.gameDbPath);
+    await game.writeAsString('これはデータベースではない' * 100);
+    final before = await game.readAsBytes();
+    final r = await start(newPhone, {LegacyKeys.schemaVersion: 2});
+    expect(r.mode, StorageMode.recovery);
+    expect(await game.readAsBytes(), before);
+  });
+
+  test('効きはじめたどうぐは戻さず（くり返し得をしない）、まだ効いていない物だけ 1 個に戻す。未受け取りの島のおみやげも入れる（受け取りずみは入れない）', () async {
     final s = await playedPhone();
     final special = Map.of(s.snapshot.specialItems);
     await s.db.write('p', (w) async {
@@ -227,13 +257,17 @@ void main() {
           'claimed_at': claimed,
         });
       }
-      for (final (item, ended) in [('tool_on', null), ('tool_done', 'x')]) {
+      for (final (item, used, ended) in [
+        ('tool_new', 0, null),
+        ('tool_on', 4321, null),
+        ('tool_done', 4321, 'x'),
+      ]) {
         await t.insert('item_boosts', {
           'item_id': item,
           'effect': item,
           'start_date': '2026-12-09',
           'total': 5000,
-          'used': 4321,
+          'used': used,
           'rate': 50,
           'started_at': 'x',
           'ended_at': ended,
@@ -242,7 +276,7 @@ void main() {
     });
     final d = (await s.db.read(TransferFile.build)).value!;
     expect((d['island_items'] as Map)['find_shell'], 3);
-    expect(d['special_items'], {...special, 'gift_x': 1, 'tool_on': 1});
+    expect(d['special_items'], {...special, 'gift_x': 1, 'tool_new': 1});
     expect(jsonEncode(d), isNot(contains('4321')));
   });
 

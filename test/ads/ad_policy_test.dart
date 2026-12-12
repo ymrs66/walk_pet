@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/core/config/ad_config.dart';
 import 'package:walk_pet/data/datasources/local_datasource.dart';
@@ -12,7 +14,10 @@ import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/data/store/legacy_game_store.dart';
 import 'package:walk_pet/domain/services/ad_policy.dart';
 import 'package:walk_pet/domain/services/ad_reward_controller.dart';
+import 'package:walk_pet/domain/services/ad_service.dart';
 import 'package:walk_pet/domain/services/ads_bootstrap_service.dart';
+import 'package:walk_pet/domain/services/eu_region.dart';
+import 'package:walk_pet/domain/services/interstitial_ad_manager.dart';
 import 'package:walk_pet/domain/services/interstitial_controller.dart';
 import 'package:walk_pet/domain/services/rewarded_ad_limiter.dart';
 import 'package:walk_pet/domain/services/rewarded_reward_flow.dart';
@@ -602,6 +607,7 @@ void main() {
   });
 
   group('同意（UMP）と SDK の初期化の順番', () {
+    setUp(preparePrefs);
     test('同意 → 確認 → ATT → 初期化。同意を取れなければ広告を要求しない（ゲームは続く）', () async {
       final log = <String>[];
       final ok = FakeConsent(can: true, log: log);
@@ -644,6 +650,165 @@ void main() {
         ),
         isFalse,
       );
+    });
+
+    group('同意の状態を確かめられなければ、地域に関係なく広告を要求しない', () {
+      setUp(() async {
+        await preparePrefs();
+        AdsBootstrapService.debugReset();
+      });
+      tearDown(AdsBootstrapService.debugReset);
+
+      test('判定の表（canRequestAds が true でも、それだけでは決めない）', () {
+        const ok = ConsentUpdate.ok, off = ConsentUpdate.offline;
+        const bad = ConsentUpdate.misconfigured;
+        const obtained = ConsentStatus.obtained;
+        const none = ConsentStatus.notRequired;
+        final cases = <(ConsentUpdate, ConsentStatus, String?, bool, bool)>[
+          // 更新, 状態, 前に確かめた状態, 欧州かも, 要求するか
+          (ok, obtained, null, true, true),
+          (ok, obtained, null, false, true),
+          (ok, none, null, false, true),
+          (ok, none, null, true, true), // UMP の正常な判定を優先する
+          (ok, ConsentStatus.required, null, true, false),
+          (ok, ConsentStatus.required, 'obtained', false, false), // 期限切れなど
+          (ok, ConsentStatus.unknown, null, false, false),
+          // 設定の不備：日本でも、前の状態があっても、要求しない
+          for (final s in ConsentStatus.values)
+            for (final eu in [true, false]) (bad, s, s.name, eu, false),
+          // 通信の失敗・時間切れ
+          (off, ConsentStatus.unknown, null, false, false), // はじめての起動
+          (off, none, null, false, false),
+          (off, obtained, 'obtained', true, true),
+          (off, obtained, 'obtained', false, true),
+          (off, none, 'notRequired', false, true),
+          (off, none, 'notRequired', true, false), // 欧州へ移動したかもしれない
+          (off, none, 'obtained', false, false), // 食いちがい
+          (off, ConsentStatus.required, 'obtained', false, false),
+        ];
+        for (final (update, status, previous, eu, want) in cases) {
+          for (final can in [true, false]) {
+            expect(
+              AdsBootstrapService.decide(
+                canRequestAds: can,
+                update: update,
+                status: status,
+                previous: previous,
+                maybeEurope: eu,
+              ),
+              can && want,
+              reason: '$update $status 前=$previous 欧州=$eu can=$can',
+            );
+          }
+        }
+      });
+
+      test('エラーの番号：通信の失敗と分かる物だけ offline。ほかは設定の不備として扱う', () {
+        ConsentUpdate android(int c) => UmpAdConsent.updateError(c, isIOS: false);
+        ConsentUpdate ios(int c) => UmpAdConsent.updateError(c, isIOS: true);
+        expect([2, 4].map(android).toSet(), {ConsentUpdate.offline});
+        expect(
+          [0, 1, 3, 5, 99].map(android).toSet(),
+          {ConsentUpdate.misconfigured},
+        );
+        expect(ios(3), ConsentUpdate.offline);
+        expect(
+          [0, 1, 2, 4, 99].map(ios).toSet(),
+          {ConsentUpdate.misconfigured},
+        );
+      });
+
+      test('次の起動：成功 → 通信の失敗では前の状態を使う。設定の不備がはさまると使わない', () async {
+        AdsBootstrapService.looksEuropean = () => false;
+        Future<bool> launch(ConsentUpdate u) => AdsBootstrapService.prepare(
+          consent: FakeConsent(can: true, log: [], update: u),
+          initSdk: () async {},
+        );
+        expect(await launch(ConsentUpdate.offline), isFalse);
+        expect(await launch(ConsentUpdate.ok), isTrue);
+        expect(await launch(ConsentUpdate.offline), isTrue);
+        expect(await launch(ConsentUpdate.misconfigured), isFalse);
+        expect(await launch(ConsentUpdate.offline), isFalse);
+      });
+
+      test('要求しないときは、ATT も SDK の初期化もしない', () async {
+        final log = <String>[];
+        await AdsBootstrapService.prepare(
+          consent: FakeConsent(
+            can: true,
+            log: [],
+            update: ConsentUpdate.misconfigured,
+          ),
+          beforeInit: () async => log.add('att'),
+          initSdk: () async => log.add('init'),
+        );
+        expect(log, isEmpty);
+      });
+
+      test('設定の「プライバシー設定」を閉じた後も、同じ判定を通る', () async {
+        AdsBootstrapService.consent = FakeConsent(
+          can: true,
+          log: [],
+          update: ConsentUpdate.misconfigured,
+        );
+        await AdsBootstrapService.debugPrepare();
+        expect(await AdsBootstrapService.showPrivacyOptions(), isFalse);
+        expect(AdsBootstrapService.adsAllowed.value, isFalse);
+      });
+
+      test('バナー・動画・全画面広告：SDK に広告を頼む場所は 3 つだけで、どれも判定を通る', () {
+        final calls = <String>[];
+        for (final f in Directory('lib').listSync(recursive: true)) {
+          if (f is! File || !f.path.endsWith('.dart')) continue;
+          final s = f.readAsStringSync();
+          if (RegExp(r'RewardedAd\.load\(|InterstitialAd\.load\(|\bBannerAd\(|AppOpenAd|NativeAd\(')
+              .hasMatch(s)) {
+            calls.add(f.uri.pathSegments.last);
+          }
+        }
+        expect(calls.toSet(), {
+          'ad_service.dart',
+          'interstitial_ad_manager.dart',
+          'anchored_banner_ad.dart',
+        });
+        // 判定が false のとき、読み込みは SDK を呼ばずに戻る（呼べば例外になる）
+        AdsBootstrapService.debugReset();
+        AdService().loadRewarded();
+        InterstitialAdManager('x').load();
+      });
+
+      test('使っている間に欧州へ移動：答えていなければ止める。日本のままなら止めない', () async {
+        final consent = FakeConsent(can: true, log: []);
+        AdsBootstrapService.consent = consent;
+        AdsBootstrapService.looksEuropean = () => false;
+        await AdsBootstrapService.debugPrepare();
+        expect(AdsBootstrapService.adsAllowed.value, isTrue);
+        expect(await AdsBootstrapService.stopIfMovedToEurope(), isFalse);
+        AdsBootstrapService.looksEuropean = () => true;
+        consent.state = ConsentStatus.obtained;
+        expect(await AdsBootstrapService.stopIfMovedToEurope(), isFalse);
+        consent.state = ConsentStatus.notRequired; // 日本で確かめた結果
+        expect(await AdsBootstrapService.stopIfMovedToEurope(), isTrue);
+        expect(AdsBootstrapService.adsAllowed.value, isFalse);
+        expect(AdsBootstrapService.isInitialized, isFalse);
+      });
+
+      test('端末の設定からの見分け方', () {
+        bool m(String? c, int minutes) => EuRegion.maybe(
+          country: c,
+          utcOffset: Duration(minutes: minutes),
+        );
+        expect(EuRegion.countries.length, 32 + 7);
+        expect(m('JP', 540), isFalse);
+        expect(m('US', -300), isFalse);
+        expect(m('IN', 330), isFalse);
+        expect(m(null, 540), isFalse);
+        expect(m('DE', 540), isTrue, reason: '欧州の人が日本に来た');
+        expect(m('gb', 540), isTrue);
+        for (final o in [-60, 0, 60, 120, 180]) {
+          expect(m('JP', o), isTrue, reason: '日本の人が欧州へ行った');
+        }
+      });
     });
 
     testWidgets('同意の画面を 1 分以上読んでいても、途中で切らない', (tester) async {
@@ -801,7 +966,15 @@ class FakeConsent implements AdConsent {
     this.gatherFails = false,
     this.hang = false,
     this.reading = Duration.zero,
+    this.state = ConsentStatus.notRequired,
+    this.update = ConsentUpdate.ok,
   });
+
+  ConsentStatus state;
+  final ConsentUpdate update;
+
+  @override
+  Future<ConsentStatus> status() async => state;
 
   final bool can;
   final List<String> log;
@@ -810,11 +983,12 @@ class FakeConsent implements AdConsent {
   final Duration reading;
 
   @override
-  Future<void> gather() async {
+  Future<ConsentUpdate> gather() async {
     log.add('gather');
     if (hang) await Completer<void>().future;
     if (reading > Duration.zero) await Future<void>.delayed(reading);
     if (gatherFails) throw Exception('form error');
+    return update;
   }
 
   @override

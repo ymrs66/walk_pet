@@ -21,4 +21,9 @@ class BuildFlags {
   static bool get consentTestEea =>
       devTools &&
       const String.fromEnvironment('WALKPET_CONSENT_TEST') == 'eea';
+
+  /// 同じく「同意のいらない地域にいる」ことにする（`=other`）
+  static bool get consentTestOther =>
+      devTools &&
+      const String.fromEnvironment('WALKPET_CONSENT_TEST') == 'other';
 }

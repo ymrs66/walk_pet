@@ -102,8 +102,12 @@ class TransferFile {
       add('island_items', r['material_id'] as String, r['count'] as int);
       add('special_items', r['gift_item'] as String?, 1);
     }
-    // 使いかけのどうぐは、使った歩数を残さず、新しい 1 個として戻す
-    for (final r in await t.query('item_boosts', where: 'ended_at IS NULL')) {
+    // 使いはじめたばかりで、まだ 1 歩も効いていないどうぐだけ 1 個に戻す。
+    // 少しでも効いた物は戻さない（保存と復元をくり返して、効果を何度も得られないように）
+    for (final r in await t.query(
+      'item_boosts',
+      where: 'ended_at IS NULL AND used = 0',
+    )) {
       add('special_items', r['item_id'] as String, 1);
     }
     final synced = meta['ledger_synced_through'] as String?;
