@@ -126,6 +126,7 @@ class GameDatabase {
             ...DbSchema.gameV9,
             ...DbSchema.gameV10,
             ...DbSchema.gameV11,
+            ...DbSchema.gameV12,
           ]) {
             await db.execute(sql);
           }
@@ -185,6 +186,11 @@ class GameDatabase {
           }
           if (oldVersion < 11) {
             for (final sql in DbSchema.gameV11) {
+              await db.execute(sql);
+            }
+          }
+          if (oldVersion < 12) {
+            for (final sql in DbSchema.gameV12) {
               await db.execute(sql);
             }
           }
@@ -471,6 +477,7 @@ class GameDatabase {
         // 付与記録を消したので、おみやげの表示済みの位置も最初から
         'souvenir_seen_rowid': null,
         'island_points': 0,
+        'daily_rule_from': today,
       });
     });
   }

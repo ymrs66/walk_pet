@@ -450,6 +450,7 @@ void main() {
       ]) {
         await raw.execute('ALTER TABLE $t DROP COLUMN $col');
       }
+      await dropGameV12(raw);
       await raw.execute('PRAGMA user_version = 10');
       await raw.close();
       c = await createDbContainer(prefs: prefs, health: health, locations: loc);

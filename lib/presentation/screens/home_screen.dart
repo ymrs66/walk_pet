@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/step_state.dart' as models;
 import '../../data/models/streak_state.dart';
 import '../../data/models/health_permission_status.dart';
+import '../../core/clock.dart';
 import '../../core/config/debug_config.dart';
 import '../../core/config/ad_config.dart';
 import '../../domain/services/ads_bootstrap_service.dart';
@@ -54,6 +55,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     ref.read(adUsageTrackerProvider).onLaunch();
+    _watchMidnight();
     Future.microtask(() async {
       // 変身期限・権限・歩数・連続記録・報酬をまとめて同期（Phase 1a 手順5）
       final result = await _sync(SyncReason.launch);
@@ -86,7 +88,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (state == AppLifecycleState.resumed) {
       tracker.onResumed();
       _onResumed();
+      _watchMidnight();
+    } else if (state == AppLifecycleState.paused) {
+      _midnight?.cancel();
     }
+  }
+
+  Timer? _midnight;
+
+  /// 開いたまま 0 時を過ぎたら、1 回だけ同期して新しい日に切り替える（Phase 6-5）
+  void _watchMidnight() {
+    _midnight?.cancel();
+    final now = AppClock.now();
+    final next = DateTime(now.year, now.month, now.day + 1);
+    _midnight = Timer(
+      next.difference(now) + const Duration(seconds: 1),
+      () async {
+        if (!mounted) return;
+        _watchMidnight();
+        await _onResumed();
+      },
+    );
   }
 
   Future<void> _onResumed() async {
@@ -190,6 +212,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
 
   @override
   void dispose() {
+    _midnight?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

@@ -8,6 +8,7 @@ import 'package:walk_pet/data/db/db_schema.dart';
 import 'package:walk_pet/data/db/game_database.dart';
 import 'package:walk_pet/data/db/game_db_reader.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
+import 'package:walk_pet/data/models/step_state.dart';
 import 'package:walk_pet/data/repositories/game_repository.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/data/store/step_ledger.dart';
@@ -47,74 +48,41 @@ void main() {
   int total() => c.read(totalStepsProvider);
   Future<int> energy() => GameDbReader.readEnergyTotal(db().reader);
 
-  group('取得と補完', () {
-    test('開かなかった日：今日を先に取り、その後で開かなかった日を取り直す', () async {
+  group('当日に確認した分だけ（Phase 6-5）', () {
+    test('開かなかった日：歩数を取りに行かない・台帳に入れない', () async {
       health.setSuccess(1000);
       await sync();
-      // 12/2〜12/4 は開かなかった（ヘルスケアには記録がある）
       health.history.addAll({day(2): 2000, day(3): 0, day(4): 4000});
       clock.setTo(DateTime(2026, 12, 5, 9));
       health.setSuccess(500);
-      health.rangeCalls.clear();
       final before = health.getTodayStepsCalls;
       await sync();
       expect(health.getTodayStepsCalls, before + 1, reason: '今日は 1 回');
-      expect(health.rangeCalls.take(3), [
-        day(4),
-        day(3),
-        day(2),
-      ], reason: '取得していない日を新しい順に');
-      expect((await row(day(3)))!['steps'], 0, reason: '本当に 0 歩の日は 0 として記録');
-      expect((await row(day(3)))!['status'], isNot('failed'));
-      expect(total(), 1000 + 2000 + 0 + 4000 + 500);
+      expect(health.rangeCalls, isEmpty);
+      final rows = await db().reader.query('$h.step_days');
+      expect(rows.map((r) => r['local_date']).toSet(), {day(1), day(5)});
+      expect(total(), 1500);
     });
 
-    test(
-      '31 日を超えて開かなかった：1 回の同期は 31 日（今日＋30 日）まで。残りは次の同期で続きから（飛ばさない）',
-      () async {
-        health.setSuccess(100);
-        await sync();
-        for (var i = 1; i <= 45; i++) {
-          final d = DateTime(2026, 12, 1 + i);
-          health.history[GameDatabase.dateString(d)] = 10;
-        }
-        clock.setTo(DateTime(2027, 1, 16, 9)); // 46 日後
-        health.setSuccess(7);
-        health.rangeCalls.clear();
-        await sync();
-        expect(health.rangeCalls.length, StepLedger.maxDaysPerSync - 1);
-        expect(health.rangeCalls.first, '2027-01-15');
-        final firstTotal = total();
-        health.rangeCalls.clear();
-        await sync(SyncReason.manual);
-        // 残りの古い日（12/2〜12/16）を取得。その後、まだ確定していない日を取り直す
-        expect(health.rangeCalls.take(15).toSet(), {
-          for (var d = 2; d <= 16; d++) day(d),
-        });
-        expect(total(), greaterThan(firstTotal));
-        expect(total(), 100 + 45 * 10 + 7);
-        // 台帳を始めた日から今日まで、取得していない日は残っていない
-        final rows = await db().reader.query('$h.step_days');
-        expect(rows.length, 47);
-      },
-    );
-
-    test('取得に失敗した日は「失敗」として残し（0 歩にしない）、次の同期で取り直す', () async {
-      health.setSuccess(100);
+    test('取得に失敗した日は「失敗」として残し（0 歩にしない）、同じ日の次の同期で取り直す', () async {
+      health.setFailure();
       await sync();
-      health.history[day(2)] = 2500;
-      health.failingDates.add(day(2));
-      clock.setTo(DateTime(2026, 12, 3, 9));
-      health.setSuccess(300);
-      await sync();
-      final failed = await row(day(2));
+      final failed = await row(day(1));
       expect(failed!['steps'], isNull);
       expect(failed['status'], 'failed');
-      expect(total(), 400);
-      health.failingDates.clear();
+      expect(total(), 0);
+      health.setSuccess(2500);
       await sync(SyncReason.manual);
-      expect((await row(day(2)))!['steps'], 2500);
-      expect(total(), 2900);
+      expect((await row(day(1)))!['steps'], 2500);
+      expect((await row(day(1)))!['status'], 'open');
+      expect(total(), 2500);
+    });
+
+    test('本当に 0 歩の日は 0 として記録（失敗と区別する）', () async {
+      health.setSuccess(0);
+      await sync();
+      final r = await row(day(1));
+      expect((r!['steps'], r['status']), (0, 'open'));
     });
 
     test('取得に失敗しても、前に取れた値を残す（表示も記録も 0 にしない）', () async {
@@ -126,93 +94,31 @@ void main() {
       expect(total(), 3000);
     });
 
-    test('取得に失敗し続ける古い日は、10 回・7 日より古ければあきらめる（他の日の取得を妨げない）', () async {
-      health.setSuccess(100);
-      await sync();
-      health.failingDates.add(day(2));
-      for (var d = 3; d <= 12; d++) {
-        clock.setTo(DateTime(2026, 12, d, 9));
-        await sync(SyncReason.manual);
-      }
-      final r = await row(day(2));
-      expect(r!['steps'], isNull);
-      expect(r['status'], 'frozen');
-      health.rangeCalls.clear();
-      clock.setTo(DateTime(2026, 12, 13, 9));
-      await sync(SyncReason.manual);
-      expect(health.rangeCalls, isNot(contains(day(2))));
-    });
-  });
-
-  group('遅れて届いた歩数・確定', () {
-    test('前日の歩数が後から増えた（腕時計の同期が遅れた）→ 増えた分だけ足す。減っても減らさない', () async {
+    test('同じ日に増えた（腕時計の同期が遅れた）→ 増えた分だけ足す。減っても減らさない', () async {
       health.setSuccess(2000);
       await sync();
-      clock.setTo(DateTime(2026, 12, 2, 9));
-      health.history[day(1)] = 2600;
-      health.setSuccess(100);
-      await sync();
-      var r = await row(day(1));
-      expect(r!['counted_steps'], 2600);
-      expect(total(), 2700);
-      // ヘルスケアの修正で減った
-      health.history[day(1)] = 2400;
-      clock.advance(StepLedger.refetchInterval);
+      health.setSuccess(2600);
       await sync(SyncReason.manual);
-      r = await row(day(1));
+      expect(total(), 2600);
+      health.setSuccess(2400);
+      await sync(SyncReason.manual);
+      final r = await row(day(1));
       expect(r!['steps'], 2400, reason: '実際の値は記録する');
       expect(r['max_steps'], 2600);
       expect(r['counted_steps'], 2600, reason: '累計は減らさない');
-      expect(total(), 2700);
+      expect(total(), 2600);
     });
 
-    test('直近 7 日間は取り直す。その日が終わって 7 日たってから取得できたら確定し、それ以後は取り直さない', () async {
-      health.setSuccess(2000);
-      await sync();
-      for (var d = 2; d <= 8; d++) {
-        clock.setTo(DateTime(2026, 12, d, 9));
-        health.history[day(1)] = 2000 + d * 100; // 遅れて届き続ける
-        health.setSuccess(10);
-        await sync();
-        expect(
-          (await row(day(1)))!['status'],
-          'open',
-          reason: '12/$d：まだ 7 日たっていない',
-        );
-      }
-      expect((await row(day(1)))!['counted_steps'], 2800);
-      clock.setTo(DateTime(2026, 12, 9, 9));
-      health.history[day(1)] = 2900;
-      await sync(SyncReason.manual);
-      expect((await row(day(1)))!['status'], 'frozen');
-      expect((await row(day(1)))!['counted_steps'], 2900);
-      health.history[day(1)] = 9999;
-      health.rangeCalls.clear();
-      clock.advance(const Duration(days: 1));
-      await sync(SyncReason.manual);
-      expect(health.rangeCalls, isNot(contains(day(1))));
-      expect((await row(day(1)))!['counted_steps'], 2900);
-    });
-
-    test('取得できている直近の日は、前回の取得から 6 時間たつまで取り直さない（失敗した日は毎回取り直す）', () async {
+    test('前日の歩数が後から増えても、次の日には反映しない', () async {
       health.setSuccess(2000);
       await sync();
       clock.setTo(DateTime(2026, 12, 2, 9));
-      health.failingDates.add(day(1));
-      health.setSuccess(10);
-      await sync(); // 12/1 の取り直しに失敗（前の値 2000 は残る）
-      clock.setTo(DateTime(2026, 12, 3, 9));
-      health.failingDates.clear();
-      health.history.addAll({day(1): 2100, day(2): 500});
+      health.history[day(1)] = 9000;
+      health.setSuccess(100);
       await sync();
-      expect((await row(day(2)))!['counted_steps'], 500);
-      health.rangeCalls.clear();
-      clock.advance(const Duration(hours: 1));
-      await sync(SyncReason.manual);
-      expect(health.rangeCalls, isEmpty, reason: '1 時間後：取り直さない');
-      clock.advance(StepLedger.refetchInterval);
-      await sync(SyncReason.manual);
-      expect(health.rangeCalls.toSet(), {day(1), day(2)});
+      await store().recordSteps(StepState(date: day(1), steps: 9000), health);
+      expect((await row(day(1)))!['counted_steps'], 2000);
+      expect(total(), 2100);
     });
   });
 
@@ -293,6 +199,33 @@ void main() {
         whereArgs: [day(1)],
       );
       expect(again.single, first.single);
+    });
+
+    test('西へ移動して同じ日が長くなった：その日の終わりまで数える。次の日とは重ならない', () async {
+      health.setSuccess(2000);
+      await sync();
+      // 12/1 の区間が、いまの場所の 12/1 より 5 時間早く始まり、早く終わっていた状態にする
+      final n = StepLedger.naturalWindow(day(1));
+      String iso(DateTime d) =>
+          d.subtract(const Duration(hours: 5)).toUtc().toIso8601String();
+      await db().write(
+        't',
+        (w) => w.txn.update('$h.step_windows', {
+          'start_utc': iso(n.start),
+          'end_utc': iso(n.end),
+        }),
+      );
+      clock.setTo(DateTime(2026, 12, 1, 22));
+      health.setSuccess(1000); // 今いる場所の 0 時から
+      health.history[day(1)] = 2700;
+      health.failingDates.clear();
+      // 区間の始まり（前の日の 19 時）から数え直す
+      health.history['2026-11-30'] = 2700;
+      await sync(SyncReason.manual);
+      expect((await row(day(1)))!['counted_steps'], 2700);
+      final w = (await db().reader.query('$h.step_windows')).single;
+      expect(w['start_utc'], iso(n.start), reason: '始まりは変えない');
+      expect(DateTime.parse(w['end_utc'] as String), n.end.toUtc());
     });
   });
 

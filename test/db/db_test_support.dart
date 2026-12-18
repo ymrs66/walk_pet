@@ -77,3 +77,11 @@ Future<Map<String, Object?>?> stepDay(GameDatabase db, String date) async {
       where: 'local_date = ?', whereArgs: [date]);
   return rows.isEmpty ? null : rows.first;
 }
+
+/// 版 12（Phase 6-5・当日確認方式）で足した列と表を消す。前の版の DB を作るテスト用。
+/// このあと `PRAGMA user_version` を前の版に戻す
+Future<void> dropGameV12(DatabaseExecutor raw) async {
+  await raw.execute('ALTER TABLE meta DROP COLUMN daily_rule_from');
+  await raw.execute('ALTER TABLE streak DROP COLUMN anchor_tickets');
+  await raw.execute('DROP TABLE rest_days');
+}

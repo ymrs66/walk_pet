@@ -118,9 +118,17 @@ class LegacyGameStore extends GameStore {
   }
 
   @override
-  Future<void> recordSteps(StepState steps, HealthRepository health) async {
-    // 取得に失敗した（R9）→ スナップショットは更新しない（前回取得できた値を残す）
-    if (!steps.loadFailed) {
+  Future<bool> recordSteps(
+    StepState steps,
+    HealthRepository health, {
+    bool Function()? stillValid,
+  }) async {
+    final valid =
+        !steps.loadFailed &&
+        steps.date == GameDatabase.dateString(AppClock.now()) &&
+        (stillValid?.call() ?? true);
+    // 取得に失敗した（R9）・古くなった結果 → スナップショットは更新しない（前回取得できた値を残す）
+    if (valid) {
       if (storesStepHistory) {
         await _repo.updateStepSnapshot(steps.steps, date: steps.date);
       } else {
@@ -128,11 +136,8 @@ class LegacyGameStore extends GameStore {
       }
     }
     _publish();
+    return valid;
   }
-
-  /// 旧データには日別の記録がないため、取り直しはしない
-  @override
-  Future<void> backfillSteps(HealthRepository health) async {}
 
   @override
   Future<List<StreakBonus>> updateStreak(int todaySteps, String date) async {

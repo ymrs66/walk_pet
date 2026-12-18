@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/clock.dart';
 import '../../../data/store/game_store.dart';
+import '../../../data/models/health_permission_status.dart';
+import '../../../domain/help/help_topics.dart';
 import '../../../domain/services/step_sync_coordinator.dart';
 import '../../../domain/services/streak_service.dart';
 import '../../widgets/home/home_dialogs.dart';
@@ -13,7 +15,7 @@ import 'achievements_view.dart';
 
 /// きろく（Phase 2b）：きょうの歩数・日ごとの歩数・カレンダー・かんたんなグラフ・連続記録。
 ///
-/// 取得できなかった日・記録のない日は「？」「―」で表し、**0 歩として表示しない**。
+/// 取得できなかった日・開かなかった日は「？」「―」で表し、**0 歩として表示しない**。
 final stepDaysProvider = FutureProvider.autoDispose<Map<String, StepDayRecord>>(
   (ref) async {
     ref.watch(gameStateProvider.select((s) => s.revision));
@@ -38,6 +40,7 @@ class RecordsScreen extends ConsumerStatefulWidget {
 
 class _RecordsScreenState extends ConsumerState<RecordsScreen> {
   int _monthOffset = 0;
+  DateTime? _selected;
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +95,10 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
             children: [
               IconButton(
                 onPressed: _monthOffset > -1
-                    ? () => setState(() => _monthOffset--)
+                    ? () => setState(() {
+                        _monthOffset--;
+                        _selected = null;
+                      })
                     : null,
                 icon: const Icon(Icons.chevron_left),
               ),
@@ -108,7 +114,10 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
               ),
               IconButton(
                 onPressed: _monthOffset < 0
-                    ? () => setState(() => _monthOffset++)
+                    ? () => setState(() {
+                        _monthOffset++;
+                        _selected = null;
+                      })
                     : null,
                 icon: const Icon(Icons.chevron_right),
               ),
@@ -118,9 +127,36 @@ class _RecordsScreenState extends ConsumerState<RecordsScreen> {
             month: DateTime(now.year, now.month + _monthOffset),
             days: days,
             today: now,
+            selected: _selected == null ? null : _key(_selected!),
+            onSelect: (d) => setState(() => _selected = d),
           ),
+          if (_selected case final d?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _dayDetail(
+                  d,
+                  days[_key(d)],
+                  isToday: _key(d) == _key(now),
+                  zeroMayBeDenied:
+                      ref.watch(healthPermissionProvider) ==
+                      HealthPermissionStatus.requested,
+                ),
+                key: const Key('day-detail'),
+                style: const TextStyle(fontSize: 12, height: 1.5),
+              ),
+            ),
           const SizedBox(height: 12),
           const _Legend(),
+          const SizedBox(height: 8),
+          Text(
+            HelpTopics.todayOnly,
+            style: TextStyle(
+              fontSize: 11,
+              color: Colors.grey.shade600,
+              height: 1.5,
+            ),
+          ),
           const SizedBox(height: 20),
           const AchievementsSection(),
         ],
@@ -172,7 +208,7 @@ class _Stat extends StatelessWidget {
 
 String _key(DateTime d) => StepSyncCoordinator.dateString(d);
 
-/// 7 日間の棒グラフ。わからない日は点線の枠と「？」
+/// 7 日間の棒グラフ。わからない日は枠だけで「？」、開かなかった日は「―」
 class _WeekChart extends StatelessWidget {
   const _WeekChart({required this.days, required this.today, this.todayStep});
   final Map<String, StepDayRecord> days;
@@ -181,13 +217,13 @@ class _WeekChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final list = <(DateTime, int?)>[];
+    final list = <(DateTime, int?, bool)>[];
     for (var i = 6; i >= 0; i--) {
       final d = DateTime(today.year, today.month, today.day - i);
       final r = days[_key(d)];
       int? v = r != null && r.known ? r.maxSteps : null;
       if (i == 0 && todayStep != null) v = math.max(v ?? 0, todayStep!);
-      list.add((d, v));
+      list.add((d, v, r?.isUnopened ?? false));
     }
     final maxV = math.max(
       StreakService.successThreshold * 2,
@@ -196,7 +232,7 @@ class _WeekChart extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        for (final (d, v) in list)
+        for (final (d, v, unopened) in list)
           Expanded(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -205,7 +241,7 @@ class _WeekChart extends StatelessWidget {
                 children: [
                   Text(
                     v == null
-                        ? '？'
+                        ? (unopened ? '―' : '？')
                         : (v >= 1000
                               ? '${(v / 1000).toStringAsFixed(1)}k'
                               : '$v'),
@@ -249,10 +285,14 @@ class _MonthCalendar extends StatelessWidget {
     required this.month,
     required this.days,
     required this.today,
+    required this.selected,
+    required this.onSelect,
   });
   final DateTime month;
   final Map<String, StepDayRecord> days;
   final DateTime today;
+  final String? selected;
+  final ValueChanged<DateTime> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -284,6 +324,9 @@ class _MonthCalendar extends StatelessWidget {
                 date: DateTime(month.year, month.month, day),
                 record: days[_key(DateTime(month.year, month.month, day))],
                 today: today,
+                selected:
+                    selected == _key(DateTime(month.year, month.month, day)),
+                onTap: () => onSelect(DateTime(month.year, month.month, day)),
               ),
           ],
         ),
@@ -297,58 +340,109 @@ class _DayCell extends StatelessWidget {
     required this.date,
     required this.record,
     required this.today,
+    required this.selected,
+    required this.onTap,
   });
   final DateTime date;
   final StepDayRecord? record;
   final DateTime today;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final future = date.isAfter(today);
-    final r = record;
-    String mark;
-    Color bg;
-    if (future) {
-      mark = '';
-      bg = Colors.transparent;
-    } else if (r == null) {
-      mark = '―'; // 記録のない日（台帳を始める前など）
-      bg = Colors.transparent;
-    } else if (!r.known) {
-      mark = '？'; // 取得できなかった（0 歩ではない）
-      bg = const Color(0xFFF1F1F1);
-    } else if (r.maxSteps >= StreakService.successThreshold) {
-      mark = '🐾';
-      bg = const Color(0xFFDCEFCB);
-    } else {
-      mark = '・';
-      bg = const Color(0xFFF6FAF0);
-    }
+    final mark = future ? null : _DayMark.of(record);
     final isToday =
         date.year == today.year &&
         date.month == today.month &&
         date.day == today.day;
-    return Container(
-      margin: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(8),
-        border: isToday
-            ? Border.all(color: const Color(0xFF8CC26B), width: 2)
-            : null,
-      ),
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text('${date.day}', style: const TextStyle(fontSize: 11)),
-            Text(mark, style: const TextStyle(fontSize: 12)),
-          ],
+    return Semantics(
+      button: mark != null,
+      selected: selected,
+      label: '${date.month}月${date.day}日 ${mark?.label ?? ''}',
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: Key('day-${_key(date)}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: mark == null ? null : onTap,
+        child: Container(
+          margin: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: mark?.color ?? Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: isToday || selected
+                ? Border.all(
+                    color: selected
+                        ? const Color(0xFF5B8DB8)
+                        : const Color(0xFF8CC26B),
+                    width: 2,
+                  )
+                : null,
+          ),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text('${date.day}', style: const TextStyle(fontSize: 11)),
+                Text(mark?.symbol ?? '', style: const TextStyle(fontSize: 12)),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
+}
+
+/// カレンダーの印（Phase 6-5）。歩数不足・未確認・取得失敗・おやすみ券を分けて見せる
+enum _DayMark {
+  walked('🐾', Color(0xFFDCEFCB), '${StreakService.successThreshold}歩以上'),
+  rested('🎫', Color(0xFFFFF0CC), 'おやすみ券で 連続記録を守った日'),
+  short('・', Color(0xFFF6FAF0), '${StreakService.successThreshold}歩未満'),
+  unopened('―', Colors.transparent, 'アプリを開かなかった日（未確認）'),
+  failed('？', Color(0xFFF1F1F1), '歩数を取得できなかった日');
+
+  const _DayMark(this.symbol, this.color, this.label);
+  final String symbol;
+  final Color color;
+  final String label;
+
+  /// 記録がない日（遊び始める前・今日まだ確認していない）は null
+  static _DayMark? of(StepDayRecord? r) {
+    if (r == null) return null;
+    if (r.rested) return rested;
+    if (r.isUnopened) return unopened;
+    if (!r.known) return failed; // 0 歩ではない
+    return r.maxSteps >= StreakService.successThreshold ? walked : short;
+  }
+}
+
+/// えらんだ日の説明（1〜2 行）
+String _dayDetail(
+  DateTime date,
+  StepDayRecord? r, {
+  required bool isToday,
+  required bool zeroMayBeDenied,
+}) {
+  final day = '${date.month}/${date.day}';
+  if (r == null) return day;
+  if (r.rested) {
+    final why = r.isUnopened ? 'アプリを開かなかった日' : '確認した歩数は ${r.maxSteps}歩';
+    return '$day　$why。おやすみ券を1枚使って、連続記録を守りました';
+  }
+  if (r.isUnopened) return '$day　アプリを開かなかった日です（歩数は確認していません）';
+  if (!r.known) {
+    return isToday
+        ? '$day　歩数を取得できませんでした。きょうのうちなら、取得できたときに反映されます'
+        : '$day　アプリは開きましたが、歩数を取得できませんでした。連続記録は とぎれません';
+  }
+  if (r.maxSteps == 0 && zeroMayBeDenied) {
+    return '$day　確認した歩数は 0歩。歩いたのに 0歩のときは、ヘルスケアの「歩数」の読み取りが'
+        'オフになっているのかもしれません';
+  }
+  return '$day　確認した歩数は ${r.maxSteps}歩${isToday ? '（きょうは まだ途中）' : ''}';
 }
 
 class _Legend extends StatelessWidget {
@@ -356,7 +450,8 @@ class _Legend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Text(
-    '🐾 ${StreakService.successThreshold}歩以上　・ 歩いた日　？ 歩数を取得できなかった日（0歩ではありません）　― 記録のない日',
+    '${[for (final m in _DayMark.values) '${m.symbol} ${m.label}'].join('\n')}\n'
+    '日付をタップすると、その日のことが見られます',
     style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.5),
   );
 }

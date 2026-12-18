@@ -77,7 +77,7 @@ void main() {
     }
   }
 
-  test('Build 18 → DB 版 11：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
+  test('Build 18 → DB 版 12：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
     final old = await dumpOld();
     final prefs = await preparePrefs(prefsValues);
     final c = await createDbContainer(
@@ -90,7 +90,7 @@ void main() {
       (await r.rawQuery('PRAGMA main.user_version')).first.values.first,
       DbSchema.gameVersion,
     );
-    expect(DbSchema.gameVersion, 11);
+    expect(DbSchema.gameVersion, 12);
     // 前からある表・列・行は、開いただけでは 1 つも変わらない（列が足されるだけ）
     for (final e in old.entries) {
       final now = await r.query(e.key, orderBy: 'rowid');
@@ -99,6 +99,9 @@ void main() {
         for (final col in e.value[i].keys) {
           // 書き込みの回数の目印。満腹度の はじめの値を入れた分だけ進む（Phase 4m）
           if (e.key == 'meta' && col == 'revision') continue;
+          // 連続記録を数え始める点は、開いた日の前の日へ進む（Phase 6-5）。表示の値は下と
+          // daily_steps_test で確かめる
+          if (e.key == 'streak' && col.startsWith('anchor_')) continue;
           expect(now[i][col], e.value[i][col], reason: '${e.key}[$i].$col');
         }
       }

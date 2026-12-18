@@ -28,7 +28,10 @@ void showIntroIfNeeded(
 }) {
   if (_showTransferNoticeIfNeeded(context, ref, isMounted)) return;
   final introShown = ref.read(introShownProvider);
-  if (introShown) return;
+  if (introShown) {
+    _showDailyStepsNoticeIfNeeded(context, ref, isMounted);
+    return;
+  }
 
   WidgetsBinding.instance.addPostFrameCallback((_) {
     if (!isMounted()) return;
@@ -57,6 +60,11 @@ void showIntroIfNeeded(
               '🚶 歩いた歩数で育ちます\n🍽️ 食材をあげると、なかよしに\n🐣 たくさん歩いて育てよう！',
               style: TextStyle(fontSize: 14, height: 1.6),
             ),
+            SizedBox(height: 12),
+            Text(
+              HelpTopics.todayOnly,
+              style: TextStyle(fontSize: 14, height: 1.6),
+            ),
           ],
         ),
         actions: [
@@ -71,6 +79,42 @@ void showIntroIfNeeded(
       ),
     );
   });
+}
+
+/// 歩数のとどきかたが変わったことを、前から遊んでいる人に 1 回だけ知らせる（Phase 6-5）
+Future<void> _showDailyStepsNoticeIfNeeded(
+  BuildContext context,
+  WidgetRef ref,
+  bool Function() isMounted,
+) async {
+  const key = 'daily_steps_notice_shown';
+  final prefs = ref.read(localDatasourceProvider).prefs;
+  if (prefs.getBool(key) ?? false) return;
+  if (!await ref.read(gameStoreProvider).playedBeforeDailyRule()) return;
+  if (!context.mounted || !isMounted()) return;
+  await showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+      key: const Key('daily-steps-notice'),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      title: const Text('歩数の とどきかたが かわりました'),
+      content: const SingleChildScrollView(
+        child: Text(
+          '${HelpTopics.todayOnly}\n\n'
+          '来られない日があっても、ペットは 弱ったりしません。'
+          'これまでの成長・もちもの・記録も そのままです。',
+          style: TextStyle(fontSize: 14, height: 1.6),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(c).pop(),
+          child: const Text('わかった！', style: TextStyle(fontSize: 16)),
+        ),
+      ],
+    ),
+  );
+  await prefs.setBool(key, true);
 }
 
 /// 機種変更・復元で引き継いだ直後に 1 回だけ（Phase 6a 案D）。「はじめまして」の代わりに出す

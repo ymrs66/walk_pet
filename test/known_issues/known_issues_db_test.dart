@@ -154,18 +154,18 @@ void main() {
       });
     }
 
-    test('R4：同期の途中（今日は記録済み・過去の日の取り直し中）で強制終了しても二重にならない', () async {
+    test('R4：今日は記録済み・付与の前に強制終了しても、二重にならず 1 回だけ届く', () async {
       health.setSuccess(3000);
       await sync();
       clock.nextDay();
-      health.history['2026-12-09'] = 3400; // 前日の歩数が遅れて増えた
-      health.setSuccess(100);
-      await crashAt('backfill:stepDay', () => sync());
+      health.history['2026-12-09'] = 3400; // 前日の歩数が遅れて増えた（反映しない。Phase 6-5）
+      health.setSuccess(1200);
+      await crashAt('settleWalks:energy', () => sync());
       await launch();
-      await sync(); // 取り直しの続き
+      await sync();
       await sync(SyncReason.manual);
-      expect(await lifetime(), 3400);
-      expect(c.read(totalStepsProvider), 3500);
+      expect(await lifetime(), 3000);
+      expect(c.read(totalStepsProvider), 4200);
     });
   });
 

@@ -506,6 +506,7 @@ void main() {
       ]) {
         await raw.execute('ALTER TABLE $table DROP COLUMN $col');
       }
+      await dropGameV12(raw);
       await raw.execute('PRAGMA user_version = 9');
       final old = {
         for (final t in ['pets', 'inventory', 'discoveries'])

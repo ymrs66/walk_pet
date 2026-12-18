@@ -26,6 +26,14 @@ const _fixture = 'test/fixtures/testflight19';
 
 typedef Dump = Map<String, List<Map<String, Object?>>>;
 
+/// 開いただけで進む値：書き込みの回数の目印と、連続記録を数え始める点（Phase 6-5）
+const _moved = {
+  'meta.revision',
+  'streak.anchor_date',
+  'streak.anchor_streak',
+  'streak.anchor_run_start',
+};
+
 void main() {
   late FakeClock clock;
   late StorageLocations loc;
@@ -151,7 +159,12 @@ void main() {
     await closeDbContainer(c);
     expect(await version(loc.gameDbPath), DbSchema.gameVersion);
     // meta.revision は書き込みの回数の目印
-    expectKept(old, await dump(loc.gameDbPath), except: {'meta.revision'});
+    // streak.anchor_*：連続記録を数え始める点だけ、開いた日の前の日へ進む（Phase 6-5）
+    expectKept(
+      old,
+      await dump(loc.gameDbPath),
+      except: _moved,
+    );
     expectKept(oldHealth, await dump(loc.healthDbPath));
   });
 
@@ -189,6 +202,37 @@ void main() {
     for (final r in old['pets']!.where((r) => r['id'] != partner)) {
       expect(energyOf(s.pets, r['id'] as String), r['energy']);
     }
+  });
+
+  test('数日あけて更新：連続記録・さいこう・券は減らない。あいだの歩数は入らず、新しい歩数だけ届く（Phase 6-5）', () async {
+    final old = await dump(loc.gameDbPath);
+    final streak = old['streak']!.single;
+    clock.setTo(DateTime(2026, 12, 13, 10));
+    for (final d in ['07', '08', '09', '10', '11', '12']) {
+      health.history['2026-12-$d'] = 20000;
+    }
+    health.steps = 1200;
+    final c = await open();
+    final before = c.read(gameStoreProvider).snapshot;
+    expect(before.streak.currentStreak, streak['current_streak']);
+    await c.read(gameActionsProvider).sync(SyncReason.launch);
+    final s = c.read(gameStoreProvider).snapshot;
+    expect(s.streak.currentStreak, (streak['current_streak']! as int) + 1);
+    expect(
+      s.streak.restTickets,
+      greaterThanOrEqualTo(streak['rest_tickets']! as int),
+    );
+    expect(
+      s.streak.bestStreak,
+      greaterThanOrEqualTo(streak['best_streak']! as int),
+    );
+    expect(s.totalSteps, before.totalSteps + 1200);
+    expect(
+      s.island.points - before.island.points,
+      1800,
+      reason: '1,200 歩 × 使用中の島のどうぐ（1.5 倍）',
+    );
+    expect(health.rangeCalls, isEmpty);
   });
 
   test('前の達成・広告の履歴・探索の結果は、更新後に遊んでも書きかわらない', () async {
@@ -241,7 +285,7 @@ void main() {
     expectKept(
       oldDev,
       await dump(devLoc.gameDbPath),
-      except: {'meta.revision', 'special_items.count'},
+      except: {..._moved, 'special_items.count'},
     );
     final after = await dump(loc.gameDbPath);
     expect(after, normal, reason: '開発用の操作は、ふだんのデータに出ない');

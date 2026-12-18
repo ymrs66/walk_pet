@@ -13,32 +13,16 @@ typedef LocalMidnight = DateTime Function(int year, int month, int day);
 
 DateTime _localMidnight(int y, int m, int d) => DateTime(y, m, d);
 
-/// 取り直しの予定（1 日分）
-typedef BackfillItem = ({String date, StepWindow window});
-
 /// 日別の歩数台帳（Phase 1b 1b-5、報告書57 §5・64 §4.2）。
 ///
 /// - 実際の歩数（`steps`・`max_steps`）、累計に入れた分（`counted_steps`）、
 ///   育成用エネルギーに入れた分（`energy_applied`・`energy_grants`）を分けて持つ。
 /// - 取得に失敗した日は `steps = NULL`（0 歩と区別する）。前に取れた値があれば残す。
+/// - 値を入れるのは**その日のうちだけ**（Phase 6-5）。過去の日はさかのぼって取得しない。
 /// - 同じ日を取り直して増えていれば、**増えた分だけ**足す（減っても減らさない）。
 /// - 育成のルールは変えない（エネルギーは記録だけ。成長は食べ物の EXP）。
 class StepLedger {
   static const _h = DbSchema.healthAlias;
-
-  /// 1 回の同期で取得する日数の上限（今日を含む。Q3）
-  static const maxDaysPerSync = 31;
-
-  /// 過去の日は、その日が終わってから 7 日以上たって取得できたら確定する
-  /// （直近 7 日間は、遅れて同期される歩数＝腕時計などを取り直して反映する）
-  static const settleAfter = Duration(days: 7);
-
-  /// 取得できている直近の日を取り直す間隔（毎回すべての日を取得しない）
-  static const refetchInterval = Duration(hours: 6);
-
-  /// 取得に失敗し続ける日をあきらめる条件（回数と、何日前か）
-  static const giveUpAttempts = 10;
-  static const giveUpAgeDays = 7;
 
   /// その日の自然な区間（端末の今のタイムゾーンで 0 時〜翌日 0 時）。
   /// 時刻を足さずに日付から作るので、夏時間で 23・25 時間の日もそのまま。
@@ -53,7 +37,7 @@ class StepLedger {
 
   /// 取得する区間。
   ///
-  /// - その日に記録した区間があればそれを使う（最初に取得したときに決まる）。
+  /// - その日に記録した区間があれば、その始まりを使う（最初に取得したときに決まる）。
   /// - なければ自然な区間を、前後の日の記録した区間と**重ならないように**縮める
   ///   （タイムゾーンが変わったとき、同じ時間を 2 日に数えない）。
   static Future<StepWindow> windowFor(
@@ -66,13 +50,15 @@ class StepLedger {
       where: 'local_date = ?',
       whereArgs: [date],
     );
+    var w = naturalWindow(date, localMidnight: localMidnight);
     if (saved.isNotEmpty) {
+      final end = DateTime.parse(saved.first['end_utc'] as String).toLocal();
+      // 西へ移動して同じ日が長くなったら、その日の終わりまで延ばす（始まりは変えない）
       return (
         start: DateTime.parse(saved.first['start_utc'] as String).toLocal(),
-        end: DateTime.parse(saved.first['end_utc'] as String).toLocal(),
+        end: w.end.isAfter(end) ? w.end : end,
       );
     }
-    var w = naturalWindow(date, localMidnight: localMidnight);
     final prev = await t.query(
       '$_h.step_windows',
       where: 'local_date < ?',
@@ -103,7 +89,9 @@ class StepLedger {
 
   /// 1 日分の取得結果を記録する。[steps] が null なら取得失敗。
   ///
-  /// 台帳を始めた日より前の日は記録しない（Q2）。
+  /// - 台帳を始めた日より前の日は記録しない（Q2）。
+  /// - 過ぎた日に歩数は入れない（当日に確認した分だけ）。取得失敗の印だけは、取得のとちゅうで
+  ///   日付が変わったときのために受け付ける。
   static Future<void> record(
     DbWriter w,
     String date,
@@ -117,6 +105,7 @@ class StepLedger {
     if (start != null && date.compareTo(start) < 0) return;
     final today = GameDatabase.dateString(now);
     if (date.compareTo(today) > 0) return; // 未来の日付（端末の時刻が戻った後の古い結果など）
+    if (steps != null && date != today) return; // 当日に確認した歩数ではない
 
     final rows = await t.query(
       '$_h.step_days',
@@ -131,18 +120,10 @@ class StepLedger {
     if (steps == null) {
       // 取得失敗：前に取れた値があれば残す（0 で上書きしない）
       final hasValue = row != null && row['steps'] != null;
-      var status = hasValue ? row['status'] as String : 'failed';
-      if (!hasValue &&
-          date != today &&
-          fetchCount >= giveUpAttempts &&
-          _daysBetween(date, today) > giveUpAgeDays) {
-        status = 'frozen'; // あきらめる（取得できなかった日として残す）
-      }
       final values = {
-        'status': status,
+        'status': hasValue ? row['status'] as String : 'failed',
         'fetch_count': fetchCount,
         'last_fetched_at': nowIso,
-        if (status == 'frozen') 'frozen_at': nowIso,
       };
       if (row == null) {
         await t.insert('$_h.step_days', {
@@ -165,19 +146,15 @@ class StepLedger {
     final applied = (row?['energy_applied'] as int?) ?? 0;
     final maxSteps = math.max((row?['max_steps'] as int?) ?? 0, steps);
     final delta = math.max(0, steps - counted);
-    final settled =
-        date != today &&
-        !now.isBefore(naturalWindow(date).end.add(settleAfter));
     final values = {
       'steps': steps,
       'max_steps': maxSteps,
       'counted_steps': counted + delta,
       'energy_applied': applied + delta,
-      'status': settled ? 'frozen' : 'open',
+      'status': 'open',
       'fetch_count': fetchCount,
       'last_fetched_at': nowIso,
       'utc_offset_min': offset,
-      if (settled) 'frozen_at': nowIso,
     };
     if (row == null) {
       await t.insert('$_h.step_days', {'local_date': date, ...values});
@@ -190,7 +167,8 @@ class StepLedger {
       );
     }
     await t.rawInsert(
-      'INSERT OR IGNORE INTO $_h.step_windows (local_date, start_utc, end_utc) VALUES (?, ?, ?)',
+      'INSERT INTO $_h.step_windows (local_date, start_utc, end_utc) VALUES (?, ?, ?) '
+      'ON CONFLICT(local_date) DO UPDATE SET end_utc = MAX(end_utc, excluded.end_utc)',
       [
         date,
         window.start.toUtc().toIso8601String(),
@@ -224,64 +202,4 @@ class StepLedger {
       await t.update('meta', {'ledger_synced_through': date});
     }
   }
-
-  /// 取り直す日を決める（今日は含まない。今日は先に取得する）。
-  ///
-  /// - まだ取得していない日（新しい日から順）→ 取得に失敗した日・まだ確定していない日
-  ///   （前回の取得が古い順）。1 回に `maxDaysPerSync - 1` 日まで。
-  /// - まだ確定していない日（直近 7 日間）のうち、取得できている日は
-  ///   前回の取得から [refetchInterval] たったものだけ。
-  /// - 上限を超えた日は次の同期で続きから取る（永久に飛ばさない）。
-  static Future<List<BackfillItem>> plan(
-    DatabaseExecutor t,
-    DateTime now,
-  ) async {
-    final today = GameDatabase.dateString(now);
-    final hmeta = (await t.query('$_h.health_meta')).first;
-    final start = hmeta['ledger_start_date'] as String?;
-    if (start == null || start.compareTo(today) >= 0) return const [];
-    final rows = await t.query(
-      '$_h.step_days',
-      where: 'local_date >= ? AND local_date < ?',
-      whereArgs: [start, today],
-    );
-    final byDate = {for (final r in rows) r['local_date'] as String: r};
-
-    final missing = <String>[];
-    final retry = <(String, String)>[];
-    // 新しい日から古い日へ（台帳を始めた日まで）
-    var d = _prevDate(today);
-    while (d.compareTo(start) >= 0) {
-      final r = byDate[d];
-      if (r == null) {
-        missing.add(d);
-      } else if (r['status'] != 'frozen') {
-        final last = (r['last_fetched_at'] as String?) ?? '';
-        // 取得できている日は、前回の取得から一定時間たった日だけ取り直す。
-        // 取得に失敗した日は毎回取り直す。
-        final recent =
-            r['steps'] != null &&
-            last.isNotEmpty &&
-            now.difference(DateTime.parse(last)) < refetchInterval;
-        if (!recent) retry.add((d, last));
-      }
-      d = _prevDate(d);
-    }
-    retry.sort((a, b) => a.$2.compareTo(b.$2));
-    final dates = [
-      ...missing,
-      ...retry.map((e) => e.$1),
-    ].take(maxDaysPerSync - 1).toList();
-    return [
-      for (final date in dates) (date: date, window: await windowFor(t, date)),
-    ];
-  }
-
-  static String _prevDate(String date) {
-    final d = DateTime.parse(date);
-    return GameDatabase.dateString(DateTime(d.year, d.month, d.day - 1));
-  }
-
-  static int _daysBetween(String a, String b) =>
-      (DateTime.parse(b).difference(DateTime.parse(a)).inHours / 24).round();
 }

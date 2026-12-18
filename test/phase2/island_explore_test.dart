@@ -99,44 +99,34 @@ void main() {
       expect(finds(), hasLength(2));
     });
 
-    test('遅れて歩数が増えた：新しく届いた回だけ足し、決まった回は変えない', () async {
+    test('同じ日に歩数が増えた：新しく届いた回だけ足し、決まった回は変えない', () async {
       await start();
       health.setSuccess(4000);
       await sync();
       final before = finds().map(sig).toList();
       expect(before, hasLength(2));
-      // 次の日：住人が増え、エリアも開いたあとで、きのうの歩数が遅れて届く
-      clock.nextDay();
+      // 住人が増え、エリアも開いたあとで、続きを歩く
       await store().debugAddResident('arukinoko');
       await store().debugUnlockArea(null);
-      health.history['2026-12-09'] = 9000;
-      health.setSuccess(0);
+      clock.advance(const Duration(hours: 5));
+      health.setSuccess(9000);
       await sync();
-      final yesterday = finds().where((f) => f.date == '2026-12-09').toList();
-      expect(yesterday, hasLength(4));
+      expect(finds(), hasLength(4));
       expect(
-        yesterday.take(2).map(sig),
+        finds().take(2).map(sig),
         before,
         reason: '担当・エリア・素材・できごとは変わらない',
       );
-      for (final f in yesterday) {
-        expect(f.areaId, 'meadow', reason: 'きのうは草原しか開いていなかった');
-        expect(
-          f.petId,
-          isNot(snap().pets.firstWhere((p) => p.speciesId == 'arukinoko').id),
-          reason: 'きょう来た住人は、きのうの探索には出ない',
-        );
-      }
     });
 
-    test('直近 7 日まで：8 日前の遅れた歩数では作らない', () async {
+    test('開かなかった日・遅れて届いた前の日の歩数では作らない（Phase 6-5）', () async {
       await start();
       clock.setTo(DateTime(2026, 12, 17, 9));
       health.history['2026-12-09'] = 10000;
-      health.history['2026-12-11'] = 10000;
+      health.history['2026-12-16'] = 10000;
       health.setSuccess(0);
       await sync();
-      expect(finds().map((f) => f.date).toSet(), {'2026-12-11'});
+      expect(finds(), isEmpty);
     });
 
     test('時刻が前に戻っても、同じ日の回を二重に作らない', () async {

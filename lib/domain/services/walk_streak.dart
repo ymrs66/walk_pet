@@ -18,7 +18,8 @@ class WalkStreakConfig {
   /// おやすみ券を持てる上限
   final int maxTickets;
 
-  /// 取得できていない・失敗した日を「保留」にしておく日数（これを過ぎたら歩かなかった日）
+  /// 旧い決まり（[WalkStreak.computeBeforeDailyRule]）だけで使う：取得できていない・失敗した日を
+  /// 「保留」にしておく日数
   final int pendingGraceDays;
 }
 
@@ -39,6 +40,7 @@ class WalkStreakAnchor {
     required this.date,
     required this.streak,
     required this.runStart,
+    this.tickets = 0,
   });
 
   /// この日まで判定済み（次の日から台帳で判定する）
@@ -47,6 +49,9 @@ class WalkStreakAnchor {
 
   /// その連続が始まった日（ボーナスの二重付与を防ぐ）
   final String? runStart;
+
+  /// その時点で持っていたおやすみ券
+  final int tickets;
 
   /// 保存されている連続記録から作る（[today] の時点。古い連続は引き継がない）
   factory WalkStreakAnchor.fromLegacy({
@@ -79,6 +84,7 @@ class WalkStreakResult {
     required this.best,
     required this.bonuses,
     required this.restDays,
+    this.settled,
   });
 
   final int streak;
@@ -92,20 +98,119 @@ class WalkStreakResult {
 
   /// おやすみ券で埋めた日
   final List<String> restDays;
+
+  /// 昨日までの判定が終わった状態。次からはここから数える（終わった日を判定し直さない）
+  final WalkStreakAnchor? settled;
 }
 
-/// やさしい連続記録（Phase 1c、報告書05 F2・26 §5.3）。
-///
-/// 台帳から**毎回計算し直す**（純粋な関数）。遅れて歩数が届けば結果が変わる。
-/// - 1,000 歩以上の日：連続 +1。[WalkStreakConfig.ticketEvery] 日ごとにおやすみ券 +1（上限あり）
-/// - 今日：まだ途中なので、届いていなければ数えない（途切れない）
-/// - 取得できていない・失敗した日：[WalkStreakConfig.pendingGraceDays] 日までは保留（途切れない）
-/// - 台帳を始める前の日（機種変更・復元で台帳がない期間）：保留（途切れない）
-/// - 歩数が足りなかった日：おやすみ券があれば 1 枚使って連続を保つ（その日は数えない）。
-///   なければ連続は 0 に戻る
-/// - 歩数を水増ししない。おやすみ券は連続記録にだけ使う（おみやげは実際の歩数だけ）
+/// やさしい連続記録（Phase 1c・6-5、報告書05 F2・121・122）。
 class WalkStreak {
+  /// 当日にアプリを開いて確認した歩数（[days]）から数える。
+  ///
+  /// - 確認した歩数が 1,000 歩以上の日：連続 +1。[WalkStreakConfig.ticketEvery] 日ごとに
+  ///   おやすみ券 +1（上限あり）
+  /// - 今日：まだ途中なので、届いていなければ数えない（途切れない）
+  /// - 開いたが取得に失敗した日：途切れない・数えない・券も使わない
+  /// - 確認した歩数が足りない日・開かなかった日（[days] にない日）：券が要る日。
+  ///   続いた「券が要る日」の**全部を補えるときだけ**使って連続を保つ。足りなければ
+  ///   券は残して、連続を 0 に戻す
+  /// - 台帳を始める前の日（機種変更・歩数の記録の削除で台帳がない期間）：途切れない
+  /// - もう判定した日は変えない（[WalkStreakResult.settled] から続ける）
+  ///
+  /// [knownSuccess]：もう達成した日として保存してある日。歩数の記録が消えても取り消さない。
   static WalkStreakResult compute({
+    required WalkStreakAnchor anchor,
+    required Map<String, WalkDay> days,
+    required String ledgerStart,
+    required String today,
+    String knownSuccess = '',
+    WalkStreakConfig config = const WalkStreakConfig(),
+  }) {
+    var streak = anchor.streak;
+    var runStart = anchor.runStart;
+    var lastSuccess = streak == 0
+        ? ''
+        : knownSuccess.isEmpty
+        ? anchor.date
+        : knownSuccess;
+    var tickets = anchor.tickets;
+    var best = streak;
+    final bonuses = <WalkBonus>[];
+    final restDays = <String>[];
+    var gap = <String>[]; // 券が要る日（まだ決めていない分）
+
+    void closeGap() {
+      if (gap.isEmpty) return;
+      if (streak > 0) {
+        if (gap.length <= tickets) {
+          tickets -= gap.length;
+          restDays.addAll(gap);
+        } else {
+          streak = 0;
+          runStart = null;
+          lastSuccess = '';
+        }
+      }
+      gap = [];
+    }
+
+    WalkStreakAnchor? settled;
+    for (
+      var d = addDays(anchor.date, 1);
+      d.compareTo(today) <= 0;
+      d = addDays(d, 1)
+    ) {
+      final isToday = d == today;
+      if (isToday) {
+        closeGap();
+        settled = WalkStreakAnchor(
+          date: addDays(today, -1),
+          streak: streak,
+          runStart: runStart,
+          tickets: tickets,
+        );
+      }
+      final day = days[d];
+      if (d == knownSuccess ||
+          (day != null && day.maxSteps >= config.successSteps)) {
+        closeGap();
+        if (streak == 0) runStart = d;
+        streak++;
+        lastSuccess = d;
+        if (streak > best) best = streak;
+        for (final (n, bonus) in const [
+          (3, StreakBonus.day3),
+          (7, StreakBonus.day7),
+        ]) {
+          if (streak == n) {
+            bonuses.add((bonus: bonus, runStart: runStart!, reachedDate: d));
+          }
+        }
+        if (streak % config.ticketEvery == 0 && tickets < config.maxTickets) {
+          tickets++;
+        }
+        continue;
+      }
+      if (isToday) continue; // 今日はまだ途中
+      if (d.compareTo(ledgerStart) < 0) continue;
+      if (day != null && !day.hasValue) continue; // 開いたが取得に失敗した
+      gap.add(d);
+    }
+    return WalkStreakResult(
+      streak: streak,
+      lastSuccessDate: lastSuccess,
+      runStart: runStart,
+      tickets: tickets,
+      best: best,
+      bonuses: bonuses,
+      restDays: restDays,
+      settled: settled,
+    );
+  }
+
+  /// 版 11 までの決まり（開かなかった日も、あとから取得した歩数で数える）。
+  /// **新しい決まりへ切り替えるときに、それまでの連続記録を確定するためだけに使う**（`DailyRule`）
+  static WalkStreakResult computeBeforeDailyRule({
     required WalkStreakAnchor anchor,
     required Map<String, WalkDay> days,
     required String ledgerStart,

@@ -452,6 +452,7 @@ void main() {
       await raw.execute('DROP TABLE island_items');
       await raw.execute('ALTER TABLE meta DROP COLUMN island_points');
       await raw.execute('ALTER TABLE health.energy_grants DROP COLUMN applied');
+      await dropGameV12(raw);
       await raw.execute('PRAGMA health.user_version = 1');
       await raw.execute('PRAGMA main.user_version = 2');
       await raw.close();

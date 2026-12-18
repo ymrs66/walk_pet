@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 11;
+  static const gameVersion = 12;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -269,6 +269,17 @@ CREATE TABLE achievements (
     'ALTER TABLE pets ADD COLUMN bond_max INTEGER',
   ];
 
+  /// ゲーム用 DB（版 12、Phase 6-5）：当日に確認した歩数だけを反映する決まり。
+  /// 列と表を足すだけ（切り替えは `DailyRule`。前の記録は変えない）
+  /// - `meta.daily_rule_from`：新しい決まりを始めた日（NULL は、まだ切り替えていない）
+  /// - `streak.anchor_tickets`：`anchor_date` の時点で持っていたおやすみ券
+  /// - `rest_days`：おやすみ券を使った日（カレンダーの表示用。歩数は入れない）
+  static const gameV12 = <String>[
+    'ALTER TABLE meta ADD COLUMN daily_rule_from TEXT',
+    'ALTER TABLE streak ADD COLUMN anchor_tickets INTEGER NOT NULL DEFAULT 0',
+    'CREATE TABLE rest_days (local_date TEXT PRIMARY KEY)',
+  ];
+
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[
     '''
@@ -331,5 +342,6 @@ CREATE TABLE health.energy_grants (
     'item_boosts',
     'boost_grants',
     'achievements',
+    'rest_days',
   ];
 }

@@ -22,6 +22,9 @@ class SyncOutcome {
   /// 歩数の取得に成功した（権限なし・取得失敗・例外は false）
   final bool succeeded;
 
+  /// アプリが裏へ回ったために、反映せずに終わった（Phase 6-5）
+  final bool interrupted;
+
   /// 同期した日（yyyy-MM-dd）。省略した場合は前回の日
   final String? date;
 
@@ -31,6 +34,7 @@ class SyncOutcome {
   const SyncOutcome({
     required this.skipped,
     required this.succeeded,
+    this.interrupted = false,
     this.date,
     this.payload,
   });
@@ -71,7 +75,8 @@ class StepSyncCoordinator {
     final running = _inFlight;
     if (running != null) {
       debugPrint('[StepSync] $reason: 実行中の同期を待つ');
-      return running;
+      // 裏へ回って反映できずに終わったら、戻ってきた今もう一度
+      return running.then((o) => o.interrupted ? sync(reason) : o);
     }
     if (reason == SyncReason.resume && _canSkipResume()) {
       debugPrint('[StepSync] resume: 前回から${resumeSkipWindow.inSeconds}秒以内のため省略');

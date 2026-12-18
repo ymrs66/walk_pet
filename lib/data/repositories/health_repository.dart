@@ -5,10 +5,10 @@ import '../datasources/health_datasource.dart';
 
 /// 歩数データ取得の抽象クラス
 abstract class HealthRepository {
-  /// 今日の歩数を取得
+  /// 今日の歩数を取得。[StepState.date] は取得を始めた日
   Future<StepState> getTodaySteps();
 
-  /// [start]〜[end] の歩数（歩数台帳の取り直し用）。**取得に失敗したら null**（0 歩と区別する）
+  /// [start]〜[end] の歩数（タイムゾーンが変わった日の取り直し用）。**取得に失敗したら null**（0 歩と区別する）
   Future<int?> getStepsInRange(DateTime start, DateTime end);
 
   /// 健康データへのアクセス許可をリクエスト
@@ -39,8 +39,13 @@ class RealHealthRepository implements HealthRepository {
 
   @override
   Future<StepState> getTodaySteps() async {
-    final steps = await _datasource.getTodayTotalSteps();
+    // 日付と取得する区間は、取得を**始めたとき**の時刻で決める（取得中に 0 時をまたいでも、
+    // 前の日の歩数に今日の日付を付けない。Phase 6-5）
     final now = AppClock.now();
+    final steps = await _datasource.getTotalStepsInRange(
+      DateTime(now.year, now.month, now.day),
+      now,
+    );
     final dateStr =
         '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
     return StepState(

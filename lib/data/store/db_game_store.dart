@@ -37,6 +37,7 @@ import '../../domain/pets/satiety.dart';
 import 'pet_care_ops.dart';
 import 'rest_ops.dart';
 import 'satiety_ops.dart';
+import 'daily_rule.dart';
 import 'step_ledger.dart';
 
 /// SQLite で動く [GameStore]（Phase 1b 1b-4・1b-5）。
@@ -63,6 +64,14 @@ class DbGameStore extends GameStore {
       random ?? Random(),
       devData && BuildFlags.devTools,
     );
+    // 当日に確認した歩数だけを反映する決まりへの切り替え（Phase 6-5）。**どの同期よりも先**に、
+    // 始める日と、それまでの連続記録・おやすみ券を確定する（1 回だけ）
+    if (!(await db.read(DailyRule.started)).value) {
+      await db.write('startDailyRule', (w) async {
+        await DailyRule.start(w.txn, AppClock.now());
+        w.checkpoint('done');
+      });
+    }
     // 新しい育成への移行（まだのペットだけ。何度開いても二重に足さない）
     final pending = await db.read(
       (t) => t.query('pets', columns: ['id'], where: 'growth_stage IS NULL'),
@@ -444,7 +453,7 @@ class DbGameStore extends GameStore {
       await GrowthOps.applyEnergy(t, nowIso);
       w.checkpoint('energy');
 
-      // 2. 連続記録（台帳から数え直す）
+      // 2. 連続記録（まだ判定していない日だけ）
       final row = (await t.query('streak')).first;
       var anchorDate = row['anchor_date'] as String?;
       WalkStreakAnchor anchor;
@@ -469,6 +478,7 @@ class DbGameStore extends GameStore {
           date: anchorDate,
           streak: row['anchor_streak'] as int,
           runStart: row['anchor_run_start'] as String?,
+          tickets: row['anchor_tickets'] as int,
         );
       }
       final dayRows = await t.query(
@@ -483,12 +493,15 @@ class DbGameStore extends GameStore {
           for (final d in dayRows)
             d['local_date'] as String: WalkDay(
               maxSteps: d['max_steps'] as int,
-              // 取得に失敗した日・0 歩でも届いていない可能性がある日（no_data）は保留
+              // false：開いたが取得に失敗した日（0 歩とは区別する）
               hasValue: d['steps'] != null && d['status'] != 'no_data',
             ),
         },
         ledgerStart: start,
         today: today,
+        knownSuccess: (row['current_streak'] as int) > 0
+            ? row['last_success_date'] as String
+            : '',
       );
       final best = (await t.query('streak')).first['best_streak'] as int;
       await t.update('streak', {
@@ -496,7 +509,17 @@ class DbGameStore extends GameStore {
         'last_success_date': result.lastSuccessDate,
         'rest_tickets': result.tickets,
         'best_streak': max(best, result.best),
+        // 昨日までの判定はここで確定する（あとから変えない）
+        if (result.settled case final a?) ...{
+          'anchor_date': a.date,
+          'anchor_streak': a.streak,
+          'anchor_run_start': a.runStart,
+          'anchor_tickets': a.tickets,
+        },
       });
+      for (final d in result.restDays) {
+        await w.insertOrIgnore('rest_days', {'local_date': d});
+      }
       w.checkpoint('streak');
 
       // 3. 連続ボーナス：同じ連続の中では 3 日・7 日それぞれ 1 回だけ。
@@ -683,7 +706,11 @@ class DbGameStore extends GameStore {
   // 歩数台帳
 
   @override
-  Future<void> recordSteps(StepState steps, HealthRepository health) async {
+  Future<bool> recordSteps(
+    StepState steps,
+    HealthRepository health, {
+    bool Function()? stillValid,
+  }) async {
     final now = AppClock.now();
     final window = (await db.read(
       (t) => StepLedger.windowFor(t, steps.date),
@@ -695,32 +722,19 @@ class DbGameStore extends GameStore {
       final end = window.end.isAfter(now) ? now : window.end;
       value = await health.getStepsInRange(window.start, end);
     }
-    await _write(
-      'recordSteps',
-      (w) => StepLedger.record(w, steps.date, value, now: now, window: window),
-    );
-  }
-
-  @override
-  Future<void> backfillSteps(HealthRepository health) async {
-    final now = AppClock.now();
-    final plan = (await db.read((t) => StepLedger.plan(t, now))).value;
-    for (final item in plan) {
-      final value = await health.getStepsInRange(
-        item.window.start,
-        item.window.end,
-      );
-      await _write(
-        'backfill',
-        (w) => StepLedger.record(
-          w,
-          item.date,
-          value,
-          now: now,
-          window: item.window,
-        ),
-      );
-    }
+    return _write('recordSteps', (w) async {
+      // 書き込む直前にもう一度確かめる：取得のあいだに日付が変わった・アプリが裏へ回ったときは、
+      // 古い結果を捨てて「取得できなかった」とする（別の日の歩数として保存しない）
+      final at = AppClock.now();
+      final today = GameDatabase.dateString(at);
+      final seen =
+          (await GameDbReader.readMeta(w.txn))['max_seen_date'] as String?;
+      // 端末の時刻が戻っている間は、台帳も変えない
+      if (seen != null && today.compareTo(seen) < 0) return true;
+      if (steps.date != today || !(stillValid?.call() ?? true)) value = null;
+      await StepLedger.record(w, steps.date, value, now: at, window: window);
+      return value != null;
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -876,19 +890,55 @@ class DbGameStore extends GameStore {
   );
 
   @override
+  Future<bool> playedBeforeDailyRule() async =>
+      (await db.read((t) async {
+        final from =
+            (await GameDbReader.readMeta(t))['daily_rule_from'] as String?;
+        final start =
+            (await GameDbReader.readHealthMeta(t))['ledger_start_date']
+                as String?;
+        return from != null && start != null && start.compareTo(from) < 0;
+      })).value;
+
+  @override
   Future<List<StepDayRecord>> stepDays(String from, String to) async {
-    final r = await db.read(
-      (t) => GrowthOps.readStepDays(t, from: from, to: to),
-    );
-    return [
-      for (final d in r.value)
-        StepDayRecord(
-          date: d['local_date'] as String,
-          steps: d['steps'] as int?,
-          maxSteps: d['max_steps'] as int,
-          status: d['status'] as String,
-        ),
-    ];
+    final r = await db.read((t) async {
+      final rested = {
+        for (final r in await t.query('rest_days')) r['local_date'] as String,
+      };
+      final rows = {
+        for (final d in await GrowthOps.readStepDays(t, from: from, to: to))
+          d['local_date'] as String: d,
+      };
+      final start =
+          (await GameDbReader.readHealthMeta(t))['ledger_start_date']
+              as String?;
+      final today = GameDatabase.dateString(AppClock.now());
+      return [
+        for (var d = from; d.compareTo(to) <= 0; d = addDays(d, 1))
+          if (rows[d] case final row?)
+            StepDayRecord(
+              date: d,
+              steps: row['steps'] as int?,
+              maxSteps: row['max_steps'] as int,
+              status: row['status'] as String,
+              rested: rested.contains(d),
+            )
+          // 開かなかった日（遊び始める前の日・これからの日は入れない）
+          else if (rested.contains(d) ||
+              (start != null &&
+                  d.compareTo(start) >= 0 &&
+                  d.compareTo(today) < 0))
+            StepDayRecord(
+              date: d,
+              steps: null,
+              maxSteps: 0,
+              status: StepDayRecord.unopened,
+              rested: rested.contains(d),
+            ),
+      ];
+    });
+    return r.value;
   }
 
   // ---------------------------------------------------------------------------

@@ -266,7 +266,7 @@ void main() {
         expect(c.read(totalStepsProvider), 5200, reason: '受け取りの前に同期された');
       });
 
-      test('取得中に日付をまたいだ：前日の最後の歩数を前日分として残し、今日の歩数を取り直す', () async {
+      test('取得中に日付をまたいだ：前日の歩数は捨て、今日の歩数を取り直す（Phase 6-5）', () async {
         clock.setTo(DateTime(2026, 12, 9, 23, 0));
         health.setSuccess(2000);
         await c.read(gameActionsProvider).sync(SyncReason.launch);
@@ -281,8 +281,8 @@ void main() {
         clock.advance(const Duration(seconds: 10)); // 取得中に 12/10 になる
         await pending;
 
-        expect(await lifetime(), 3000, reason: '前日の最後の値（2000ではなく3000）が1回だけ入る');
-        expect(c.read(totalStepsProvider), 3010);
+        expect(await lifetime(), 2000, reason: '前日のうちに確認できた分だけ');
+        expect(c.read(totalStepsProvider), 2010);
         if (useDb) {
           final db = (c.read(gameStoreProvider) as DbGameStore).db;
           expect(await stepDay(db, '2026-12-10'), containsPair('steps', 10));
@@ -310,10 +310,9 @@ void main() {
         health.setSuccess(800);
         await c.read(gameActionsProvider).sync(SyncReason.manual);
         if (useDb) {
-          // 台帳は日付ごとにヘルスケアの値を記録し、増えた分だけ足す。
-          // 前日（12/9）のヘルスケアの値が 3200 になった分（200）は入るが、二重には数えない。
-          expect(await lifetime(), 3200);
-          expect(c.read(totalStepsProvider), 4000);
+          // 戻している間は台帳も変えない（前日の歩数をあとから足せない。Phase 6-5）
+          expect(await lifetime(), 3000);
+          expect(c.read(totalStepsProvider), 3800);
         } else {
           // 旧データは保存済みより前の日付の歩数を無視する
           expect(await lifetime(), 3000);

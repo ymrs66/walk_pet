@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../core/app_foreground.dart';
 import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
 import 'growth_providers.dart'
@@ -464,7 +465,8 @@ class GameActions {
 
   Future<bool> feedPet(String foodId) async => (await offerFood(foodId)).ok;
 
-  static String _today() => StepSyncCoordinator.dateString(AppClock.now());
+  static String _ymd(DateTime d) => StepSyncCoordinator.dateString(d);
+  static String _today() => _ymd(AppClock.now());
 
   /// 歩数・連続記録・報酬などをまとめて同期する（起動・復帰・手動の共通の入口）。
   ///
@@ -480,6 +482,8 @@ class GameActions {
 
   /// 同期の本体。[StepSyncCoordinator] からだけ呼ぶ。
   Future<SyncOutcome> _runSync(SyncReason reason) async {
+    // 画面に出ていないときは、歩数の取得も成長・報酬・探索もしない（Phase 6-5）
+    if (!AppForeground.now()) return _interrupted();
     final formExpired = await refreshPetForm();
 
     // 起動・復帰では権限を確認し直す。手動（許可の直後・もう一度確認）は今の状態を使う
@@ -492,15 +496,19 @@ class GameActions {
     var succeeded = false;
     int? todaySteps;
     if (granted) {
-      // 今日の歩数を先に取得する → 過去の日の取り直し（Phase 1b 歩数台帳）
+      // 今日の歩数だけ。開かなかった日・確認しなかった分はさかのぼって取得しない（Phase 6-5）
       final stepState = await refreshSteps();
       succeeded = !stepState.loadFailed;
-      if (succeeded) {
-        if (stepState.date == _today()) todaySteps = stepState.steps;
-        await _store.backfillSteps(_health);
-      }
+      if (succeeded) todaySteps = stepState.steps;
+    } else if (AppForeground.now()) {
+      // 開いたが読めなかった日として残す（「開かなかった日」と区別する）
+      await _store.recordSteps(
+        StepState(date: _today(), loadFailed: true),
+        _health,
+      );
     }
-    // おみやげの自動付与・連続記録（Phase 1c）。台帳の記録（遅れて届いた分・開かなかった日）から。
+    if (!AppForeground.now()) return _interrupted(formExpired: formExpired);
+    // おみやげの自動付与・連続記録（Phase 1c）。その日に確認できた歩数の記録から。
     // 取得に失敗した日は推測で付与しない
     final bonuses = await _store.settleWalks(
       todaySteps: todaySteps,
@@ -519,24 +527,41 @@ class GameActions {
     );
   }
 
-  /// 歩数を再取得し、台帳（旧データではスナップショット）に記録する。
-  ///
-  /// 取得中に日付が変わった場合は、取得できた前日の歩数を前日分として記録してから、
-  /// 今日の歩数を取り直す（前日の最後の歩数を取りこぼさないため）。
-  Future<StepState> refreshSteps() async {
-    var stepState = await _fetchAndApplySteps();
-    if (stepState.date != _today()) {
-      stepState = await _fetchAndApplySteps();
-    }
-    return stepState;
-  }
+  SyncOutcome _interrupted({bool formExpired = false}) => SyncOutcome(
+    skipped: false,
+    succeeded: false,
+    interrupted: true,
+    date: _today(),
+    payload: HomeSyncResult(formExpired: formExpired),
+  );
 
-  Future<StepState> _fetchAndApplySteps() async {
-    _ref.invalidate(stepProvider);
-    final stepState = await _ref.read(stepProvider.future);
-    // 取得に失敗した（R9）ときも記録する：前回取得できた値は残し、失敗した日として残す
-    await _store.recordSteps(stepState, _health);
-    return stepState;
+  /// 今日の歩数を取得し、台帳（旧データではスナップショット）に記録する。
+  ///
+  /// 取得のあいだに日付・タイムゾーンが変わったら、その結果は捨てて今日の分を取り直す。
+  /// 裏へ回ったら記録せずに終わる（戻ってきたときにもう一度）。
+  /// 返した値の [StepState.loadFailed] が false なら、今日の歩数として記録できている。
+  Future<StepState> refreshSteps() async {
+    for (var i = 0; ; i++) {
+      final started = AppClock.now();
+      bool sameDay() {
+        final now = AppClock.now();
+        return _ymd(now) == _ymd(started) &&
+            now.timeZoneOffset == started.timeZoneOffset;
+      }
+
+      _ref.invalidate(stepProvider);
+      final stepState = await _ref.read(stepProvider.future);
+      // 取得に失敗した（R9）ときも記録する：前回取得できた値は残し、失敗した日として残す
+      final confirmed = await _store.recordSteps(
+        stepState,
+        _health,
+        stillValid: () => sameDay() && AppForeground.now(),
+      );
+      if (confirmed || stepState.loadFailed) return stepState;
+      if (sameDay() || !AppForeground.now() || i >= 2) {
+        return stepState.copyWith(loadFailed: true);
+      }
+    }
   }
 
   /// 変身期限切れチェック。期限切れなら通常姿に戻す。

@@ -1,4 +1,5 @@
-// Phase 1c：おみやげの自動付与・開かなかった日の補完・やさしい連続記録・おやすみ券。
+// Phase 1c・6-5：おみやげの自動付与・やさしい連続記録・おやすみ券。
+// 開かなかった日・過去の日の扱いは test/phase6/daily_steps_test.dart にもある。
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,7 +20,7 @@ import '../helpers/fake_health_repository.dart';
 import '../helpers/test_harness.dart';
 
 void main() {
-  group('WalkStreak（台帳から数え直す・純粋な関数）', () {
+  group('WalkStreak（純粋な関数）', () {
     WalkDay walk(int steps) => WalkDay(maxSteps: steps, hasValue: true);
     const failed = WalkDay(maxSteps: 0, hasValue: false);
     const anchor = WalkStreakAnchor(
@@ -65,39 +66,34 @@ void main() {
       expect(r.streak, 3);
     });
 
-    test('取得に失敗した日は保留（途切れない）。保留の期間を過ぎたら歩かなかった日', () {
-      final days = {
-        ...range('2026-12-02', 2, walk(1200)),
-        '2026-12-04': failed,
-        '2026-12-05': walk(1200),
-      };
-      expect(run(days, '2026-12-06').streak, 3, reason: '失敗した日は数えないが途切れない');
-      expect(
-        run(days, '2026-12-13').streak,
-        1,
-        reason: '12/4 は 8 日以上たっても取れない → そこで途切れ、12/5 からの 1 日',
+    test('開いたが取得に失敗した日：何日でも途切れない・数えない・券も使わない', () {
+      const a = WalkStreakAnchor(
+        date: '2026-12-01',
+        streak: 5,
+        runStart: '2026-11-27',
+        tickets: 1,
       );
-      expect(
-        run({...range('2026-12-02', 2, walk(1200))}, '2026-12-05').streak,
-        2,
-        reason: '記録のない日（取得前）も保留',
-      );
+      final r = run({
+        ...range('2026-12-02', 9, failed),
+        '2026-12-11': walk(1200),
+      }, '2026-12-11', a: a);
+      expect((r.streak, r.tickets), (6, 1));
+      expect(r.restDays, isEmpty);
     });
 
-    test('歩数が足りない日：おやすみ券があれば連続を保つ（その日は数えない）、なければ 0 に戻る', () {
+    test('歩数が足りない日・開かなかった日：券があれば連続を保つ（その日は数えない）、なければ 0 に戻る', () {
       final days = {
         ...range('2026-12-02', 7, walk(1500)),
         '2026-12-09': walk(200),
         '2026-12-10': walk(1500),
-        '2026-12-11': walk(100),
+        // 12/11 は開かなかった
       };
       final r = run(days, '2026-12-12');
       expect(r.restDays, ['2026-12-09']);
       expect(r.streak, 0, reason: '券を使い切った後の 12/11 で途切れる');
       expect(r.best, 8);
       expect(r.tickets, 0);
-      final kept = run({...days}..remove('2026-12-11'), '2026-12-11');
-      expect(kept.streak, 8);
+      expect(run(days, '2026-12-11').streak, 8);
     });
 
     test('台帳を始める前の日（機種変更・復元で記録がない）は保留', () {
@@ -207,52 +203,41 @@ void main() {
       expect(await c.read(gameActionsProvider).claimReward('kinomi'), isFalse);
     });
 
-    test('開かなかった日の分も、次に開いたときまとめて付与（ダイアログは 1 回分）', () async {
+    test('開かなかった日の分は、次に開いても付与しない', () async {
       await setUpWith();
       health.setSuccess(100);
       await sync();
-      final seen = await store().pendingSouvenirs();
-      await store().markSouvenirsSeen(seen.upTo);
       clock.advance(const Duration(days: 3)); // 12/12
       health.history['2026-12-10'] = 3200;
       health.history['2026-12-11'] = 1200;
-      health.setSuccess(0);
+      health.setSuccess(1500);
       await sync();
-      expect((count('kinomi'), count('ninjin')), (2, 1));
-      final s = await store().pendingSouvenirs();
-      expect(s.items, {'kinomi': 2, 'ninjin': 1});
-      expect(s.days, 2);
+      expect((count('kinomi'), count('ninjin')), (1, 0), reason: '今日の分だけ');
+      expect((await store().pendingSouvenirs()).days, 1);
     });
 
-    test('遅れて同期された歩数：前の日の分も後から付与（取り直しの期間内）', () async {
+    test('遅れて同期された歩数：同じ日のうちなら付与。次の日になったら付与しない', () async {
       await setUpWith();
       health.setSuccess(800);
       await sync();
       expect(count('kinomi'), 0);
+      health.setSuccess(1500); // 腕時計の分が遅れて届いた
+      await sync(SyncReason.manual);
+      expect(count('kinomi'), 1);
       clock.nextDay();
-      health.history['2026-12-09'] = 1500; // 腕時計の分が遅れて届いた
+      health.history['2026-12-09'] = 5000;
       health.setSuccess(0);
       await sync();
-      expect(count('kinomi'), 1);
-      final rows = await db().reader.query(
-        'grants',
-        where: "kind = 'reward'",
-        columns: ['grant_id', 'local_date'],
-      );
-      expect(rows.single['local_date'], '2026-12-09');
+      expect((count('kinomi'), count('ninjin')), (1, 0));
     });
 
-    test('取得に失敗した日は推測で付与しない。取れたら付与する', () async {
+    test('取得に失敗したら推測で付与しない。同じ日に取れたら付与する', () async {
       await setUpWith();
-      health.setSuccess(100);
-      await sync();
-      clock.advance(const Duration(days: 2)); // 12/11
-      health.history['2026-12-10'] = 4000;
-      health.failingDates.add('2026-12-10');
+      health.setFailure();
       await sync();
       expect(count('kinomi'), 0);
-      expect(await stepDay(db(), '2026-12-10'), containsPair('steps', null));
-      health.failingDates.clear();
+      expect(await stepDay(db(), '2026-12-09'), containsPair('steps', null));
+      health.setSuccess(4000);
       await sync(SyncReason.manual);
       expect((count('kinomi'), count('ninjin')), (1, 1));
     });
@@ -282,20 +267,15 @@ void main() {
       clock.setTo(DateTime(2026, 12, 10, 21)); // 正しい時刻
       health.setSuccess(1100);
       await sync(SyncReason.manual);
-      // 戻した間に取得した 12/9 の歩数（ヘルスケアの 12/9 の値）は台帳に入り、
-      // 正しい時刻に戻ってから、その日の分として 1 回だけ付与する
-      expect((count('kinomi'), count('osakana')), (2, 1));
+      // 戻した間に取得した 12/9 の歩数は、台帳にも入れない（Phase 6-5）
+      expect((count('kinomi'), count('osakana')), (1, 0));
       await sync(SyncReason.manual);
-      expect((count('kinomi'), count('osakana')), (2, 1));
+      expect((count('kinomi'), count('osakana')), (1, 0));
     });
 
-    test('付与の途中で強制終了：複数日分も「全部」か「何もなし」→ 再起動後に 1 回だけ', () async {
+    test('付与の途中で強制終了：「全部」か「何もなし」→ 次の日に開いても、確認ずみの分は 1 回だけ届く', () async {
       await setUpWith();
-      health.setSuccess(100);
-      await sync();
-      clock.advance(const Duration(days: 3));
-      health.history['2026-12-10'] = 1200;
-      health.history['2026-12-11'] = 1200;
+      health.setSuccess(3200);
       GameDatabase.debugCrashAt = 'settleWalks:rewards';
       try {
         await sync();
@@ -307,9 +287,12 @@ void main() {
       }
       await launch();
       expect(count('kinomi'), 0);
+      clock.nextDay();
+      health.setSuccess(0);
       await sync();
       await sync(SyncReason.manual);
-      expect(count('kinomi'), 2);
+      expect((count('kinomi'), count('ninjin')), (1, 1));
+      expect(c.read(streakProvider).currentStreak, 1);
     });
 
     test('表示の途中で閉じても食材は失われず、次回もう一度表示する。表示したら出ない', () async {
@@ -325,37 +308,31 @@ void main() {
       expect((await store().pendingSouvenirs()).isEmpty, isTrue);
     });
 
-    test('開かなかった日も連続記録に入る・3 日ボーナスは 1 回だけ', () async {
+    test('毎日開いて 3 日：3 日ボーナスは 1 回だけ（再起動しても）', () async {
       await setUpWith();
-      health.setSuccess(1500);
-      await sync(); // 12/9
-      clock.advance(const Duration(days: 3)); // 12/12
-      health.history['2026-12-10'] = 1500;
-      health.history['2026-12-11'] = 1500;
+      await walkDays(2, 1500);
       health.setSuccess(1500);
       final r = await sync();
       expect(r.bonuses, [StreakBonus.day3]);
-      expect(c.read(streakProvider).currentStreak, 4);
+      expect(c.read(streakProvider).currentStreak, 3);
       await sync(SyncReason.manual);
       await launch();
       await sync();
       expect(await grants('streak'), 1);
-      expect(count('kinomi'), 4 + 1, reason: '4 日分のおみやげ + ボーナス 1');
+      expect(count('kinomi'), 3 + 1, reason: '3 日分のおみやげ + ボーナス 1');
     });
 
-    test('遅れた歩数で 2 つの連続がつながっても、ボーナスを二重に渡さない', () async {
+    test('途切れたあとの新しい連続では、またボーナスがもらえる。遅れて届いた前の日ではつながらない', () async {
       await setUpWith();
       await walkDays(2, 1500); // 12/9・12/10
       await walkDays(1, 300); // 12/11 足りない（券なし → 途切れる）
       await walkDays(3, 1500); // 12/12〜14 → 新しい連続で 3 日
       expect(await grants('streak'), 1);
-      // 12/11 の分が遅れて届いた（7 日以内）→ 12/9〜14 の 6 日連続になる
       health.history['2026-12-11'] = 1600;
-      clock.advance(const Duration(hours: 7));
       health.setSuccess(1500);
       await sync(SyncReason.manual);
-      expect(c.read(streakProvider).currentStreak, 7);
-      expect(await grants('streak'), 2, reason: '3 日はもう受け取り済み、7 日だけ新しく');
+      expect(c.read(streakProvider).currentStreak, 4);
+      expect(await grants('streak'), 1);
     });
 
     test('おやすみ券：7 日続けると 1 枚。歩けない日に自動で使い、連続を保つ（再起動後も）', () async {
@@ -379,11 +356,12 @@ void main() {
       expect((r.currentStreak, r.restTickets, r.bestStreak), (8, 0, 8));
     });
 
-    test('取得に失敗した日は途切れない（保留）', () async {
+    test('開いたが取得に失敗した日は途切れない（数えない）', () async {
       await setUpWith();
       await walkDays(2, 1500); // 12/9・12/10
-      clock.nextDay(); // 12/12（12/11 は開かず、取得にも失敗）
-      health.failingDates.add('2026-12-11');
+      health.setFailure();
+      await sync(); // 12/11
+      clock.nextDay();
       health.setSuccess(1500);
       await sync();
       expect(c.read(streakProvider).currentStreak, 3);
@@ -453,9 +431,8 @@ void main() {
       health.setSuccess(1200);
       await sync();
       final s = await store().pendingSouvenirs();
-      // リセットは付与記録も消す（Phase 1a と同じ）→ リセットした日の分も、きょうの分も届く
-      expect(s.items, {'kinomi': 2});
-      expect(c.read(inventoryProvider).fold(0, (n, i) => n + i.count), 2);
+      expect(s.items, {'kinomi': 1}, reason: 'リセットの後に確認した分だけ');
+      expect(c.read(inventoryProvider).fold(0, (n, i) => n + i.count), 1);
     });
   });
 

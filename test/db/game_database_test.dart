@@ -68,6 +68,7 @@ void main() {
         'item_boosts',
         'boost_grants',
         'achievements',
+        'rest_days', // Phase 6-5（DB 版 12）
       });
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});

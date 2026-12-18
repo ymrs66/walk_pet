@@ -804,6 +804,14 @@ class _TopBar extends ConsumerWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
           ),
+          const SizedBox(height: 2),
+          _TodayOnlyNote(
+            // iPhone は、読み取りを断られていても 0 歩としか わからない
+            zeroOnIos:
+                known &&
+                step.steps == 0 &&
+                permission == HealthPermissionStatus.requested,
+          ),
         ],
       );
     }
@@ -879,6 +887,36 @@ class _TopBar extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 歩数の下の 1 行（Phase 6-5）：今日の分は今日のうちに。タップでくわしい説明
+class _TodayOnlyNote extends StatelessWidget {
+  const _TodayOnlyNote({required this.zeroOnIos});
+  final bool zeroOnIos;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    key: const Key('today-only-note'),
+    onTap: () => showHelpTopic(
+      context,
+      zeroOnIos ? HelpTopics.stepsTrouble(isIOS: true) : HelpTopics.steps,
+    ),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            zeroOnIos ? '歩いても 0歩のままのときは' : 'きょうの分は、今日のうちに会いにきてね',
+            style: TextStyle(fontSize: 10, color: Colors.grey.shade800),
+          ),
+          const SizedBox(width: 2),
+          Icon(Icons.info_outline, size: 12, color: Colors.grey.shade700),
+        ],
+      ),
+    ),
+  );
 }
 
 /// これより低い画面（極端に狭い・文字がとても大きい）では、縦にスクロールして全部を見せる

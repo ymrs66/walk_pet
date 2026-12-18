@@ -199,18 +199,23 @@ abstract class GameStore {
   /// 名前を変える。保存した名前を返す
   Future<String> rename(String input);
 
-  /// 取得した歩数を記録する（失敗も記録する）。今日以外の日付も受け付ける。
-  Future<void> recordSteps(StepState steps, HealthRepository health);
-
-  /// 取得できていない日・取得に失敗した日・まだ確定していない日の歩数を取り直す
-  Future<void> backfillSteps(HealthRepository health);
+  /// 取得した**今日の**歩数を記録する（失敗も記録する）。
+  ///
+  /// [stillValid] は書き込む直前にもう一度確かめる（取得のあいだにアプリが裏へ回った・
+  /// タイムゾーンが変わった）。古くなった結果は歩数として保存せず、失敗として残す。
+  /// 歩数を確認できたら true。
+  Future<bool> recordSteps(
+    StepState steps,
+    HealthRepository health, {
+    bool Function()? stillValid,
+  });
 
   /// 今日の歩数で連続記録を更新し、ボーナスを付与する（1 回だけ）。付与したボーナスを返す
   Future<List<StreakBonus>> updateStreak(int todaySteps, String date);
 
   /// 歩数のおみやげを自動で付与し、連続記録を数え直す（Phase 1c。同期の最後に呼ぶ）。
   ///
-  /// SQLite：台帳の各日（台帳を始めた日〜今日）の歩数で、まだ付与していない分を付与する。
+  /// SQLite：台帳の各日（その日に確認できた歩数）で、まだ付与していない分を付与する。
   /// 旧データ：今日の歩数 [todaySteps]（取得できなければ null）で今日の分だけ。
   /// 端末の時刻が戻っている間は何もしない。付与したボーナスを返す。
   Future<List<StreakBonus>> settleWalks({
@@ -302,6 +307,9 @@ abstract class GameStore {
       PetCareBlock.notFound;
 
   /// きろく：日ごとの歩数（取得できなかった日は steps = null）
+  /// 当日に確認する決まり（Phase 6-5）より前から遊んでいる
+  Future<bool> playedBeforeDailyRule() async => false;
+
   Future<List<StepDayRecord>> stepDays(String from, String to) async =>
       const [];
 
@@ -411,7 +419,11 @@ class StepDayRecord {
     required this.steps,
     required this.maxSteps,
     required this.status,
+    this.rested = false,
   });
+
+  /// その日のうちに開かなかった日の [status]
+  static const unopened = 'unopened';
 
   final String date;
 
@@ -419,8 +431,13 @@ class StepDayRecord {
   final int? steps;
   final int maxSteps;
 
-  /// open / failed / no_data / frozen
+  /// open / failed / no_data / frozen（前の版で確定した日）/ [unopened]
   final String status;
+
+  /// おやすみ券で連続記録を守った日
+  final bool rested;
+
+  bool get isUnopened => status == unopened;
 
   /// 歩数がわかっている（取得できなかった日・記録のない日は false）
   bool get known => steps != null && status != 'no_data';

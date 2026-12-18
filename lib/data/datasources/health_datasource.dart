@@ -1,4 +1,3 @@
-import '../../core/clock.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -268,26 +267,7 @@ class HealthDatasource {
     }
   }
 
-  /// 今日 0:00 〜 現在の歩数合計を取得
-  /// 権限がない場合や取得失敗時は null を返す
-  Future<int?> getTodayTotalSteps() async {
-    debugPrint('[HealthDatasource] getTodayTotalSteps() 開始');
-    try {
-      await configure();
-
-      final now = AppClock.now();
-      final midnight = DateTime(now.year, now.month, now.day);
-
-      final steps = await _health.getTotalStepsInInterval(midnight, now);
-      debugPrint('[HealthDatasource] getTodayTotalSteps() → $steps 歩');
-      return steps;
-    } catch (e) {
-      debugPrint('[HealthDatasource] getTodayTotalSteps() error: $e');
-      return null;
-    }
-  }
-
-  /// [start]〜[end] の歩数合計（歩数台帳の取り直し用。Phase 1b）。
+  /// [start]〜[end] の歩数合計。
   /// 取得に失敗したときは null（0 歩とは区別する）。データがない区間は 0。
   Future<int?> getTotalStepsInRange(DateTime start, DateTime end) async {
     try {

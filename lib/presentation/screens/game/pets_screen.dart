@@ -218,7 +218,7 @@ Future<bool> confirmPartnerChange(BuildContext context, WidgetRef ref) async {
       title: const Text('歩数を読みこめませんでした'),
       content: const Text(
         'いま替えると、まだ読みこめていない歩数は、'
-        '次に読みこめたときに新しいパートナーに届きます。\n'
+        '今日のうちに読みこめたとき、新しいパートナーに届きます。\n'
         '少し待ってから替えると、今のパートナーに届きます。',
       ),
       actions: [
