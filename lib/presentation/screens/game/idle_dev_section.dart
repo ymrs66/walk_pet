@@ -58,6 +58,7 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
       pets: ref.watch(petsProvider),
       finds: ref.watch(islandFindsProvider),
       island: ref.watch(islandProvider),
+      islandItems: ref.watch(islandItemsProvider),
       phase: DayPhase.values[t.index],
       sleeping: _sleeping,
       away: _longAway ? IdleRules.longAway : IdleRules.greetAfter,
@@ -73,6 +74,10 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
       residents: real.residents,
       finds: real.finds,
       hasUnexplored: real.hasUnexplored,
+      nearArea: real.nearArea,
+      nearGrowth: real.nearGrowth,
+      snack: real.snack,
+      bestPartner: real.bestPartner,
       away: real.away,
     );
     final last = ref.watch(idleLastBeatProvider);

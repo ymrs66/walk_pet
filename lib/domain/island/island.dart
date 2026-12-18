@@ -1,6 +1,9 @@
 import 'dart:ui' show Color, Offset;
 
+import '../pets/bond.dart';
+import '../pets/gift_taste.dart';
 import '../pets/growth.dart';
+import '../pets/personality.dart';
 
 /// あしあと島（Phase 3 簡易版）の決まり。報告書 09 §4.3・33・32・34、報告書 77。
 ///
@@ -66,7 +69,7 @@ enum MaterialUse {
   /// パートナーと一緒に食べる（なかよし度が増える）
   food,
 
-  /// だれか 1 匹におくる（なかよし度が増える。好きな場所の物はとくによろこぶ）
+  /// だれか 1 匹におくる（なかよし度が増える。増え方は相手の好み＝`GiftTastes`）
   gift,
 
   /// 飾って集めるだけ（図鑑に残る）
@@ -99,7 +102,7 @@ class IslandMaterial {
   final MaterialUse use;
   final String description;
 
-  /// たべもの・おくりもの：増えるなかよし度（暫定）
+  /// たべもの：増えるなかよし度（暫定）。おくりものは相手の好みで決まる（`GiftTastes`）
   final int value;
   final bool rare;
 }
@@ -119,6 +122,7 @@ class IslandAbility {
     this.preferChance = 0,
     this.nightRareBonus = 0,
     this.nightExtraChance = 0,
+    this.findTimes = 1,
   });
   final String name;
   final String description;
@@ -146,6 +150,9 @@ class IslandAbility {
   /// めずらしい素材の確率・1 つ多く見つける確率に足す
   final double nightRareBonus;
   final double nightExtraChance;
+
+  /// 素材を見つける確率の倍率（Phase 6-3a）。1 つ多く見つける得意がない子の、見つけやすさ
+  final double findTimes;
 }
 
 /// 探索のゲームの中の時間帯（Phase 4i）。日付と回から決まる（何度計算しても同じ）。
@@ -183,8 +190,40 @@ class IslandBalance {
   /// でこぼこ：まよいこんだ先で、めずらしい物が見つかる確率に足す（必ずではない）
   static const dekobokoRare = 0.25;
 
-  /// おくりもの：好きな場所の物をもらうと何倍か
-  static const likedGiftTimes = 2;
+  // ---- 素材が見つかるか（Phase 6-3a・暫定。調整はここだけ） ----
+
+  /// 探索 1 回で素材が見つかる基本の確率
+  static const baseFind = 0.25;
+
+  /// 好きな場所で探索したとき・なかよしの相手が一緒に来たときの倍率
+  static const favoriteFindTimes = 1.1;
+  static const nakayoshiFindTimes = 1.2;
+
+  /// いくつ重なっても、これより上がらない
+  static const maxFind = 0.5;
+
+  /// 素材が見つかる確率。なかよし度（[BondLevel.findTimes]）は**探索に行った子のものだけ**を使う
+  /// （仲間が何匹いても重ならない）
+  static double findChance({
+    required int affinity,
+    double abilityTimes = 1,
+    bool atFavorite = false,
+    bool withNakayoshi = false,
+    double base = baseFind,
+  }) {
+    // 確認用に「必ず見つかる」「見つからない」を指定したとき
+    if (base >= 1 || base <= 0) return base;
+    final p =
+        base *
+        BondLevel.of(affinity).findTimes *
+        abilityTimes *
+        (atFavorite ? favoriteFindTimes : 1) *
+        (withNakayoshi ? nakayoshiFindTimes : 1);
+    return p > maxFind ? maxFind : p;
+  }
+
+  /// テスト用：[baseFind] の代わりに使う（1 なら必ず見つかる）
+  static double? debugBaseFind;
 }
 
 /// 一緒に来た子との交流の種類
@@ -278,18 +317,17 @@ class IslandCatalog {
       value: 2,
     ),
     IslandMaterial('tane', 'たね', '🌱', _c, 'なんの花のたねかは、まだわからない'),
-    IslandMaterial('hane', 'ふわふわの羽', '🪶', _g, '鳥の子がよろこぶ、やわらかい羽', value: 2),
+    IslandMaterial('hane', 'ふわふわの羽', '🪶', _g, '鳥の子がよろこぶ、やわらかい羽'),
     IslandMaterial(
       'clover4',
       'よつばのクローバー',
       '🍀',
       _g,
       'もらうと、いいことがありそう',
-      value: 5,
       rare: true,
     ),
     IslandMaterial('kinoko', 'きのこ', '🍄', _f, '森でとれた、まるいきのこ', value: 2),
-    IslandMaterial('happa', 'はっぱ', '🍃', _g, 'かたちのきれいな、おおきな葉', value: 2),
+    IslandMaterial('happa', 'はっぱ', '🍃', _g, 'かたちのきれいな、おおきな葉'),
     IslandMaterial('yakusou', 'やくそう', '🌿', _f, 'すこし苦いけれど、元気が出る', value: 3),
     IslandMaterial(
       'kasa_iro',
@@ -300,20 +338,12 @@ class IslandCatalog {
       rare: true,
     ),
     IslandMaterial('koishi', 'まるい小石', '🪨', _c, '川でみがかれた、つるつるの石'),
-    IslandMaterial('kai', 'かわ貝', '🐚', _g, '耳にあてると、川の音がする', value: 2),
+    IslandMaterial('kai', 'かわ貝', '🐚', _g, '耳にあてると、川の音がする'),
     IslandMaterial('ryuboku', 'りゅうぼく', '🪵', _c, '流れついた、ふしぎなかたちの木'),
-    IslandMaterial(
-      'aoishi',
-      'あおい石',
-      '💎',
-      _g,
-      '水の色をした、すきとおった石',
-      value: 6,
-      rare: true,
-    ),
+    IslandMaterial('aoishi', 'あおい石', '💎', _g, '水の色をした、すきとおった石', rare: true),
     IslandMaterial('watage', 'わたげ', '☁️', _c, 'ふーっとふくと、空へとんでいく'),
-    IslandMaterial('kisetsu', 'きせつの花びら', '🌸', _g, 'いまの季節に咲く花の花びら', value: 3),
-    IslandMaterial('tegami', 'かぜの手紙', '✉️', _g, 'だれかが風にのせた、短い手紙', value: 3),
+    IslandMaterial('kisetsu', 'きせつの花びら', '🌸', _g, 'いまの季節に咲く花の花びら'),
+    IslandMaterial('tegami', 'かぜの手紙', '✉️', _g, 'だれかが風にのせた、短い手紙'),
     IslandMaterial(
       'niji_watage',
       'にじいろのわたげ',
@@ -324,7 +354,7 @@ class IslandCatalog {
     ),
     IslandMaterial('hoshi_kakera', '星のかけら', '⭐', _c, 'ぽうっと光る、小さなかけら'),
     IslandMaterial('yakousou', 'やこうそう', '🌙', _f, '夜に光る草。ほんのりあまい', value: 3),
-    IslandMaterial('hotaru', 'ほたるの光', '✨', _g, 'びんにつめた、やさしい光', value: 3),
+    IslandMaterial('hotaru', 'ほたるの光', '✨', _g, 'びんにつめた、やさしい光'),
     IslandMaterial(
       'nagareboshi',
       'ながれぼしのかけら',
@@ -335,7 +365,7 @@ class IslandCatalog {
     ),
     IslandMaterial('bin', 'ガラスびん', '🍶', _c, '中に砂がすこし入っている'),
     IslandMaterial('chizu_kire', '地図のきれはし', '🗺️', _c, 'どこかの地図のかけら'),
-    IslandMaterial('kaigara', 'うみの貝がら', '🦪', _g, '海のにおいがする貝がら', value: 3),
+    IslandMaterial('kaigara', 'うみの貝がら', '🦪', _g, '海のにおいがする貝がら'),
     IslandMaterial(
       'furui_chizu',
       'ふるい地図',
@@ -361,12 +391,14 @@ class IslandCatalog {
       description: 'あしあとをたどって、めずらしい物を見つけやすい',
       favoriteArea: 'meadow',
       rareBonus: 0.10,
+      findTimes: 1.1,
     ),
     'arukinoko': IslandAbility(
       name: 'もりのはかせ',
       description: '森ではとくに、めずらしい物を見つけやすい',
       favoriteArea: 'forest',
       favoriteRareBonus: 0.20,
+      findTimes: 1.1,
     ),
     'pokke': IslandAbility(
       name: 'はいたつ上手',
@@ -475,6 +507,7 @@ class IslandState {
     this.points = 0,
     this.unlocked = const {'meadow'},
     this.unseen = const [],
+    this.notified = const {},
   });
 
   /// 島全体の探索ポイント（累計）
@@ -485,6 +518,15 @@ class IslandState {
 
   /// 開いたけれど、まだ発見の演出を見ていないエリア（開いた順）
   final List<String> unseen;
+
+  /// 見つかったことを画面の上のお知らせで伝えたエリア（Phase 6-3d）
+  final Set<String> notified;
+
+  /// 開いたけれど、演出もお知らせもまだのエリア
+  List<String> get unannounced => [
+    for (final id in unseen)
+      if (!notified.contains(id)) id,
+  ];
 
   /// 次に開くエリア（すべて開いていれば null）
   IslandArea? get next {
@@ -527,11 +569,15 @@ class IslandExplorer {
     required this.name,
     required this.speciesId,
     required this.stage,
+    this.affinity = 0,
   });
   final String id;
   final String name;
   final String speciesId;
   final GrowthStage stage;
+
+  /// なかよし度（Phase 6-3c：素材の見つけやすさが少し変わる）
+  final int affinity;
 
   /// たまごは探索に出ない
   bool get canExplore => stage != GrowthStage.egg;
@@ -554,12 +600,15 @@ class ExplorationFind {
     this.abilityUsed = false,
     this.rareBoosted = false,
     this.extraByItem = 0,
+    this.giftItem,
   });
   final int slot;
   final String areaId;
   final String explorerId;
   final String explorerName;
   final String speciesId;
+
+  /// 見つけた素材。見つからなかった回は空（[found]）で、[count] は 0
   final String materialId;
   final int count;
 
@@ -583,7 +632,11 @@ class ExplorationFind {
   /// 素材を増やすアイテム（おみやげバッグ）で増えた数（[count] に含む）
   final int extraByItem;
 
-  bool get rare => IslandCatalog.material(materialId).rare;
+  /// 特別な発見（Phase 4f）。素材が見つかったかどうかとは別の抽選
+  final String? giftItem;
+
+  bool get found => materialId.isNotEmpty;
+  bool get rare => IslandCatalog.materialOrNull(materialId)?.rare ?? false;
 }
 
 class IslandExploration {
@@ -605,19 +658,24 @@ class IslandExploration {
     double rareBoost = 0,
     int extraSlots = 0,
     int extraCount = 0,
+    double? baseFind,
+    double giftChance = IslandBalance.specialFindChance,
   }) {
+    final findBase =
+        baseFind ?? IslandBalance.debugBaseFind ?? IslandBalance.baseFind;
     final team = explorers.where((e) => e.canExplore).toList();
     final areas = IslandCatalog.areas
         .where((a) => unlocked.contains(a.id))
         .toList();
     if (team.isEmpty || areas.isEmpty) return const [];
     final out = <ExplorationFind>[];
+    // この呼び出しで素材が見つかった回数。どうぐの効果はこれで数える（見つからない回では減らない）
+    var foundRuns = 0;
     for (var slot = fromSlot; slot < config.slotsFor(steps); slot++) {
-      // アイテムの効果（Phase 4d）：この呼び出しで新しく作る回の先頭から。
+      // アイテムの効果（Phase 4d）：この呼び出しで素材が見つかった回の先頭から。
       // 乱数の引き方は変えない（効果があってもなくても、同じ回の担当・エリアは同じ）
-      final made = slot - fromSlot;
-      final boost = made < rareBoostSlots ? rareBoost : 0.0;
-      final bag = made < extraSlots ? extraCount : 0;
+      final boost = foundRuns < rareBoostSlots ? rareBoost : 0.0;
+      final bag = foundRuns < extraSlots ? extraCount : 0;
       final r = _Rng('$date#$slot');
       final area = areas[r.nextInt(areas.length)];
       // その場所が好きな子がいれば、その子が行きやすい
@@ -661,6 +719,45 @@ class IslandExploration {
             kind = IslandEventKind.together;
         }
       }
+
+      // 見つかったか（Phase 6-3a）。ほかの抽選とは別の乱数なので、担当・エリア・
+      // 「見つかったら何が出るか」は今までと同じ。日付と回で決まり、何度計算しても変わらない
+      final chance = IslandBalance.findChance(
+        affinity: who.affinity,
+        abilityTimes: ability?.findTimes ?? 1,
+        atFavorite: atFavorite,
+        withNakayoshi: kind == IslandEventKind.nakayoshi,
+        base: findBase,
+      );
+      final gift = IslandGift.roll(date, slot, chance: giftChance);
+      if (_Rng('$date#$slot#found').next() >= chance) {
+        out.add(
+          ExplorationFind(
+            slot: slot,
+            areaId: area.id,
+            explorerId: who.id,
+            explorerName: who.name,
+            speciesId: who.speciesId,
+            materialId: '',
+            count: 0,
+            partnerId: mate?.id,
+            partnerName: mate?.name,
+            eventKind: kind,
+            giftItem: gift,
+            story: IslandStory.quiet(
+              area: area,
+              name: who.name,
+              speciesId: who.speciesId,
+              seed: '$date#$slot',
+              mate: mate?.name,
+              gift: gift != null,
+            ),
+          ),
+        );
+        continue;
+      }
+      final boosted = foundRuns < rareBoostSlots;
+      foundRuns++;
 
       // めずらしい物：[0, 基本) はたまたま、[基本, +でこぼこ) はまよいこんだ先、その先は得意のおかげ
       final base =
@@ -727,8 +824,9 @@ class IslandExploration {
           eventKind: kind,
           event: event,
           abilityUsed: abilityUsed,
-          rareBoosted: made < rareBoostSlots,
+          rareBoosted: boosted,
           extraByItem: bag,
+          giftItem: gift,
           story: IslandStory.compose(
             area: area,
             name: who.name,
@@ -779,6 +877,57 @@ class IslandStory {
       ?event,
     ].join('\n');
   }
+
+  /// 素材が見つからなかった回（Phase 6-3a）。失敗ではなく、その子の 1 日として話す。
+  /// 場所・種族・性格のことばから、日付と回で 1 つ選ぶ
+  static String quiet({
+    required IslandArea area,
+    required String name,
+    required String speciesId,
+    required String seed,
+    String? mate,
+    bool gift = false,
+  }) {
+    final rng = _Rng('$seed#quiet');
+    final head = '$nameは${area.name}へ。';
+    if (gift) return '$head\n帰り道で、足もとに なにかが きらりと 光っていた！';
+    final lines = mate != null
+        ? ['$mateと いっしょに お散歩してきたよ', '$mateと おしゃべりしてたら、もう こんな時間！']
+        : [
+            ...?_quietAreas[area.id],
+            ...?_quietSpecies[speciesId],
+            ...?_quietMoods[Personalities.of(speciesId)],
+            ..._quietCommon,
+          ];
+    return '$head\n「${lines[rng.nextInt(lines.length)]}」';
+  }
+
+  static const _quietCommon = [
+    'きょうは何も見つからなかった。また探しにいくね',
+    'のんびり歩いてきたよ。いい風だったなあ',
+  ];
+  static const _quietAreas = <String, List<String>>{
+    'meadow': ['おひさまの下で お昼寝してきたよ', 'きれいなお花が咲いていたよ'],
+    'forest': ['木もれびが きらきらしてたよ', '小鳥のうたを 聞いてきたよ'],
+    'river': ['小川の水、つめたくて 気持ちよかった', 'おさかなが はねるのを 見たよ'],
+    'hill': ['雲が ひつじみたいな形だったよ', '丘のてっぺんで 深呼吸してきたよ'],
+    'cape': ['星を いっぱい数えてきたよ', '波の音を 聞いてきたよ'],
+    'lighthouse': ['灯台の上から 島をながめてきたよ', '海の向こうに 船が見えたよ'],
+  };
+  static const _quietSpecies = <String, List<String>>{
+    'sanpodori': ['いいにおいを追いかけてたら、ぐるっと一周してきちゃった', 'ちょうちょと かけっこしたよ！'],
+    'ashipo': ['だれかの足あとを ずーっと たどってきたよ', 'きみに お話ししたくて、早く帰ってきちゃった'],
+    'arukinoko': ['……しっとりした木かげで、ひとやすみ〜', '……こけの ベッド、ふかふかだったよ〜'],
+  };
+  static const _quietMoods = <Personality, List<String>>{
+    Personality.friendly: ['新しい お友達ができたよ！'],
+    Personality.clingy: ['つぎは いっしょに行こうね'],
+    Personality.easygoing: ['ぼーっとしてたら、夕方になってた〜'],
+    Personality.shy: ['……しずかな ばしょを 見つけたの'],
+    Personality.wary: ['……みまわり、いじょうなし'],
+    Personality.cool: ['……いい けしきだった'],
+    Personality.fickle: ['きょうは 探しものの気分じゃなかったの〜'],
+  };
 
   static String event(
     IslandEventKind kind,
@@ -871,6 +1020,8 @@ class IslandFindRecord {
     this.eventKind,
     this.abilityUsed = false,
     this.boost,
+    this.giftItem,
+    this.notified = true,
   });
   final String date;
   final int slot;
@@ -888,6 +1039,18 @@ class IslandFindRecord {
 
   /// この回に効いたアイテムの ID（カンマ区切り。なければ null）
   final String? boost;
+
+  /// 特別な発見でもらえる特殊アイテムの ID（なければ null）
+  final String? giftItem;
+
+  /// 発見のお知らせを出した（受け取ったかどうか [claimed] とは別。Phase 6-3d）
+  final bool notified;
+
+  /// 素材が見つかった（見つからなかった回の [materialId] は空・[count] は 0）
+  bool get found => materialId.isNotEmpty;
+
+  /// まだ受け取れる物がある
+  bool get claimable => !claimed && (found || giftItem != null);
 }
 
 /// 受け取った結果（受け取りの表示用）
@@ -911,7 +1074,8 @@ class IslandClaim {
 class IslandUseResult {
   const IslandUseResult({
     required this.gained,
-    this.liked = false,
+    this.taste,
+    this.firstTime = false,
     this.refused,
   });
   final int gained;
@@ -919,8 +1083,11 @@ class IslandUseResult {
   /// おなかいっぱいで断ったときのひとこと（素材は減っていない。Phase 4o）
   final String? refused;
 
-  /// 好きな場所の物で、とくによろこんだ
-  final bool liked;
+  /// おくりものの好み（たべものは null。Phase 6-3b）
+  final GiftTaste? taste;
+
+  /// この種族におくるのは初めて（好みがわかった）
+  final bool firstTime;
 }
 
 /// 探索中の「特別な発見」（Phase 4f）。

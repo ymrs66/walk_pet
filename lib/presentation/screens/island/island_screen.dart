@@ -288,7 +288,7 @@ class _EventsBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final open = finds.where((f) => !f.claimed).length;
+    final open = finds.where((f) => f.claimable).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
       child: Material(

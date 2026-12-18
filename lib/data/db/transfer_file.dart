@@ -74,6 +74,7 @@ class TransferFile {
     'id', 'species_id', 'nickname', 'growth_stage', 'branch', 'stage_seen', //
     'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
     'created_at', 'satiety', 'satiety_at', 'free_since',
+    'bond_max', // 「最高の相棒」の演出を新しい端末でくり返さない（日付は入れない）
   ];
   static const _itemTables = ['inventory', 'island_items', 'special_items'];
 
@@ -90,7 +91,8 @@ class TransferFile {
     for (final table in _itemTables) {
       items[table] = {
         for (final r in await t.query(table, orderBy: 'item_id'))
-          if ((r['count'] as int) > 0) r['item_id'] as String: r['count'] as int,
+          if ((r['count'] as int) > 0)
+            r['item_id'] as String: r['count'] as int,
       };
     }
     void add(String table, String? id, int n) {
@@ -98,8 +100,13 @@ class TransferFile {
     }
 
     // まだ受け取っていない島のおみやげは、受け取ったことにして入れる（日付は残さない）
-    for (final r in await t.query('island_finds', where: 'claimed_at IS NULL')) {
-      add('island_items', r['material_id'] as String, r['count'] as int);
+    for (final r in await t.query(
+      'island_finds',
+      where: 'claimed_at IS NULL',
+    )) {
+      if (r['found'] != 0) {
+        add('island_items', r['material_id'] as String, r['count'] as int);
+      }
       add('special_items', r['gift_item'] as String?, 1);
     }
     // 使いはじめたばかりで、まだ 1 歩も効いていないどうぐだけ 1 個に戻す。
@@ -133,7 +140,9 @@ class TransferFile {
         for (final r in await t.query('achievements', orderBy: 'id'))
           r['id'] as String: r['reward_item'],
       },
-      'island_points': CoarseProgress.islandPoints(meta['island_points'] as int),
+      'island_points': CoarseProgress.islandPoints(
+        meta['island_points'] as int,
+      ),
       'areas': [
         for (final r in await t.query('island_areas', orderBy: 'area_id'))
           r['area_id'],
@@ -237,6 +246,7 @@ class TransferFile {
           'area_id': id,
           'unlocked_at': nowIso,
           'seen': 1,
+          'notified': 1,
         });
       }
       await t.insert('streak', {'id': 1});

@@ -106,7 +106,8 @@ void main() {
     expect(((d['pets'] as List).first as Map).keys.toSet(), {
       'id', 'species_id', 'nickname', 'growth_stage', 'branch', 'stage_seen', //
       'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
-      'created_at', 'satiety', 'satiety_at', 'free_since', 'energy',
+      'created_at', 'satiety', 'satiety_at', 'free_since', 'bond_max',
+      'energy',
     });
     expect(File('${oldPhone.transferPath}.tmp').existsSync(), isFalse);
   });

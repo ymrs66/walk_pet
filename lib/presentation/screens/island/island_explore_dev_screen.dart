@@ -34,6 +34,7 @@ class _IslandExploreDevScreenState
           name: p.name,
           speciesId: p.speciesId,
           stage: p.stage,
+          affinity: p.affinity,
         ),
     ];
     final finds = IslandExploration.explore(
@@ -90,13 +91,15 @@ class _IslandExploreDevScreenState
             Card(
               child: ListTile(
                 leading: Text(
-                  IslandCatalog.material(f.materialId).icon,
+                  IslandCatalog.materialOrNull(f.materialId)?.icon ?? '🌼',
                   style: const TextStyle(fontSize: 28),
                 ),
                 title: Text(
-                  '${IslandCatalog.area(f.areaId).name}：${name(f.explorerId)}が'
-                  '${IslandCatalog.material(f.materialId).name}を ${f.count} こ'
-                  '${f.rare ? '（めずらしい！）' : ''}',
+                  !f.found
+                      ? f.story
+                      : '${IslandCatalog.area(f.areaId).name}：${name(f.explorerId)}が'
+                            '${IslandCatalog.material(f.materialId).name}を ${f.count} こ'
+                            '${f.rare ? '（めずらしい！）' : ''}',
                 ),
                 subtitle: f.event == null ? null : Text(f.event!),
               ),

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../island/island.dart';
+import '../pets/bond.dart';
 import '../pets/growth.dart';
 import '../pets/species.dart';
 
@@ -199,6 +200,17 @@ class Achievements {
       honor: 'なかよしさん',
       met: (f) => f.bestAffinity >= 30,
       progress: (f) => _count(f.bestAffinity, 30),
+    ),
+    // ペットごとの「最高の相棒」の演出とは別。ごほうびはここで 1 回だけ（Phase 6-3c）
+    AchievementDef(
+      id: 'affinity_max',
+      title: '最高の相棒',
+      description: 'だれかと なかよし度を 最大（${BondLevel.maxAffinity}）にする',
+      emoji: '💝',
+      reward: 'lucky_clover',
+      honor: '最高の相棒',
+      met: (f) => f.bestAffinity >= BondLevel.maxAffinity,
+      progress: (f) => _count(f.bestAffinity, BondLevel.maxAffinity),
     ),
     AchievementDef(
       id: 'new_species',

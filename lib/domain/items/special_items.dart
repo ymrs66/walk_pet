@@ -16,10 +16,10 @@ enum SpecialEffect {
   /// 次の N 歩分、島の探索ポイントを ×rate%（島に付く）
   islandBoost,
 
-  /// 次の N 回の探索で、めずらしい物の確率 + rate ポイント
+  /// 次に素材が見つかる N 回で、めずらしい物の確率 + rate ポイント（見つからない回では減らない）
   rareBoost,
 
-  /// 次の N 回の探索で、素材を + rate こ
+  /// 次に素材が見つかる N 回で、素材を + rate こ（見つからない回では減らない）
   extraMaterial,
 
   /// すぐに：パートナーのなかよし度 + rate
@@ -66,6 +66,10 @@ class SpecialItem {
 }
 
 class SpecialItems {
+  /// 図鑑の発見の記録（`discoveries`）のキー
+  static const discoveryPrefix = 'special:';
+  static String discoveryKey(String id) => '$discoveryPrefix$id';
+
   static const all = <SpecialItem>[
     SpecialItem(
       id: 'boost_shoes',
@@ -92,7 +96,7 @@ class SpecialItems {
       effect: SpecialEffect.rareBoost,
       amount: 3,
       rate: 10,
-      description: 'これからの探索 3回、めずらしい物が見つかりやすくなる',
+      description: 'これから素材を見つける 3回、めずらしい物が見つかりやすくなる（何も見つからなかった探索では へらない）',
     ),
     SpecialItem(
       id: 'friendship_berry',
@@ -110,7 +114,7 @@ class SpecialItems {
       effect: SpecialEffect.extraMaterial,
       amount: 1,
       rate: 1,
-      description: 'つぎの探索で、素材を 1つ多く持ち帰る',
+      description: 'つぎに素材を見つけたとき、1つ多く持ち帰る（見つかるまで なくならない）',
     ),
     SpecialItem(
       id: 'dream_bell',

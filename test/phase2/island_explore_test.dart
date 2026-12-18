@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/store/game_store.dart';
 import 'package:walk_pet/domain/island/island.dart';
+import 'package:walk_pet/domain/pets/gift_taste.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
@@ -49,6 +50,9 @@ void main() {
       '${f.count} ${f.eventKind} ${f.story}';
 
   setUp(() async {
+    // 保存・受け取りの決まりを見るテスト：素材は必ず見つかることにする（Phase 6-3a）
+    IslandBalance.debugBaseFind = 1;
+    addTearDown(() => IslandBalance.debugBaseFind = null);
     clock = FakeClock(DateTime(2026, 12, 9, 9))..install();
     addTearDown(clock.uninstall);
     health = FakeHealthRepository(steps: 0);
@@ -244,7 +248,7 @@ void main() {
       expect(snap().islandItems['kinomi_s'], 1);
     });
 
-    test('おくりもの：だれにでも。好きな場所の物はとくによろこぶ（2 倍）。なかよし度は下がらない', () async {
+    test('おくりもの：だれにでも。相手の好みで増え方が変わる（Phase 6-3b）。なかよし度は下がらない', () async {
       await start();
       await store().debugAddResident('arukinoko');
       await store().debugAddIslandItem('happa', 1);
@@ -252,15 +256,16 @@ void main() {
       final kinoko = snap().pets.firstWhere((p) => p.speciesId == 'arukinoko');
       final a = c.read(gameActionsProvider);
       final liked = await a.useIslandItem('happa', kinoko.id);
-      expect(liked!.liked, isTrue, reason: 'あるきのこは森が好き');
-      expect(liked.gained, 4);
+      expect(liked!.taste, GiftTaste.love, reason: 'あるきのこは はっぱが大好き');
+      expect(liked.gained, 6);
+      expect(liked.firstTime, isTrue);
       final plain = await a.useIslandItem('hane', kinoko.id);
-      expect(plain!.liked, isFalse);
+      expect(plain!.taste == GiftTaste.love, isFalse);
       expect(plain.gained, 2);
       expect(await a.useIslandItem('hane', kinoko.id), isNull, reason: 'もうない');
       expect(
         snap().pets.firstWhere((p) => p.id == kinoko.id).affinity,
-        kinoko.affinity + 6,
+        kinoko.affinity + 8,
       );
     });
 

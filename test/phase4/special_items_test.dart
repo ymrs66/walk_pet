@@ -7,6 +7,7 @@ import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/models/pet.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/data/store/game_store.dart';
+import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/items/special_items.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
@@ -82,6 +83,9 @@ void main() {
     }
 
     setUp(() async {
+      // 保存・受け取りの決まりを見るテスト：素材は必ず見つかることにする（Phase 6-3a）
+      IslandBalance.debugBaseFind = 1;
+      addTearDown(() => IslandBalance.debugBaseFind = null);
       clock = FakeClock(DateTime(2026, 12, 11, 9))..install();
       addTearDown(clock.uninstall);
       health = FakeHealthRepository(steps: 0);

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:sqflite/sqflite.dart';
 
+import '../../domain/pets/bond.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/sleep.dart';
@@ -270,6 +271,25 @@ class GrowthOps {
         [n, petId],
       );
 
+  /// なかよし度が初めて最大になったペットに印を付ける（Phase 6-3c）。印は消さないので、
+  /// 下がってからもう一度最大になっても、演出は 1 回だけ。達成記録のごほうびは `achievements` が守る
+  static Future<void> markBondMax(Transaction t) => t.rawUpdate(
+    'UPDATE pets SET bond_max = 1 WHERE bond_max IS NULL '
+    'AND growth_stage IS NOT NULL AND growth_stage != ? AND affinity >= ?',
+    [GrowthStage.egg.name, BondLevel.maxAffinity],
+  );
+
+  static Future<void> markBondMaxSeen(Transaction t, List<String> ids) async {
+    for (final id in ids) {
+      await t.update(
+        'pets',
+        {'bond_max': 2},
+        where: 'id = ? AND bond_max = 1',
+        whereArgs: [id],
+      );
+    }
+  }
+
   /// ふれあい（タップ）。1 日 [GrowthConfig.touchDailyLimit] 回まで、なかよし度 +1。
   /// 増えたら true（中身は [pat]。ホームと島で同じ回数・同じ機嫌を使う）
   static Future<bool> touch(
@@ -350,8 +370,7 @@ class GrowthOps {
       affinity: r['affinity'] as int,
       // 不機嫌なあいだは、平気な回数をもう使い切ったのと同じに数える
       streak: grumpy
-          ? streak +
-                PatRules.tolerance(p, Closeness.of(r['affinity'] as int))
+          ? streak + PatRules.tolerance(p, Closeness.of(r['affinity'] as int))
           : streak,
       prevStreak: prev,
       wasReset: streak == 1 && prev > 0,
@@ -537,6 +556,7 @@ class GrowthOps {
       awakeAt: DateTime.tryParse((r['awake_at'] as String?) ?? ''),
       fullTries: (r['full_tries'] as int?) ?? 0,
       fullAt: DateTime.tryParse((r['full_at'] as String?) ?? ''),
+      bondMax: (r['bond_max'] as int?) ?? 0,
     );
   }
 

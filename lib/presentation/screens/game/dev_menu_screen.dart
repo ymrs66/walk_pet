@@ -268,6 +268,13 @@ class DevMenuScreen extends ConsumerWidget {
                     child: const Text('交流イベントつき 3日分'),
                   ),
                   FilledButton.tonal(
+                    key: const Key('dev-explore-always'),
+                    onPressed: canEdit
+                        ? () => actions.devExploreDays(1, 4000, always: true)
+                        : null,
+                    child: const Text('かならず見つかる 2回'),
+                  ),
+                  FilledButton.tonal(
                     key: const Key('dev-explore-gift'),
                     onPressed: canEdit
                         ? () => actions.devExploreDays(1, 2000, gifts: true)

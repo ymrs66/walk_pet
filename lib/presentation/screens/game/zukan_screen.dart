@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/build_flags.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../../domain/island/island.dart';
+import '../../../domain/items/special_items.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/profile.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
+import '../island/material_detail.dart';
 import 'egg_select_screen.dart';
 import 'profile_screen.dart';
 
@@ -93,11 +95,46 @@ class ZukanScreen extends ConsumerWidget {
               childAspectRatio: 0.9,
               children: [
                 for (final m in IslandCatalog.materials)
-                  _MaterialCell(
-                    material: m,
+                  _ItemCell(
+                    key: Key('zukan-${m.id}'),
+                    icon: m.icon,
+                    name: m.name,
                     known:
                         reveal ||
                         found.contains(IslandCatalog.discoveryKey(m.id)),
+                    onOpen: () => showMaterialDetail(context, m),
+                  ),
+              ],
+            ),
+          ),
+          // 特別などうぐ（Phase 6-3b）：手に入れたときに登録
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                '特別などうぐ  ${SpecialItems.all.where((i) => found.contains(SpecialItems.discoveryKey(i.id))).length}'
+                ' / ${SpecialItems.all.length}',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: SliverGrid.count(
+              crossAxisCount: 4,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+              childAspectRatio: 0.9,
+              children: [
+                for (final i in SpecialItems.all)
+                  _ItemCell(
+                    key: Key('zukan-special-${i.id}'),
+                    icon: i.emoji,
+                    name: i.name,
+                    known:
+                        reveal ||
+                        found.contains(SpecialItems.discoveryKey(i.id)),
+                    onOpen: () => showSpecialItemDetail(context, i),
                   ),
               ],
             ),
@@ -353,34 +390,24 @@ class _StageTile extends StatelessWidget {
   );
 }
 
-class _MaterialCell extends StatelessWidget {
-  const _MaterialCell({required this.material, required this.known});
-  final IslandMaterial material;
+/// 島の素材・どうぐの 1 マス（まだの物は「？」。名前・絵は出さない）
+class _ItemCell extends StatelessWidget {
+  const _ItemCell({
+    super.key,
+    required this.icon,
+    required this.name,
+    required this.known,
+    required this.onOpen,
+  });
+  final String icon;
+  final String name;
   final bool known;
+  final VoidCallback onOpen;
 
   @override
   Widget build(BuildContext context) => InkWell(
     borderRadius: BorderRadius.circular(10),
-    onTap: known
-        ? () => showDialog<void>(
-            context: context,
-            builder: (c) => AlertDialog(
-              title: Text('${material.icon} ${material.name}'),
-              content: Text(
-                '${material.description}\n\n'
-                '${material.use.label}'
-                '${material.rare ? '・めずらしい' : ''}\n'
-                '見つかる場所：${IslandCatalog.areas.firstWhere((a) => a.materials.contains(material.id)).name}',
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(c).pop(),
-                  child: const Text('とじる'),
-                ),
-              ],
-            ),
-          )
-        : null,
+    onTap: known ? onOpen : null,
     child: Container(
       decoration: BoxDecoration(
         color: known ? const Color(0xFFFFFBEF) : Colors.grey.shade200,
@@ -390,12 +417,9 @@ class _MaterialCell extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
+          Text(known ? icon : '？', style: const TextStyle(fontSize: 26)),
           Text(
-            known ? material.icon : '？',
-            style: const TextStyle(fontSize: 26),
-          ),
-          Text(
-            known ? material.name : '？？？',
+            known ? name : '？？？',
             maxLines: 2,
             textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,

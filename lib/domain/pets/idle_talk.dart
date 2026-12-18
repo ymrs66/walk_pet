@@ -51,6 +51,9 @@ enum IdleTopic {
   /// まだ行っていない場所への好奇心（場所の名前は言わない）
   curiosity,
 
+  /// もうすぐの楽しみ（新しい場所・成長・一緒に食べたい物。Phase 6-3e）
+  upcoming,
+
   /// 久しぶりに開いたときのおでむかえ
   greet,
 
@@ -105,6 +108,10 @@ class IdleContext {
     this.residents = const [],
     this.finds = const [],
     this.hasUnexplored = false,
+    this.nearArea = false,
+    this.nearGrowth = false,
+    this.snack,
+    this.bestPartner = false,
     this.away,
   });
 
@@ -134,6 +141,16 @@ class IdleContext {
 
   /// まだ開いていないエリアがある
   final bool hasUnexplored;
+
+  /// もうすぐ新しいエリアが開く・もうすぐ成長する
+  final bool nearArea;
+  final bool nearGrowth;
+
+  /// 持っている、島のたべものの名前（なければ null）
+  final String? snack;
+
+  /// 大の仲良し以上（Phase 6-3c）
+  final bool bestPartner;
 
   /// 前にホームを見てからの時間（おでむかえ用。わからなければ null）
   final Duration? away;
@@ -370,9 +387,17 @@ class IdleLines {
     ),
   };
 
-  /// 話題の基本の重み
+  /// もうすぐの楽しみ（急かさない・「歩いて」とたのまない）
+  static const nearArea = ['もう少し歩いたら、新しい場所に行けるかも！', 'きりの むこう、うっすら みえてきたよ'];
+  static const nearGrowth = ['もうすぐ大きくなれそう！', 'なんだか、からだが むずむずするの'];
+  static const snack = ['この前見つけた{mat}、一緒に食べない？'];
+
+  /// 大の仲良しになったら（ハートの話題に足す）
+  static const bestPartner = ['きみと一緒にお散歩するのが大好き！', 'きみは、とくべつな ともだち！'];
+
   static const hungry = ['ぐう……おなかが なったよ', 'いいにおい、しないかなあ', 'きのみ、おちてないかな'];
 
+  /// 話題の基本の重み
   static const weights = <IdleTopic, int>{
     IdleTopic.musing: 3,
     IdleTopic.time: 2,
@@ -386,6 +411,7 @@ class IdleLines {
     IdleTopic.resident: 2,
     IdleTopic.finds: 2,
     IdleTopic.curiosity: 1,
+    IdleTopic.upcoming: 2,
   };
 
   static List<String> of(Personality p, IdleTopic t) =>
@@ -409,6 +435,7 @@ class IdleTalk {
     IdleTopic.notes || IdleTopic.time => IdleMotion.notes,
     IdleTopic.hop => IdleMotion.hop,
     IdleTopic.food || IdleTopic.resident || IdleTopic.finds => IdleMotion.none,
+    IdleTopic.upcoming => IdleMotion.hop,
     IdleTopic.greet => IdleMotion.cheer,
     IdleTopic.musing || IdleTopic.sleepTalk => IdleMotion.none,
   };
@@ -433,6 +460,7 @@ class IdleTalk {
       if (c.residents.isNotEmpty) IdleTopic.resident,
       if (c.finds.isNotEmpty) IdleTopic.finds,
       if (c.hasUnexplored) IdleTopic.curiosity,
+      if (c.nearArea || c.nearGrowth || c.snack != null) IdleTopic.upcoming,
     ];
   }
 
@@ -482,6 +510,18 @@ class IdleTalk {
                   .replaceAll('{mat}', f.materialName)
                   .replaceAll('{area}', f.areaName)
                   .replaceAll('{who}', f.finderName),
+        ];
+      case IdleTopic.upcoming:
+        return [
+          if (c.nearArea) ...IdleLines.nearArea,
+          if (c.nearGrowth) ...IdleLines.nearGrowth,
+          if (c.snack case final s?)
+            for (final l in IdleLines.snack) l.replaceAll('{mat}', s),
+        ];
+      case IdleTopic.hearts:
+        return [
+          ...IdleLines.forContext(c, t),
+          if (c.bestPartner) ...IdleLines.bestPartner,
         ];
       default:
         return IdleLines.forContext(c, t);

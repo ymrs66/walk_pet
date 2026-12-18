@@ -36,6 +36,17 @@ class ItemOps {
       r['item_id'] as String: r['count'] as int,
   };
 
+  /// 手に入れたことのあるどうぐを図鑑に残す（Phase 6-3b）。`special_items` の行は使い切っても
+  /// 残る（0 こ）ので、前から持っていた物・使い切った物も入る。何度呼んでも同じ
+  static Future<void> discoverOwned(
+    Transaction t,
+    String nowIso,
+  ) => t.rawInsert(
+    'INSERT OR IGNORE INTO discoveries (key, first_at) '
+    "SELECT '${SpecialItems.discoveryPrefix}' || item_id, ? FROM special_items",
+    [nowIso],
+  );
+
   /// 使用中の効果と、終わったことをまだ知らせていない効果
   static Future<List<ActiveBoost>> readBoosts(DatabaseExecutor t) async {
     final rows = await t.query(

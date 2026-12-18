@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/island/island.dart';
+import '../../domain/pets/gift_taste.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/satiety.dart';
 import '../db/db_schema.dart';
@@ -77,11 +78,36 @@ class IslandOps {
           if (r['seen'] == 0 && known.contains(r['area_id']))
             r['area_id'] as String,
       ],
+      notified: {
+        for (final r in rows)
+          if (r['notified'] == 1) r['area_id'] as String,
+      },
     );
   }
 
-  static Future<void> markSeen(Transaction t) =>
-      t.rawUpdate('UPDATE island_areas SET seen = 1 WHERE seen = 0');
+  static Future<void> markSeen(Transaction t) => t.rawUpdate(
+    'UPDATE island_areas SET seen = 1, notified = 1 WHERE seen = 0',
+  );
+
+  /// 発見のお知らせを出した（Phase 6-3d）。受け取り・演出ずみの印は変えない
+  static Future<void> markNotified(
+    Transaction t, {
+    required Iterable<(String, int)> finds,
+    required Iterable<String> areas,
+  }) async {
+    for (final (date, slot) in finds) {
+      await t.rawUpdate(
+        'UPDATE island_finds SET notified = 1 WHERE local_date = ? AND slot = ?',
+        [date, slot],
+      );
+    }
+    for (final id in areas) {
+      await t.rawUpdate(
+        'UPDATE island_areas SET notified = 1 WHERE area_id = ?',
+        [id],
+      );
+    }
+  }
 
   // ---------------------------------------------------------------------------
   // 探索の結果（Phase 3-2。報告書 78 §3）
@@ -116,6 +142,7 @@ class IslandOps {
     bool currentAreas = false,
     double eventChance = IslandBalance.eventChance,
     double giftChance = IslandBalance.specialFindChance,
+    double? baseFind,
   }) async {
     var from = shiftDate(today, -(settleDays - 1));
     if (since != null && since.compareTo(from) > 0) from = since;
@@ -133,7 +160,10 @@ class IslandOps {
     if (steps.isEmpty) return 0;
     final pets = await t.query(
       'pets',
-      columns: ['id', 'nickname', 'species_id', 'growth_stage', 'created_at'],
+      columns: [
+        'id', 'nickname', 'species_id', 'growth_stage', 'created_at', //
+        'affinity',
+      ],
       where: 'growth_stage IS NOT NULL',
       orderBy: 'created_at, id',
     );
@@ -177,6 +207,7 @@ class IslandOps {
               name: p['nickname'] as String,
               speciesId: p['species_id'] as String,
               stage: GrowthStage.values.byName(p['growth_stage'] as String),
+              affinity: p['affinity'] as int,
             ),
       ];
       Map<String, Object?>? usable(SpecialEffect e) {
@@ -205,6 +236,8 @@ class IslandOps {
         rareBoost: clover == null ? 0 : (clover['rate'] as int) / 100,
         extraSlots: left(bag),
         extraCount: bag == null ? 0 : bag['rate'] as int,
+        baseFind: baseFind,
+        giftChance: giftChance,
       );
       for (final f in finds) {
         made +=
@@ -212,8 +245,9 @@ class IslandOps {
                   'INSERT OR IGNORE INTO island_finds (local_date, slot, area_id, '
                   'pet_id, pet_name, species_id, mate_id, mate_name, event_kind, '
                   'material_id, count, ability, story, created_at, boost, '
-                  'gift_item) '
-                  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                  'gift_item, found, notified, claimed_at) '
+                  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '
+                  '?, ?, ?)',
                   [
                     date,
                     f.slot,
@@ -225,13 +259,18 @@ class IslandOps {
                     f.partnerName,
                     f.eventKind?.name,
                     f.materialId,
-                    f.count,
+                    // 見つからなかった回は found = 0（count は表の制約のため 1）
+                    f.found ? f.count : 1,
                     f.abilityUsed ? 1 : 0,
                     f.story,
                     nowIso,
                     _boostLabel(f, clover, bag),
                     // 特別な発見（Phase 4f）：受け取るときに 1 回だけ足す
-                    IslandGift.roll(date, f.slot, chance: giftChance),
+                    f.giftItem,
+                    f.found ? 1 : 0,
+                    // 受け取る物がない回は、お知らせも受け取りもいらない
+                    f.found || f.giftItem != null ? 0 : 1,
+                    f.found || f.giftItem != null ? null : nowIso,
                   ],
                 ) >
                 0
@@ -291,7 +330,8 @@ class IslandOps {
     );
     return [
       for (final r in rows)
-        if (IslandCatalog.materialOrNull(r['material_id'] as String) != null)
+        if (r['found'] == 0 ||
+            IslandCatalog.materialOrNull(r['material_id'] as String) != null)
           IslandFindRecord(
             date: r['local_date'] as String,
             slot: r['slot'] as int,
@@ -299,14 +339,16 @@ class IslandOps {
             petId: r['pet_id'] as String,
             petName: r['pet_name'] as String,
             speciesId: r['species_id'] as String,
-            materialId: r['material_id'] as String,
-            count: r['count'] as int,
+            materialId: r['found'] == 0 ? '' : r['material_id'] as String,
+            count: r['found'] == 0 ? 0 : r['count'] as int,
             story: r['story'] as String,
             claimed: r['claimed_at'] != null,
             mateName: r['mate_name'] as String?,
             eventKind: IslandEventKind.values.asNameMap()[r['event_kind']],
             abilityUsed: r['ability'] == 1,
             boost: r['boost'] as String?,
+            giftItem: r['gift_item'] as String?,
+            notified: r['notified'] == 1,
           ),
     ];
   }
@@ -326,7 +368,7 @@ class IslandOps {
   static Future<IslandClaim> claim(Transaction t, String nowIso) async {
     final rows = await t.query(
       'island_finds',
-      columns: ['material_id', 'count', 'gift_item'],
+      columns: ['material_id', 'count', 'gift_item', 'found'],
       where: 'claimed_at IS NULL',
       orderBy: 'local_date, slot',
     );
@@ -342,6 +384,7 @@ class IslandOps {
     final found = await GrowthOps.readDiscoveries(t);
     final items = <String, int>{};
     for (final r in rows) {
+      if (r['found'] == 0) continue; // 特別な発見だけの回
       final id = r['material_id'] as String;
       items[id] = (items[id] ?? 0) + (r['count'] as int);
     }
@@ -356,6 +399,7 @@ class IslandOps {
     }
     await t.update('island_finds', {
       'claimed_at': nowIso,
+      'notified': 1,
     }, where: 'claimed_at IS NULL');
     return IslandClaim(items: items, newMaterials: fresh, specialItems: gifts);
   }
@@ -405,16 +449,27 @@ class IslandOps {
     );
     if (used == 0) return null;
     final species = pet.first['species_id'] as String;
-    final home = IslandCatalog.areas.firstWhere(
-      (a) => a.materials.contains(itemId),
-    );
-    final liked =
-        m.use == MaterialUse.gift &&
-        IslandCatalog.favoriteArea(species) == home.id;
-    final gained = m.value * (liked ? IslandBalance.likedGiftTimes : 1);
+    final gift = m.use == MaterialUse.gift;
+    // おくりものは相手の好みで決まる（いまひとつでも増える。Phase 6-3b）
+    final gained = gift ? GiftTastes.gain(species, m) : m.value;
     await GrowthOps.addAffinity(t, petId, gained);
     // たべものは満腹度も少し回復する（おくりものは回復しない。Phase 4m）
     await SatietyOps.eat(t, petId, Satiety.islandGain(m.use), now);
-    return IslandUseResult(gained: gained, liked: liked);
+    if (!gift) return IslandUseResult(gained: gained);
+    // おくって判明した好みを残す（種族ごと。図鑑・プロフィール・おくる相手を選ぶ画面で使う）
+    final key = GiftTastes.key(species, itemId);
+    final known = await t.query(
+      'discoveries',
+      where: 'key = ?',
+      whereArgs: [key],
+    );
+    if (known.isEmpty) {
+      await GrowthOps.discover(t, key, now.toIso8601String());
+    }
+    return IslandUseResult(
+      gained: gained,
+      taste: GiftTastes.of(species, itemId),
+      firstTime: known.isEmpty,
+    );
   }
 }

@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/clock.dart';
 import '../../../domain/island/island.dart';
+import '../../../domain/island/material_guide.dart';
+import '../../../domain/pets/bond.dart';
+import '../../../domain/pets/gift_taste.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/appetite.dart';
 import '../../../domain/pets/mood.dart';
@@ -13,6 +16,8 @@ import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../../widgets/pet2/pet_status.dart';
 import '../game/pet_care.dart';
+import 'gift_reaction.dart';
+import 'material_detail.dart';
 
 /// もちもの → 島の素材（Phase 3-3）。たべもの・おくりもの・コレクションに分けて見せる。
 /// 食材（おさんぽのおみやげ）とは別の ID・別の表で持つ。
@@ -69,8 +74,8 @@ class _Section extends StatelessWidget {
         Expanded(
           child: Text(switch (use) {
             MaterialUse.food => 'パートナーといっしょに食べる（なかよし度アップ）',
-            MaterialUse.gift => 'だれか 1 匹におくる（好きな場所の物はとくによろこぶ）',
-            MaterialUse.collection => 'かざって集める（なくならない）',
+            MaterialUse.gift => 'だれか 1 匹におくる（好みは 種族によって ちがう）',
+            MaterialUse.collection => '集めてながめる（なくならない）',
           }, style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
         ),
       ],
@@ -95,14 +100,17 @@ class _ItemTile extends ConsumerWidget {
       color: Colors.white,
       margin: const EdgeInsets.only(bottom: 6),
       child: ListTile(
+        key: Key('island-item-${material.id}'),
+        isThreeLine: true,
+        // 押すと、図鑑と同じくわしい説明
+        onTap: () =>
+            showMaterialDetail(context, material, openInventory: false),
         leading: Text(material.icon, style: const TextStyle(fontSize: 30)),
         title: Text(
           '${material.name}  ×$count${material.rare ? '  ★めずらしい' : ''}',
         ),
         subtitle: Text(
-          material.use == MaterialUse.collection
-              ? material.description
-              : '${material.description}（なかよし +${material.value}）',
+          '${material.description}\n${MaterialGuide.short(material)}',
           style: const TextStyle(fontSize: 12),
         ),
         trailing: switch (material.use) {
@@ -137,6 +145,11 @@ Future<void> useIslandItem(
 ) async {
   final r = await ref.read(gameActionsProvider).useIslandItem(m.id, pet.id);
   if (!context.mounted) return;
+  // おくりもの：好みに合わせた反応を見せる（Phase 6-3b）
+  if (r?.taste != null) {
+    playGiftSe(ref, r!.taste!);
+    return showGiftReaction(context, pet: pet, material: m, result: r);
+  }
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
@@ -148,14 +161,17 @@ Future<void> useIslandItem(
               ? '使えませんでした'
               : r.refused != null
               ? '${pet.name}「${r.refused}」\n${Appetite.guide}（素材は へっていません）'
-              : m.use == MaterialUse.food
-              ? '${pet.name}といっしょに${m.name}を食べた！ なかよし +${r.gained}　満腹度も少し回復'
-              : r.liked
-              ? '${pet.name}は大よろこび！ 好きな場所の${m.name}だ　なかよし +${r.gained}'
-              : '${pet.name}は${m.name}をうれしそうに受け取った　なかよし +${r.gained}',
+              : '${pet.name}といっしょに${m.name}を食べた！ なかよし +${r.gained}　満腹度も少し回復',
         ),
       ),
     );
+}
+
+/// おくってわかった好み（まだなら、まだ）
+String _tasteHint(Set<String> found, String speciesId, IslandMaterial m) {
+  if (!GiftTastes.known(found, speciesId, m.id)) return '好みは まだ わからない';
+  final t = GiftTastes.of(speciesId, m.id);
+  return '${t.mark} ${t.label}（+${GiftTastes.gain(speciesId, m)}）';
 }
 
 /// おくる相手を選ぶ（たまごにはおくれない）
@@ -168,9 +184,7 @@ Future<PetGrowth?> pickGiftTarget(
       .read(petsProvider)
       .where((p) => p.stage != GrowthStage.egg)
       .toList();
-  final home = IslandCatalog.areas.firstWhere(
-    (a) => a.materials.contains(m.id),
-  );
+  final found = ref.read(discoveriesProvider);
   return showModalBottomSheet<PetGrowth>(
     context: context,
     showDragHandle: true,
@@ -202,9 +216,7 @@ Future<PetGrowth?> pickGiftTarget(
               ),
               title: Text(p.isPartner ? '${p.name}（パートナー）' : p.name),
               subtitle: Text(
-                IslandCatalog.favoriteArea(p.speciesId) == home.id
-                    ? 'なかよし ${p.affinity}　★${home.name}が好き（とくによろこぶ）'
-                    : 'なかよし ${p.affinity}',
+                'なかよし ${p.affinity}　${_tasteHint(found, p.speciesId, m)}',
               ),
               onTap: () => Navigator.of(c).pop(p),
             ),
@@ -238,8 +250,9 @@ class _ResidentSheet extends ConsumerStatefulWidget {
 class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
   PatOutcome? _pat;
 
-  /// おくりものをもらったときの表情
-  PetExpression? _giftX;
+  /// おくりものをもらったときの反応（[_giftSeq] が変わるたびに 1 回動く）
+  GiftTaste? _gifted;
+  int _giftSeq = 0;
   String? _reply;
 
   @override
@@ -261,25 +274,27 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
         if (m.use == MaterialUse.gift && (items[m.id] ?? 0) > 0) m,
     ];
     final egg = pet.stage == GrowthStage.egg;
-    final asleep =
-        ref.watch(petStatusProvider(pet.id)).mood == PetMood.asleep;
+    final bond = BondLevel.of(pet.affinity).label;
+    final asleep = ref.watch(petStatusProvider(pet.id)).mood == PetMood.asleep;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            PetSprite(
-              speciesId: pet.speciesId,
-              stage: pet.stage,
-              branch: pet.branch,
-              expression:
-                  _pat?.expression ??
-                  _giftX ??
-                  (asleep ? PetExpression.sleep : PetExpression.normal),
-              size: 120,
-              showBadge: false,
-            ),
+            if (_pat == null && _gifted != null)
+              GiftReaction(key: ValueKey(_giftSeq), pet: pet, taste: _gifted!)
+            else
+              PetSprite(
+                speciesId: pet.speciesId,
+                stage: pet.stage,
+                branch: pet.branch,
+                expression:
+                    _pat?.expression ??
+                    (asleep ? PetExpression.sleep : PetExpression.normal),
+                size: 120,
+                showBadge: false,
+              ),
             if (_pat != null)
               Text(
                 _pat!.reaction.symbol,
@@ -291,7 +306,7 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
               style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             Text(
-              'なかよし ${pet.affinity}　せいかく：${Personalities.of(pet.speciesId).label}\n住んでいる場所：'
+              'なかよし ${pet.affinity}${bond == null ? '' : '（$bond）'}　せいかく：${Personalities.of(pet.speciesId).label}\n住んでいる場所：'
               '${IslandCatalog.area(IslandRules.homeArea(pet.speciesId, ref.watch(islandProvider).unlocked)).name}',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
@@ -323,9 +338,8 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                     ? _reply!
                     : asleep
                     ? '「すぅ……すぅ……」（ぐっすり眠っている）'
-                    :
-                          '「${IslandTalk.line(pet.speciesId, pet.id, date)}」'
-                              '${mates.isEmpty ? '' : '\n「${mates.first}」'}',
+                    : '「${IslandTalk.line(pet.speciesId, pet.id, date)}」'
+                          '${mates.isEmpty ? '' : '\n「${mates.first}」'}',
                 style: const TextStyle(height: 1.5),
               ),
             ),
@@ -395,11 +409,7 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                   '${g.name}  ×${ref.read(islandItemsProvider)[g.id]}',
                 ),
                 subtitle: Text(
-                  IslandCatalog.area(
-                        IslandCatalog.favoriteArea(pet.speciesId),
-                      ).materials.contains(g.id)
-                      ? '★${pet.name}の好きな場所の物'
-                      : 'なかよし +${g.value}',
+                  _tasteHint(ref.read(discoveriesProvider), pet.speciesId, g),
                 ),
                 onTap: () => Navigator.of(c).pop(g),
               ),
@@ -409,13 +419,13 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
     );
     if (m == null || !mounted) return;
     final r = await ref.read(gameActionsProvider).useIslandItem(m.id, pet.id);
-    if (!mounted || r == null) return;
+    if (!mounted || r?.taste == null) return;
+    playGiftSe(ref, r!.taste!);
     setState(() {
       _pat = null;
-      _giftX = r.liked ? PetExpression.delighted : PetExpression.happy;
-      _reply = r.liked
-          ? '${pet.name}は大よろこび！「${m.name}、だいすき！」　なかよし +${r.gained}'
-          : '${pet.name}は${m.name}をうれしそうに受け取った。　なかよし +${r.gained}';
+      _gifted = r.taste;
+      _giftSeq++;
+      _reply = '${giftLine(pet, m, r.taste!)}\n${giftResultText(m, r)}';
     });
   }
 }

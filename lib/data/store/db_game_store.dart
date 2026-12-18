@@ -115,6 +115,8 @@ class DbGameStore extends GameStore {
       final value = await body(w);
       // 新しく迎えたペットの満腹度を数えはじめる（Phase 4m）
       await SatietyOps.start(w.txn, AppClock.now());
+      // なかよし度が初めて最大になった印・手に入れたどうぐの図鑑（Phase 6-3）
+      await GrowthOps.markBondMax(w.txn);
       // 達成記録（Phase 4f）：どの書き込みのあとでも同じトランザクションで判定する。
       // 達成の行を初めて書けたときだけごほうびを足すので、二重にならない
       await AchievementOps.evaluate(
@@ -125,6 +127,7 @@ class DbGameStore extends GameStore {
             s.id,
         },
       );
+      await ItemOps.discoverOwned(w.txn, _nowIso);
       return (value, await _readSnapshot(w.txn));
     });
     _publish(r.value.$2, r.revision);
@@ -783,8 +786,10 @@ class DbGameStore extends GameStore {
   );
 
   @override
-  Future<void> markEvolutionSeen(String petId) =>
-      _write('evolutionSeen', (w) => GrowthOps.markEvolutionSeen(w.txn, petId, AppClock.now()));
+  Future<void> markEvolutionSeen(String petId) => _write(
+    'evolutionSeen',
+    (w) => GrowthOps.markEvolutionSeen(w.txn, petId, AppClock.now()),
+  );
 
   @override
   Future<bool> touchPet() async => (await pat(null))?.gained ?? false;
@@ -940,6 +945,19 @@ class DbGameStore extends GameStore {
       _write('islandSeen', (w) => IslandOps.markSeen(w.txn));
 
   @override
+  Future<void> markFindsNotified({
+    Iterable<(String, int)> finds = const [],
+    Iterable<String> areas = const [],
+  }) => _write(
+    'findsNotified',
+    (w) => IslandOps.markNotified(w.txn, finds: finds, areas: areas),
+  );
+
+  @override
+  Future<void> markBondMaxSeen(List<String> petIds) =>
+      _write('bondMaxSeen', (w) => GrowthOps.markBondMaxSeen(w.txn, petIds));
+
+  @override
   Future<IslandClaim> claimIslandFinds() =>
       _write('islandClaim', (w) => IslandOps.claim(w.txn, _nowIso));
 
@@ -1068,6 +1086,7 @@ class DbGameStore extends GameStore {
     int steps, {
     bool events = false,
     bool gifts = false,
+    bool always = false,
   }) => _write('debugIslandExplore', (w) {
     final today = GameDatabase.dateString(AppClock.now());
     return IslandOps.settleFinds(
@@ -1081,6 +1100,7 @@ class DbGameStore extends GameStore {
       currentAreas: true,
       eventChance: events ? 1 : IslandBalance.eventChance,
       giftChance: gifts ? 1 : IslandBalance.specialFindChance,
+      baseFind: always ? 1 : null,
     );
   });
 

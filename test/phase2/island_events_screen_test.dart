@@ -10,6 +10,7 @@ import 'package:walk_pet/data/models/pet.dart';
 import 'package:walk_pet/data/models/streak_state.dart';
 import 'package:walk_pet/data/store/game_store.dart';
 import 'package:walk_pet/domain/island/island.dart';
+import 'package:walk_pet/domain/pets/gift_taste.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/domain/pets/personality.dart';
 import 'package:walk_pet/domain/pets/sleep.dart';
@@ -54,7 +55,13 @@ class _FakeStore extends GameStore {
   @override
   Future<IslandUseResult?> useIslandItem(String itemId, String petId) async {
     used.add((itemId, petId));
-    return const IslandUseResult(gained: 4, liked: true);
+    return IslandCatalog.material(itemId).use == MaterialUse.gift
+        ? const IslandUseResult(
+            gained: 4,
+            taste: GiftTaste.love,
+            firstTime: true,
+          )
+        : const IslandUseResult(gained: 2);
   }
 
   @override
@@ -241,13 +248,19 @@ void main() {
     await tester.tap(find.text('食べる'));
     await tester.pumpAndSettle();
     expect(store.used.last, ('kinomi_s', 'a'), reason: 'たべものはパートナーと');
+    // お知らせ（スナックバー）が消えてから
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('おくる'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('★きのこの森が好き'), findsOneWidget);
+    expect(find.textContaining('好みは まだ わからない'), findsWidgets);
     await tester.tap(find.text('しめじろう'));
     await tester.pumpAndSettle();
     expect(store.used.last, ('happa', 'b'));
-    expect(find.textContaining('大よろこび'), findsOneWidget);
+    // 好みに合わせた反応（Phase 6-3b）
+    expect(find.byKey(const Key('gift-reaction')), findsOneWidget);
+    expect(find.textContaining('「大好き」'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('島の住人：タップでおしゃべり・なでる', (tester) async {

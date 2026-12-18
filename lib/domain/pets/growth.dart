@@ -151,6 +151,7 @@ class PetGrowth {
     this.awakeAt,
     this.fullTries = 0,
     this.fullAt,
+    this.bondMax = 0,
   });
 
   final String id;
@@ -198,6 +199,12 @@ class PetGrowth {
   /// 満腹のときにごはんを出された回数と時刻（Phase 4o）。いまの状態は `Appetite`
   final int fullTries;
   final DateTime? fullAt;
+
+  /// なかよし度が最大になったことがあるか（Phase 6-3c。0 まだ・1 演出がまだ・2 演出ずみ）
+  final int bondMax;
+
+  /// 「最高の相棒」になった演出が、まだ（ペットごとに 1 回だけ）
+  bool get bondMaxPending => bondMax == 1;
 
   /// 島で自由に暮らしている（育成枠に入らない・パートナーにできない）
   bool get isFree => freeSince != null;

@@ -77,7 +77,7 @@ void main() {
     }
   }
 
-  test('Build 18 → DB 版 10：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
+  test('Build 18 → DB 版 11：消さずに上書き更新。前のデータは 1 つも変わらない', () async {
     final old = await dumpOld();
     final prefs = await preparePrefs(prefsValues);
     final c = await createDbContainer(
@@ -90,7 +90,7 @@ void main() {
       (await r.rawQuery('PRAGMA main.user_version')).first.values.first,
       DbSchema.gameVersion,
     );
-    expect(DbSchema.gameVersion, 10);
+    expect(DbSchema.gameVersion, 11);
     // 前からある表・列・行は、開いただけでは 1 つも変わらない（列が足されるだけ）
     for (final e in old.entries) {
       final now = await r.query(e.key, orderBy: 'rowid');
@@ -128,6 +128,9 @@ void main() {
     expect(s.islandItems, (summary['islandItems'] as Map).cast<String, int>());
     expect(s.islandFinds, hasLength(summary['finds']));
     expect(s.islandFinds.every((f) => f.claimed), isTrue);
+    // 版 11（Phase 6-3）：前の発見は「見つかった・お知らせずみ」。あとからお知らせを出さない
+    expect(s.islandFinds.every((f) => f.found && f.notified), isTrue);
+    expect(s.island.unannounced, isEmpty);
     expect(
       s.discoveries,
       containsAll((summary['discoveries'] as List).cast<String>()),

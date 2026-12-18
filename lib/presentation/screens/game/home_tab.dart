@@ -41,11 +41,13 @@ import '../../widgets/pet2/lively_pet.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../../widgets/pet2/pet_status.dart';
+import 'bond_overlay.dart';
 import 'branch_select_screen.dart';
 import 'dev_menu_screen.dart';
 import 'egg_select_screen.dart';
 import 'evolution_overlay.dart';
 import 'feed_flow.dart';
+import 'next_goals_card.dart';
 import 'pets_screen.dart';
 
 /// 新しいホーム（Phase 2a）：ペットが主役。スクロールせずに 1 画面で見られるようにする。
@@ -114,6 +116,10 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   Object? _linePetId;
   bool _evolving = false;
 
+  /// 「最高の相棒」の演出中（Phase 6-3c）
+  bool _bonding = false;
+  late final _adShowing = ref.read(fullScreenAdGateProvider).showing;
+
   /// 再生済みの大よろこび（[petJoyProvider]）。作った時点のものは再生しない
   int _joySeen = 0;
 
@@ -158,8 +164,14 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     super.initState();
     _joySeen = ref.read(petJoyProvider)?.seq ?? 0;
     WidgetsBinding.instance.addObserver(this);
+    // 広告が終わったら、待たせていた演出を出す
+    _adShowing.addListener(_onAdChanged);
     _arrive();
     _syncIdle();
+  }
+
+  void _onAdChanged() {
+    if (mounted && !_adShowing.value) setState(() {});
   }
 
   @override
@@ -184,6 +196,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   void dispose() {
     _idle.stop();
     _hold?.cancel();
+    _adShowing.removeListener(_onAdChanged);
     WidgetsBinding.instance.removeObserver(this);
     _presence.leave(AppClock.now());
     super.dispose();
@@ -234,7 +247,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (life != null && life != AppLifecycleState.resumed) return false;
     // ダイアログ・ボトムシート・ほかの画面が上にある
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
-    if (_evolving || ref.read(growthProvider).evolutionPending) return false;
+    if (_evolving || _bonding) return false;
+    if (ref.read(growthProvider).evolutionPending) return false;
     if (ref.read(fullScreenAdGateProvider).showing.value) return false;
     if (_devPending) return true;
     // 操作の直後・直前のひとこと（なでた反応など）を上書きしない
@@ -255,6 +269,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       pets: ref.read(petsProvider),
       finds: ref.read(islandFindsProvider),
       island: ref.read(islandProvider),
+      islandItems: ref.read(islandItemsProvider),
       phase: phase,
       sleeping: sleeping,
       hungry: mood == PetMood.hungry,
@@ -334,6 +349,29 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     } finally {
       _evolving = false;
       // 演出のあいだ待たせていたお知らせ（ちいさな目標）を出す
+      if (mounted) setState(() {});
+    }
+  }
+
+  /// なかよし度が初めて最大になった演出（パートナーも島の仲間も。ペットごとに 1 回だけ）
+  Future<void> _maybeShowBond() async {
+    if (_bonding || _evolving || !widget.active || _adShowing.value) return;
+    if (ref.read(growthProvider).evolutionPending) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    final pet = ref
+        .read(petsProvider)
+        .where((p) => p.bondMaxPending)
+        .firstOrNull;
+    if (pet == null) return;
+    _bonding = true;
+    try {
+      playSe(ref, SoundEffect.love);
+      await showBondMax(context, pet);
+      if (!mounted) return;
+      await ref.read(gameActionsProvider).markBondMaxSeen([pet.id]);
+      if (mounted && pet.isPartner) _pet.cheer();
+    } finally {
+      _bonding = false;
       if (mounted) setState(() {});
     }
   }
@@ -486,9 +524,14 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         .where((r) => !r.seen && !_achNoticed.contains(r.id))
         .toList();
     // 進化の演出があるときは、演出を閉じてから出す（演出の下に隠れないように）
+    final bondPending = ref.watch(
+      petsProvider.select((l) => l.any((p) => p.bondMaxPending)),
+    );
     if (freshDone.isNotEmpty &&
         widget.active &&
         !_evolving &&
+        !_bonding &&
+        !bondPending &&
         !g.evolutionPending) {
       _achNoticed.addAll(freshDone.map((r) => r.id));
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -510,6 +553,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (g.evolutionPending && !_evolving && widget.active) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _maybeShowEvolution(ref.read(growthProvider));
+      });
+    }
+    if (bondPending && !g.evolutionPending && !_bonding && widget.active) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeShowBond();
       });
     }
     // 吹き出し：状況が変わったら言い直す
@@ -566,9 +614,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
               );
               // 狭い・文字が大きいとき：名前の欄を 1 行にまとめて、ペットの場所を残す
               // （種族・称号はステータス・きろくで見られる。Phase 4m）
-              final compact =
-                  box.maxHeight / MediaQuery.textScalerOf(context).scale(1) <
-                  _compactHomeHeight;
+              final room =
+                  box.maxHeight / MediaQuery.textScalerOf(context).scale(1);
+              final compact = room < _compactHomeHeight;
+              final calling = g.branchPending || (g.grownUp && canAdopt);
+              final goals = _goalsFor(room) - (calling ? 1 : 0);
               return SingleChildScrollView(
                 // ふつうは 1 画面に収まる。極端に狭いときだけスクロールする
                 child: SizedBox(
@@ -657,6 +707,9 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
+                      // つぎの お楽しみ（Phase 6-3e）。狭い画面ほど件数を減らし、
+                      // ペットの場所を先に残す
+                      if (goals > 0) NextGoalsCard(limit: goals),
                       _ActionRow(
                         onFeed: _openFeed,
                         onSouvenir: widget.onShowSouvenirs,
@@ -833,6 +886,10 @@ const _minHomeHeight = 420.0;
 
 /// これより狭い（文字の大きさで割った高さ）ときは、名前の欄を 1 行にまとめる
 const _compactHomeHeight = 440.0;
+
+/// 「つぎの お楽しみ」の件数（文字の大きさで割った高さで決める）。
+/// iPhone SE くらいの画面は 1 件、それより狭ければ出さない（ペットが小さくなりすぎるため）
+int _goalsFor(double room) => room < 480 ? 0 : (room < 620 ? 1 : 2);
 
 String fmtNumber(int n) {
   final s = n.toString();
@@ -1044,22 +1101,24 @@ class _StatusCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      const Text('そだち', style: TextStyle(fontSize: 11)),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
+                  // 文字がとても大きいときは 2 行になる（横にはみ出さない）
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      spacing: 6,
+                      children: [
+                        const Text('そだち', style: TextStyle(fontSize: 11)),
+                        Text(
                           waiting
                               ? '進化を待っています'
                               : '${fmtNumber(pet.energy)} / ${fmtNumber(hi)}',
-                          textAlign: TextAlign.right,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 11),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 4),
                   ClipRRect(

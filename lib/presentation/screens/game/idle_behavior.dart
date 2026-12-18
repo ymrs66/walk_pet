@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../data/models/food.dart';
 import '../../../domain/island/island.dart';
+import '../../../domain/pets/bond.dart';
 import '../../../domain/pets/food_taste.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/idle_talk.dart';
@@ -96,6 +97,7 @@ IdleContext idleContextFrom({
   bool drowsy = false,
   Duration? away,
   Personality? personality,
+  Map<String, int> islandItems = const {},
 }) {
   final fav = FoodTastes.favorite(pet.speciesId);
   return IdleContext(
@@ -124,6 +126,17 @@ IdleContext idleContextFrom({
           ),
     ],
     hasUnexplored: island.next != null,
+    // つぎのお楽しみ（Phase 6-3e）：もうすぐのときだけ話す。エリアの名前は渡さない
+    nearArea: island.next != null && island.points >= island.next!.points * 0.8,
+    nearGrowth:
+        !pet.branchPending &&
+        pet.stage.index < GrowthStage.adult.index &&
+        pet.energy >= pet.nextThreshold() * 0.85,
+    snack: [
+      for (final m in IslandCatalog.materials)
+        if (m.use == MaterialUse.food && (islandItems[m.id] ?? 0) > 0) m.name,
+    ].firstOrNull,
+    bestPartner: BondLevel.of(pet.affinity).index >= BondLevel.bestFriend.index,
     away: away,
   );
 }

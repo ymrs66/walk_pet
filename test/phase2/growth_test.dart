@@ -434,6 +434,8 @@ void main() {
         'awake_at',
         'full_tries',
         'full_at',
+        // 版 11（Phase 6-3・最高の相棒）
+        'bond_max',
       ]) {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }

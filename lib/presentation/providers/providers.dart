@@ -338,7 +338,9 @@ final emotionProvider = StateNotifierProvider<EmotionNotifier, PetEmotion>((
   final notifier = EmotionNotifier(() => ref.read(gameStateProvider));
   // パートナーを替えた・満腹度が変わったら、その子の状態で判定し直す（前の子の機嫌を残さない）
   ref.listen(
-    gameStateProvider.select((s) => (s.growth.id, s.growth.satiety, s.growth.satietyAt)),
+    gameStateProvider.select(
+      (s) => (s.growth.id, s.growth.satiety, s.growth.satietyAt),
+    ),
     (_, _) => notifier.refresh(),
   );
   return notifier;
@@ -744,6 +746,16 @@ class GameActions {
     if (_devEditable) await _store.debugEndBoosts();
   }
 
+  /// 発見のお知らせを出した（Phase 6-3d）
+  Future<void> markFindsNotified({
+    Iterable<(String, int)> finds = const [],
+    Iterable<String> areas = const [],
+  }) => _store.markFindsNotified(finds: finds, areas: areas);
+
+  /// 「最高の相棒」の演出を見せた（Phase 6-3c）
+  Future<void> markBondMaxSeen(List<String> petIds) =>
+      _store.markBondMaxSeen(petIds);
+
   /// 島のできごとをまとめて受け取る。DB の中で 1 回だけ付与する（連打しても二重にならない）
   Future<IslandClaim> claimIslandFinds() => _store.claimIslandFinds();
 
@@ -760,8 +772,15 @@ class GameActions {
     int steps, {
     bool events = false,
     bool gifts = false,
+    bool always = false,
   }) async => _devEditable
-      ? await _store.debugExploreDays(days, steps, events: events, gifts: gifts)
+      ? await _store.debugExploreDays(
+          days,
+          steps,
+          events: events,
+          gifts: gifts,
+          always: always,
+        )
       : 0;
 
   Future<void> devAddIslandItem(String id, int n) async {

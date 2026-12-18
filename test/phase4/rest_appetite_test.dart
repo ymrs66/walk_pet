@@ -497,6 +497,15 @@ void main() {
       for (final col in ['woke_at', 'awake_at', 'full_tries', 'full_at']) {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }
+      // 版 11（Phase 6-3）の分も消す（版 11 を足したので）
+      for (final (table, col) in [
+        ('pets', 'bond_max'),
+        ('island_finds', 'found'),
+        ('island_finds', 'notified'),
+        ('island_areas', 'notified'),
+      ]) {
+        await raw.execute('ALTER TABLE $table DROP COLUMN $col');
+      }
       await raw.execute('PRAGMA user_version = 9');
       final old = {
         for (final t in ['pets', 'inventory', 'discoveries'])

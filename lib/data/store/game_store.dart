@@ -278,8 +278,7 @@ abstract class GameStore {
     bool shownAsleep = false,
     DateTime? clock,
     PetRest? rest,
-  }) async =>
-      null;
+  }) async => null;
 
   /// 機嫌をもどす（開発用データ）
   Future<void> debugCalmPet(String? petId) async {}
@@ -308,6 +307,15 @@ abstract class GameStore {
 
   /// 島で新しく開いたエリアの演出を見せた
   Future<void> markIslandSeen() async {}
+
+  /// 発見のお知らせを画面に出した（Phase 6-3d。受け取りの状態は変えない）。[finds] は（日付, 回）
+  Future<void> markFindsNotified({
+    Iterable<(String, int)> finds = const [],
+    Iterable<String> areas = const [],
+  }) async {}
+
+  /// 「最高の相棒」の演出を見せた（Phase 6-3c）
+  Future<void> markBondMaxSeen(List<String> petIds) async {}
 
   /// 島のできごとをまとめて受け取る（受け取る物がなければ空）
   Future<IslandClaim> claimIslandFinds() async => const IslandClaim();
@@ -359,12 +367,14 @@ abstract class GameStore {
   Future<bool> touchResident(String petId) async => false;
 
   /// 島：直近 [days] 日に [steps] 歩ずつ歩いたことにして探索の結果を作る（健康データには書かない）。
-  /// 今のエリア・住人を使う。[events] なら交流が必ず起きる。[gifts] なら特別な発見が必ず起きる
+  /// 今のエリア・住人を使う。[events] なら交流が必ず起きる。[gifts] なら特別な発見が必ず起きる・
+  /// [always] なら素材が必ず見つかる
   Future<int> debugExploreDays(
     int days,
     int steps, {
     bool events = false,
     bool gifts = false,
+    bool always = false,
   }) async => 0;
   Future<void> debugAddIslandItem(String id, int n) async {}
   Future<void> debugClearIslandFinds() async {}

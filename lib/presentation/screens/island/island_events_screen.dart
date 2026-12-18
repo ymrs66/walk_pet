@@ -29,6 +29,21 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
   bool _claiming = false;
 
   @override
+  void initState() {
+    super.initState();
+    // ここで見た発見は、あとからお知らせで出さない（Phase 6-3d。受け取りの状態は変えない）
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final seen = [
+        for (final f in ref.read(islandFindsProvider))
+          if (!f.notified) (f.date, f.slot),
+      ];
+      if (seen.isEmpty) return;
+      ref.read(gameActionsProvider).markFindsNotified(finds: seen);
+    });
+  }
+
+  @override
   void dispose() {
     islandRewardShowing.value = false;
     super.dispose();
@@ -58,7 +73,7 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
   Widget build(BuildContext context) {
     final finds = ref.watch(islandFindsProvider);
     final pets = {for (final p in ref.watch(petsProvider)) p.id: p};
-    final unclaimed = finds.where((f) => !f.claimed).toList();
+    final unclaimed = finds.where((f) => f.claimable).toList();
     final byDate = <String, List<IslandFindRecord>>{};
     for (final f in finds) {
       byDate.putIfAbsent(f.date, () => []).add(f);
@@ -88,7 +103,7 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
                   icon: const Icon(Icons.inventory_2_outlined),
                   label: Text(
                     'まとめて受け取る（${unclaimed.length}件・'
-                    '${unclaimed.fold(0, (n, f) => n + f.count)}こ）',
+                    '${unclaimed.fold(0, (n, f) => n + f.count + (f.giftItem == null ? 0 : 1))}こ）',
                   ),
                 ),
               ),
@@ -128,7 +143,8 @@ class _DateHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = DateTime.parse(date);
-    final open = finds.where((f) => !f.claimed).length;
+    final open = finds.where((f) => f.claimable).length;
+    final got = finds.where((f) => f.found).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
       child: Row(
@@ -139,11 +155,11 @@ class _DateHeader extends StatelessWidget {
           ),
           const SizedBox(width: 8),
           Text(
-            '探索 ${finds.length}回',
+            '探索 ${finds.length}回・発見 $got回',
             style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
           ),
           const Spacer(),
-          if (open == 0)
+          if (open == 0 && finds.any((f) => f.found || f.giftItem != null))
             Text(
               '受け取りずみ',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
@@ -161,11 +177,12 @@ class _FindCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final m = IslandCatalog.material(find.materialId);
+    // 見つからなかった回は、その子の 1 日の話だけ（Phase 6-3a）
+    final m = IslandCatalog.materialOrNull(find.materialId);
     final kind = find.eventKind;
     return Card(
       elevation: 0,
-      color: find.claimed ? Colors.grey.shade50 : const Color(0xFFFFFBEF),
+      color: find.claimable ? const Color(0xFFFFFBEF) : Colors.grey.shade50,
       margin: const EdgeInsets.only(bottom: 8),
       child: Padding(
         padding: const EdgeInsets.all(10),
@@ -179,7 +196,7 @@ class _FindCard extends StatelessWidget {
                 speciesId: find.speciesId,
                 stage: pet?.stage ?? GrowthStage.child,
                 branch: pet?.branch,
-                expression: find.abilityUsed || kind != null
+                expression: find.abilityUsed || kind != null || !find.found
                     ? PetExpression.happy
                     : PetExpression.normal,
                 size: 48,
@@ -200,8 +217,17 @@ class _FindCard extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 4,
                     children: [
-                      _Chip('${m.icon} ${m.name} ×${find.count}'),
-                      if (m.rare)
+                      if (m != null)
+                        _Chip('${m.icon} ${m.name} ×${find.count}')
+                      else if (find.giftItem == null)
+                        const _Chip('おさんぽ', color: Color(0xFFE3F1DC)),
+                      if (SpecialItems.byId(find.giftItem ?? '')
+                          case final gift?)
+                        _Chip(
+                          '✨ 特別な発見 ${gift.emoji} ${gift.name}',
+                          color: const Color(0xFFFFE08A),
+                        ),
+                      if (m?.rare ?? false)
                         const _Chip('めずらしい', color: Color(0xFFFFE08A)),
                       if (find.abilityUsed)
                         const _Chip('とくい', color: Color(0xFFCDE9FF)),

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../data/models/food.dart';
 import '../../../domain/island/island.dart';
+import '../../../domain/pets/bond.dart';
+import '../../../domain/pets/gift_taste.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/profile.dart';
@@ -112,6 +114,7 @@ class _StatusSection extends ConsumerWidget {
     final status = ref.watch(petStatusProvider(pet.id));
     final egg = pet.stage == GrowthStage.egg;
     final toNext = Affinity.toNext(pet.affinity);
+    final bond = BondLevel.of(pet.affinity);
     final lo = Affinity.levels[pet.hearts];
     final from = pet.previousThreshold();
     final to = pet.nextThreshold();
@@ -157,10 +160,26 @@ class _StatusSection extends ConsumerWidget {
                 : (pet.affinity - lo) / (pet.affinity + toNext - lo),
             text:
                 '${'♥' * pet.hearts}${'♡' * (5 - pet.hearts)}'
-                '　${pet.affinity}（${Closeness.of(pet.affinity).label}）',
+                '　${pet.affinity}（${bond.label ?? Closeness.of(pet.affinity).label}）',
             textKey: const Key('profile-affinity'),
             color: const Color(0xFFEF6C8B),
           ),
+          // なかよし度のいいこと（Phase 6-3c）。探索に行くのは、うまれてから
+          if (!egg)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(
+                [
+                  bond == BondLevel.normal
+                      ? 'なかよくなると、島の探索で 素材を見つけやすくなるよ'
+                      : '🔍 島の探索：素材の見つけやすさ ${BondLevel.times(bond.findTimes)}',
+                  if (bond.next case final n?)
+                    '「${n.label}」まで あと ${n.affinity - pet.affinity}',
+                ].join('\n'),
+                key: const Key('status-bond'),
+                style: const TextStyle(fontSize: 12, height: 1.5),
+              ),
+            ),
           StatusGauge(
             label: '🌱 そだち',
             value: pet.branchPending ? 1 : (pet.energy - from) / (to - from),
@@ -243,6 +262,27 @@ class ProfileDetails extends StatelessWidget {
       ? unknown
       : ids.map((id) => findFoodById(id)?.name ?? id).join('・');
 
+  /// プレゼントの好み（Phase 6-3b）：おくってわかった物だけ。まだの素材の名前は出さない
+  String _gifts(String speciesId) {
+    final lines = [
+      for (final t in GiftTaste.values)
+        [
+          for (final m in IslandCatalog.materials)
+            if (m.use == MaterialUse.gift &&
+                GiftTastes.of(speciesId, m.id) == t &&
+                (reveal.all ||
+                    GiftTastes.known(reveal.discoveries, speciesId, m.id)))
+              '${m.icon}${m.name}',
+        ],
+    ];
+    final out = [
+      for (final (i, l) in lines.indexed)
+        if (l.isNotEmpty)
+          '${GiftTaste.values[i].mark} ${GiftTaste.values[i].label}：${l.join('・')}',
+    ];
+    return out.isEmpty ? '$unknown（島の素材を おくると わかるよ）' : out.join('\n');
+  }
+
   /// 相性の相手。公開前の種族は、見つけていなければ「？？？」としても出さない
   /// （まだいない種族がいることを、ふだんの画面で見せない）
   String _species(List<String> ids) {
@@ -273,6 +313,7 @@ class ProfileDetails extends StatelessWidget {
         ),
         _Row('loves', 'だいすきな食材', _foods(p.loves)),
         _Row('mehs', 'ちょっとにがてな食材', _foods(p.mehs)),
+        _Row('gifts', 'プレゼントの好み', _gifts(p.species.id)),
         _Row(
           'ability',
           '得意なこと',

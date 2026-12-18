@@ -9,6 +9,7 @@ import '../../domain/services/rewarded_reward_flow.dart';
 import '../providers/ad_providers.dart';
 import '../providers/growth_providers.dart';
 import '../providers/providers.dart';
+import '../providers/tab_request.dart';
 import '../../domain/pets/appetite.dart';
 import 'game/feed_flow.dart';
 import 'island/island_items.dart';
@@ -137,8 +138,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     ),
                   ),
 
-                if (islandTab)
-                  AppetiteNotice(pet: ref.watch(growthProvider)),
+                if (islandTab) AppetiteNotice(pet: ref.watch(growthProvider)),
                 // 在庫リスト
                 Expanded(
                   child: inventory.isEmpty
@@ -237,8 +237,14 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
   }
 
   Widget _withIslandTab(bool on, Widget foods) => on
-      ? TabBarView(
-          children: [foods, const IslandItemsView(), const SpecialItemsView()],
+      ? _TabJump(
+          child: TabBarView(
+            children: [
+              foods,
+              const IslandItemsView(),
+              const SpecialItemsView(),
+            ],
+          ),
         )
       : foods;
 
@@ -545,5 +551,21 @@ class RewardedAdButton extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// 図鑑・ホームの案内から「島の素材」「どうぐ」のタブを開く（Phase 6-3）
+class _TabJump extends ConsumerWidget {
+  const _TabJump({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(tabRequestProvider, (_, r) {
+      if (r?.inventory case final tab?) {
+        DefaultTabController.of(context).animateTo(tab.index);
+      }
+    });
+    return child;
   }
 }

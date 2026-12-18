@@ -10,11 +10,14 @@ import '../../providers/audio_providers.dart';
 import '../../providers/ad_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
+import '../../providers/tab_request.dart';
 import '../../widgets/ads/anchored_banner_ad.dart';
 import '../island/island_events_screen.dart';
 import '../island/island_screen.dart';
 import '../inventory_screen.dart';
+import 'bond_overlay.dart';
 import 'evolution_overlay.dart';
+import 'find_notice_host.dart';
 import 'home_tab.dart';
 import 'records_screen.dart';
 import 'zukan_screen.dart';
@@ -78,11 +81,14 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
             evolutionShowing.value ||
             islandRevealShowing.value ||
             islandRewardShowing.value ||
+            bondShowing.value ||
+            ref.read(petsProvider).any((p) => p.bondMaxPending) ||
             ref.read(growthProvider).evolutionPending,
         canStillShow: () =>
             WidgetsBinding.instance.lifecycleState ==
                 AppLifecycleState.resumed &&
-            !evolutionShowing.value,
+            !evolutionShowing.value &&
+            !bondShowing.value,
       );
 
   /// メイン BGM（Phase 4o）。**タブでは変えない**。変わるのは、パートナーの交代と曲の設定だけ
@@ -117,32 +123,42 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
   @override
   Widget build(BuildContext context) {
     _syncBgm();
+    // ほかの画面からのタブの切り替え（下のナビを押したときと同じ道筋）
+    ref.listen(tabRequestProvider, (_, r) {
+      if (r != null && r.tab.index != _tab) _select(r.tab.index);
+    });
     final hasSouvenirs = ref.watch(hasSouvenirsProvider).valueOrNull ?? false;
     return Scaffold(
-      body: IndexedStack(
-        index: _tab,
+      body: Stack(
         children: [
-          TickerMode(
-            enabled: _tab == 0,
-            child: HomeTab(
-              active: _tab == 0,
-              onWatchRewarded: widget.onWatchRewarded,
-              onShowSouvenirs: widget.onShowSouvenirs,
-              onRequestPermission: widget.onRequestPermission,
-              hasSouvenirs: hasSouvenirs,
-            ),
+          IndexedStack(
+            index: _tab,
+            children: [
+              TickerMode(
+                enabled: _tab == 0,
+                child: HomeTab(
+                  active: _tab == 0,
+                  onWatchRewarded: widget.onWatchRewarded,
+                  onShowSouvenirs: widget.onShowSouvenirs,
+                  onRequestPermission: widget.onRequestPermission,
+                  hasSouvenirs: hasSouvenirs,
+                ),
+              ),
+              // ほかのタブは、選んでいる間だけ動かす（アニメーションを止める）
+              TickerMode(
+                enabled: _tab == _island,
+                child: IslandScreen(active: _tab == _island),
+              ),
+              TickerMode(
+                enabled: _tab == _inventory,
+                child: const InventoryScreen(),
+              ),
+              TickerMode(enabled: _tab == 3, child: const ZukanScreen()),
+              TickerMode(enabled: _tab == 4, child: const RecordsScreen()),
+            ],
           ),
-          // ほかのタブは、選んでいる間だけ動かす（アニメーションを止める）
-          TickerMode(
-            enabled: _tab == _island,
-            child: IslandScreen(active: _tab == _island),
-          ),
-          TickerMode(
-            enabled: _tab == _inventory,
-            child: const InventoryScreen(),
-          ),
-          TickerMode(enabled: _tab == 3, child: const ZukanScreen()),
-          TickerMode(enabled: _tab == 4, child: const RecordsScreen()),
+          // 島の発見のお知らせ（どのタブでも上に重ねる。Phase 6-3d）
+          FindNoticeHost(tab: ShellTab.values[_tab]),
         ],
       ),
       bottomNavigationBar: Column(

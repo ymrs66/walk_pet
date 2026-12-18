@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 10;
+  static const gameVersion = 11;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -250,6 +250,23 @@ CREATE TABLE achievements (
     'ALTER TABLE pets ADD COLUMN awake_at TEXT',
     'ALTER TABLE pets ADD COLUMN full_tries INTEGER NOT NULL DEFAULT 0',
     'ALTER TABLE pets ADD COLUMN full_at TEXT',
+  ];
+
+  /// ゲーム用 DB（版 11、Phase 6-3）：発見なしの探索・発見のお知らせ・なかよし度最大の演出。
+  /// 列を足すだけ（作ってある探索の結果・持ち物・なかよし度は変えない）
+  /// - `island_finds.found`：素材が見つかったか。0 の行も「探索ずみ」として残す（作り直さない）。
+  ///   0 の行の `material_id` は空、`count` は使わない（表の制約のため 1 を入れる）
+  /// - `island_finds.notified`・`island_areas.notified`：発見を画面の上で知らせたか（受け取りとは別）。
+  ///   前からある分は、あとから知らせない
+  /// - `pets.bond_max`：なかよし度が最大になったことがあるか（NULL まだ・1 演出がまだ・2 演出ずみ）。
+  ///   一度付いたら、なかよし度が下がっても消さない
+  static const gameV11 = <String>[
+    'ALTER TABLE island_finds ADD COLUMN found INTEGER NOT NULL DEFAULT 1',
+    'ALTER TABLE island_finds ADD COLUMN notified INTEGER NOT NULL DEFAULT 0',
+    'UPDATE island_finds SET notified = 1',
+    'ALTER TABLE island_areas ADD COLUMN notified INTEGER NOT NULL DEFAULT 0',
+    'UPDATE island_areas SET notified = 1',
+    'ALTER TABLE pets ADD COLUMN bond_max INTEGER',
   ];
 
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
