@@ -11,6 +11,7 @@
 
 - 取り込み先は assets/pets_final/・assets/home_final/（.gitignore。リポジトリは公開なので、Git に入れない）
 - もとの画像（フォルダの中）は、読むだけで変えない
+- 素材を変えたあとは python tool/art_pack.py lock（正しい素材の一覧）も更新する（報告書 117）
 - アプリは、すがた（段階・分岐）ごとに normal が届いたら、仮素材から正式素材に切り替える
 必要な物：Python 3.10 以上と Pillow・numpy
 """
@@ -179,7 +180,7 @@ def load():
 def save(m):
     m["images"].sort(key=lambda e: e["file"])
     tmp = FINAL / "manifest.json.tmp"
-    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
     tmp.replace(FINAL / "manifest.json")
 
 
@@ -528,7 +529,8 @@ def home(folder, write=True):
             "source": p.name,
             "source_size": f"{w}x{h}",
             "source_bytes": len(data),
-            "sha256": sha(data),
+            "source_sha256": sha(data),
+            "sha256": sha(out),
             "size_bytes": len(out),
         }
         print(f"  OK    {p.name}：{w}×{h} {len(data) // 1024}KB → {e['file']} {im.size[0]}×{im.size[1]} {len(out) // 1024}KB　上 {e['top']}・下 {e['bottom']}")
@@ -540,7 +542,7 @@ def home(folder, write=True):
     if write and done:
         m["scenes"] = sorted(keep.values(), key=lambda e: e["species"])
         tmp = HOME / "manifest.json.tmp"
-        tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
         tmp.replace(HOME / "manifest.json")
     print(f"取り込んだ {done}")
     return 0

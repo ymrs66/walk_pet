@@ -160,6 +160,8 @@ class PetArt(unittest.TestCase):
         self.assertEqual((e["width"], e["height"]), (1536, 1024))
         self.assertEqual(e["top"], "#A9DEFC")
         self.assertEqual(e["bottom"], "#D2DC6B")
+        self.assertEqual(e["sha256"], a.sha((a.HOME / "sanpodori.webp").read_bytes()))
+        self.assertEqual(e["source_sha256"], a.sha((self.src / "sanpodori_home.png").read_bytes()))
         w = Image.open(a.HOME / "sanpodori.webp")
         self.assertEqual(w.size, (1536, 1024))
         # 大きすぎる絵は 1536 に縮める（縦横比はそのまま）

@@ -80,6 +80,19 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   double _petSize = 0;
   double? _feetY;
 
+  bool _measuring = false;
+
+  /// 配置が終わったら足もとを測る。build だけでなく、画面の高さだけが変わったとき
+  /// （バナー・画面分割など。配置だけがやり直される）にも呼ぶ
+  void _scheduleMeasure() {
+    if (_measuring) return;
+    _measuring = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measuring = false;
+      if (mounted) _measureFeet();
+    });
+  }
+
   /// ペットの足もとの高さ（背景の上から）を測る。変わったときだけ描き直す
   void _measureFeet() {
     final scene = _sceneKey.currentContext?.findRenderObject() as RenderBox?;
@@ -523,9 +536,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     final dark = phase.isDark;
     final onBg = dark ? Colors.white : const Color(0xFF33402F);
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _measureFeet();
-    });
+    _scheduleMeasure();
     return Stack(
       key: _sceneKey,
       children: [
@@ -540,6 +551,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
           bottom: false,
           child: LayoutBuilder(
             builder: (context, box) {
+              _scheduleMeasure();
               final all = ref.watch(petsProvider);
               final canAdopt =
                   GrowthRules.canAdoptEgg(all.map((p) => p.stage)) &&
@@ -576,6 +588,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                       Expanded(
                         child: LayoutBuilder(
                           builder: (context, area) {
+                            _scheduleMeasure();
                             // 狭いときは吹き出しを出さずにペットを優先
                             final bubble =
                                 _line != null && area.maxHeight >= 150;

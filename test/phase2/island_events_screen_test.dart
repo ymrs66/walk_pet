@@ -19,6 +19,7 @@ import 'package:walk_pet/presentation/screens/island/island_events_screen.dart';
 import 'package:walk_pet/presentation/screens/island/island_items.dart';
 import 'package:walk_pet/presentation/screens/island/island_screen.dart';
 
+import '../helpers/fake_clock.dart';
 import '../helpers/test_harness.dart';
 
 /// 受け取り・使う・なでるの呼び出しだけを記録するストア
@@ -87,6 +88,11 @@ class _FakeStore extends GameStore {
 }
 
 void main() {
+  // 住人は昼（12〜17 時）にお昼寝することがある。流す時刻で結果が変わらないよう、朝に固定する
+  late FakeClock clock;
+  setUp(() => clock = FakeClock(DateTime(2026, 12, 11, 10))..install());
+  tearDown(() => clock.uninstall());
+
   const partner = PetGrowth(
     id: 'a',
     speciesId: 'sanpodori',

@@ -12,6 +12,7 @@ import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
 import 'package:walk_pet/presentation/screens/home_screen.dart';
 import 'package:walk_pet/presentation/widgets/ads/anchored_banner_ad.dart';
 import 'package:walk_pet/presentation/widgets/pet2/day_background.dart';
+import 'package:walk_pet/presentation/widgets/pet2/home_scene.dart';
 import 'package:walk_pet/presentation/widgets/pet2/lively_pet.dart';
 
 import '../helpers/fake_clock.dart';
@@ -101,6 +102,27 @@ void main() {
       },
     );
   }
+
+  testWidgets('画面の高さだけが変わっても、背景の地面がペットの足もとに付いてくる（Phase 6-1）', (tester) async {
+    await pumpHome(tester);
+    void expectOnGround(String reason) {
+      final pet = tester.getRect(find.byType(LivelyPet));
+      final size = tester.widget<LivelyPet>(find.byType(LivelyPet)).size;
+      final feet = tester
+          .widget<HomeBackground>(find.byType(HomeBackground))
+          .feetY!;
+      expect(feet, closeTo(pet.bottom - size * 0.12, 1.5), reason: reason);
+    }
+
+    expectOnGround('最初');
+    for (final h in [640.0, 568.0, 932.0]) {
+      await tester.binding.setSurfaceSize(Size(390, h));
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expectOnGround('高さ $h');
+    }
+  });
 
   // バナーの場所を最初から取っておく（Phase 2）。小さい画面でも主なボタンがバナー・ナビより上に
   // 収まり、スクロールしないと押せないことがない
