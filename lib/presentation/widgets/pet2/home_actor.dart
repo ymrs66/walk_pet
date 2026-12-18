@@ -30,6 +30,12 @@ class Gesture extends ActStep {
   final PetGesture gesture;
 }
 
+/// 座ってくつろぐ（[seconds] のあと、立ち上がる）
+class Sit extends ActStep {
+  const Sit(this.seconds);
+  final double seconds;
+}
+
 /// 向きを変える（−1 左・1 右）
 class Face extends ActStep {
   const Face(this.dir);
@@ -72,6 +78,19 @@ class HomeActor extends ChangeNotifier {
   double _pace = 0.4;
   double _cadence = 2.4;
 
+  /// 座りぐあい（0 立っている 〜 1 座っている。0.5 で絵が入れ替わる）
+  double sitting = 0;
+
+  /// 横向きの歩きの絵を出してよいか：向きを変えおわって、進んでいる間だけ
+  bool get stepping => _stepping;
+  bool _stepping = false;
+
+  /// 歩きの絵の何枚目か（足が地面に着くたびに入れ替わる）
+  bool get otherFoot => stride.floor().isOdd;
+
+  /// 歩きの絵 ↔ 正面の絵が入れ替わった直後の、小さな沈みこみ（1 → 0）
+  double settle = 0;
+
   final _queue = <ActStep>[];
   ActStep? _now;
   double _left = 0;
@@ -85,7 +104,13 @@ class HomeActor extends ChangeNotifier {
   /// しぐさ・移動などの途中
   bool get acting => _now != null || _queue.isNotEmpty;
   bool get busy =>
-      acting || gait > 0.001 || (facing - _faceTo).abs() > 0.001 || lean != 0;
+      acting ||
+      gait > 0.001 ||
+      (facing - _faceTo).abs() > 0.001 ||
+      lean != 0 ||
+      sitting > 0 ||
+      settle > 0 ||
+      _stepping;
 
   /// [unitsPerSecond]：1 秒に進む u。[cadence]：1 秒の足ぶみの回数
   void setPace(double unitsPerSecond, double cadence) {
@@ -111,7 +136,8 @@ class HomeActor extends ChangeNotifier {
     halt();
     _u = u;
     if (depth != null) this.depth = depth;
-    gait = lean = 0;
+    gait = lean = sitting = settle = 0;
+    _stepping = false;
     notifyListeners();
   }
 
@@ -126,6 +152,9 @@ class HomeActor extends ChangeNotifier {
           _now = s;
           _left = 0.25;
         case Pause():
+          _now = s;
+          _left = s.seconds;
+        case Sit():
           _now = s;
           _left = s.seconds;
         case Gesture():
@@ -153,9 +182,10 @@ class HomeActor extends ChangeNotifier {
       // 着く手前で、ゆっくりに
       final ease = (left.abs() / (_pace * 0.45)).clamp(0.35, 1.0);
       // 向きを変えおわるまでは、進まない（うしろ向きにすべらない）
-      final turned = (facing - _faceTo).abs() < 0.6 ? 1.0 : 0.0;
+      // 座っていたら、立ち上がってから
+      final turned = (facing - _faceTo).abs() < 0.6 && sitting == 0 ? 1.0 : 0.0;
       _u = _toward(_u, s.u, _pace * _walkSpeed * ease * turned * dt);
-      depth = _toward(depth, to, 0.5 * dt);
+      depth = _toward(depth, to, 0.5 * turned * dt);
       moving = (s.u - _u).abs() > 0.001 || (to - depth).abs() > 0.001;
       if (!moving) _now = null;
     } else if (s != null) {
@@ -163,7 +193,11 @@ class HomeActor extends ChangeNotifier {
       if (_left <= 0) _now = null;
     }
     facing = _toward(facing, _faceTo, 9 * dt);
-    if (moving) {
+    sitting = _toward(sitting, s is Sit && _now != null ? 1 : 0, dt / 0.5);
+    final step = moving && sitting == 0 && (facing - _faceTo).abs() < 0.6;
+    settle = step == _stepping ? math.max(0, settle - 5 * dt) : 1;
+    _stepping = step;
+    if (moving && sitting == 0) {
       gait = math.min(1, gait + 6 * dt);
       stride += _cadence * math.sqrt(_walkSpeed) * dt;
     } else if (gait > 0) {
@@ -176,11 +210,36 @@ class HomeActor extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 歩いているときの、体の動き（[size] はペットの大きさ）。足ぶみのたびに地面に着く
+  /// 座る・立つときの伸び縮み（0.5 で絵が入れ替わる）。立った絵を縮めた高さと、座った絵の
+  /// 高さ（立った絵の約 81%）が、入れ替わる瞬間にそろう。[seated]：座った絵を出しているか
+  ({double sx, double sy}) sitPose({required bool seated}) {
+    if (sitting == 0) return (sx: 1, sy: 1);
+    double ease(double v) => v * v * (3 - 2 * v);
+    if (seated) {
+      final q = 1 - ease(((sitting - 0.5) * 2).clamp(0.0, 1.0));
+      return (sx: 1 + 0.02 * q, sy: 1 + 0.04 * q);
+    }
+    final q = ease((sitting * 2).clamp(0.0, 1.0));
+    return (sx: 1 + 0.05 * q, sy: 1 - 0.16 * q);
+  }
+
+  /// 歩いているときの、体の動き（[size] はペットの大きさ）。足ぶみのたびに地面に着く。
+  /// [drawn]：歩きの絵がある。脚の動きは絵が見せるので、体は揺らさず、足も地面から離さない
   ({double dy, double rot, double sx, double sy}) pose(
     IdleStyle style,
-    double size,
-  ) {
+    double size, {
+    bool drawn = false,
+  }) {
+    if (drawn) {
+      final up = gait == 0 ? 0.0 : math.sin(stride * math.pi).abs() * gait;
+      final low = settle * settle;
+      return (
+        dy: 0,
+        rot: lean * 0.015,
+        sx: 1 + 0.025 * low,
+        sy: 1 + 0.012 * up - 0.045 * low,
+      );
+    }
     if (gait == 0) return (dy: 0, rot: 0, sx: 1, sy: 1);
     final beat = stride * math.pi;
     final up = math.sin(beat).abs();

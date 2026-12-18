@@ -19,6 +19,7 @@ import 'home_actor.dart';
 import 'home_critters.dart';
 import 'home_sky.dart';
 import 'lively_pet.dart';
+import 'pet_sprite.dart';
 
 /// 開発メニューからの「すぐに見る」
 class HomeLifeDevRequest {
@@ -248,14 +249,28 @@ class _HomeStageState extends ConsumerState<HomeStage>
   void _setPace(HomeActor a, PetGrowth p, double size) {
     final def = SpeciesCatalog.byId(p.speciesId);
     final v = HomeLife.speed(def, p.stage, Personalities.of(p.speciesId));
-    a.setPace(v * size / math.max(1, _range(p, size)), switch (def.idle) {
-      IdleStyle.waddle => 2.8,
-      IdleStyle.hop => 2.3,
-      IdleStyle.roll => 2.0,
-      IdleStyle.sway => 2.0,
-      IdleStyle.float => 1.5,
-    });
+    final cadence = _has(p, PetExpression.walk) && _has(p, PetExpression.walk2)
+        // 歩きの絵：前の足と後ろの足の間（体の大きさの約 0.2 倍）を 2 歩で進む。足がすべって見えない
+        ? v / _stepLength
+        : switch (def.idle) {
+            IdleStyle.waddle => 2.8,
+            IdleStyle.hop => 2.3,
+            IdleStyle.roll => 2.0,
+            IdleStyle.sway => 2.0,
+            IdleStyle.float => 1.5,
+          };
+    a.setPace(v * size / math.max(1, _range(p, size)), cadence);
   }
+
+  /// 歩きの絵 1 枚で進む長さ（体の大きさの何倍か）
+  static const _stepLength = 0.1;
+
+  bool _has(PetGrowth p, PetExpression x) =>
+      ref
+          .read(petAssetCatalogProvider)
+          .valueOrNull
+          ?.has(p.speciesId, p.stage, p.branch, x, form: p.form) ??
+      false;
 
   void _sync() {
     final all = [_gesture, _move, _critter];
@@ -338,6 +353,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
       _close,
       last: _lastMove,
       drowsy: widget.drowsy(),
+      canSit: _has(widget.pet, PetExpression.sit),
     );
     _act(_script(m));
   }
@@ -346,7 +362,9 @@ class _HomeStageState extends ConsumerState<HomeStage>
   double _farFrom(double u) {
     final to =
         u + (_rand.nextBool() ? 1 : -1) * (0.6 + _rand.nextDouble() * 0.7);
-    return to > 1 || to < -1 ? (u > 0 ? -1 : 1) * _rand.nextDouble() * 0.9 : to;
+    if (to.abs() <= 1) return to;
+    // はみ出すときは反対側へ。一歩だけ出て止まらないよう、まんなかからは離す
+    return (u > 0 ? -1 : 1) * (0.35 + _rand.nextDouble() * 0.55);
   }
 
   List<ActStep> _script(HomeMove m) {
@@ -398,6 +416,19 @@ class _HomeStageState extends ConsumerState<HomeStage>
       case HomeMove.turnAround:
         final f = _actor.facing >= 0 ? 1.0 : -1.0;
         return [Face(-f), const Pause(0.8), look, const Pause(0.6), Face(f)];
+      case HomeMove.sit:
+        // 座った絵がないすがた（開発メニューから呼んだとき）：身をかがめるだけ
+        if (!_has(widget.pet, PetExpression.sit)) {
+          return const [Gesture(PetGesture.crouch)];
+        }
+        final rest = HomeLife.gapFor(_rand, HomeLife.sitMin, HomeLife.sitMax);
+        return [
+          if (_actor.depth > 0.3) WalkTo(u, depth: 0.1),
+          const Pause(0.3),
+          Sit(rest.inMilliseconds / 1000),
+          const Pause(0.6),
+          const Gesture(PetGesture.stretch),
+        ];
     }
   }
 
@@ -882,6 +913,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
         g.pet = now;
       }
     }
+    ref.watch(petAssetCatalogProvider); // 読み終わったら、歩く速さを決めなおす
     final guest = _guest;
     return LayoutBuilder(
       builder: (context, box) {

@@ -69,6 +69,9 @@ enum HomeMove {
 
   /// 立ち止まって、向きを変えてあたりを見る
   turnAround,
+
+  /// 座ってくつろぐ（座った絵があるすがただけ）
+  sit,
 }
 
 /// 背景の生き物・空の変化
@@ -169,6 +172,10 @@ class HomeLife {
   static const visitMin = Duration(seconds: 150);
   static const visitMax = Duration(seconds: 300);
 
+  /// 座っている時間
+  static const sitMin = Duration(seconds: 8);
+  static const sitMax = Duration(seconds: 14);
+
   /// なでる・ごはんなどの操作のあと、自分からは動かない時間
   static const quietAfterUser = Duration(seconds: 6);
 
@@ -184,6 +191,7 @@ class HomeLife {
         PetGesture.lookUp: 1,
       },
       moves: {
+        HomeMove.sit: 3,
         HomeMove.stroll: 3,
         HomeMove.comeClose: 3,
         HomeMove.dash: 2,
@@ -204,6 +212,7 @@ class HomeLife {
         PetGesture.stretch: 1,
       },
       moves: {
+        HomeMove.sit: 2,
         HomeMove.comeClose: 5,
         HomeMove.stroll: 2,
         HomeMove.dash: 2,
@@ -222,6 +231,7 @@ class HomeLife {
         PetGesture.tilt: 1,
       },
       moves: {
+        HomeMove.sit: 4,
         HomeMove.stroll: 3,
         HomeMove.turnAround: 3,
         HomeMove.wanderOff: 2,
@@ -240,6 +250,7 @@ class HomeLife {
         PetGesture.shiver: 1,
       },
       moves: {
+        HomeMove.sit: 3,
         HomeMove.wanderOff: 3,
         HomeMove.stroll: 2,
         HomeMove.turnAround: 2,
@@ -257,6 +268,7 @@ class HomeLife {
         PetGesture.crouch: 1,
       },
       moves: {
+        HomeMove.sit: 1,
         HomeMove.turnAround: 3,
         HomeMove.wanderOff: 3,
         HomeMove.pace: 2,
@@ -274,6 +286,7 @@ class HomeLife {
         PetGesture.tilt: 1,
       },
       moves: {
+        HomeMove.sit: 3,
         HomeMove.turnAround: 3,
         HomeMove.stroll: 3,
         HomeMove.wanderOff: 2,
@@ -292,6 +305,7 @@ class HomeLife {
         PetGesture.crouch: 1,
       },
       moves: {
+        HomeMove.sit: 1,
         HomeMove.dash: 3,
         HomeMove.pace: 3,
         HomeMove.stroll: 2,
@@ -371,15 +385,17 @@ class HomeLife {
     return weighted(r, w);
   }
 
-  /// つぎの行動。[last] と同じものは続けない
+  /// つぎの行動。[last] と同じものは続けない。[canSit]：座った絵があるか
   static HomeMove move(
     Random r,
     Personality p,
     Closeness c, {
     HomeMove? last,
     bool drowsy = false,
+    bool canSit = false,
   }) {
     final w = {...temper(p).moves};
+    if (!canSit) w.remove(HomeMove.sit);
     // 仲良くなるほど、そばへ来る。出会ったばかりは、少し離れている
     final close = w[HomeMove.comeClose] ?? 0;
     switch (c) {
@@ -393,7 +409,10 @@ class HomeLife {
       case Closeness.bestFriend:
         w[HomeMove.comeClose] = close + 3;
     }
-    if (drowsy) w.remove(HomeMove.dash);
+    if (drowsy) {
+      w.remove(HomeMove.dash);
+      if (canSit) w[HomeMove.sit] = (w[HomeMove.sit] ?? 0) + 2;
+    }
     if (w.length > 1) w.remove(last);
     return weighted(r, w);
   }

@@ -27,7 +27,13 @@ enum PetExpression {
   sleepy,
 
   /// 満腹・満足（Phase 4o）
-  satisfied;
+  satisfied,
+
+  /// 横向きの歩き 2 枚（右向き。左へは左右を返す）と、座ってくつろぐ姿（Phase 6-6d・報告書124）。
+  /// 気持ちではなく体の形。画像があるすがただけが使う（なければ、これまでの動きのまま）
+  walk,
+  walk2,
+  sit;
 
   /// 画像がないときに代わりに使う表情（近い気持ちの順）
   List<PetExpression> get fallbacks => switch (this) {
@@ -262,7 +268,9 @@ class PetAssetCatalog {
       final s = GrowthStage.values.byName(e.stage!);
       if (s == GrowthStage.egg) continue;
       final d = (s.index - stage.index).abs();
-      final near = expression.fallbacks.indexWhere((f) => f.name == e.expression);
+      final near = expression.fallbacks.indexWhere(
+        (f) => f.name == e.expression,
+      );
       final score =
           d * 20 +
           (s.index > stage.index ? 10 : 0) +

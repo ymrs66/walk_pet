@@ -39,7 +39,7 @@
   "assets/pets_final/ashipo__child__base__normal.webp": "36cbbd641a1eda7028a9a66dafb8c444d22df889072c6faa2e826a9cab51be31",
   "assets/pets_final/ashipo__child__base__sleep.webp": "f8194fa7dc295091653677992fb56cd31535ee5e99afffe7b65636b9fbae9dc9",
   "assets/pets_final/ashipo__egg__base__normal.webp": "370b73227132cf67a6ba3e124e854b18be5b60ffa581021ac56f9336ca642951",
-  "assets/pets_final/manifest.json": "66756cb32c77a96231606d331aa6933ec2c52cc0139274b9edfb0a873f74fe06",
+  "assets/pets_final/manifest.json": "678d7855db7da885bf9b7e87e790337dc8740e97c40bfeefacafa8f7df4ea1b2",
   "assets/pets_final/sanpodori__adult__genki__eat.webp": "a6f85dd68492cb58dc2b54947730a319c46d7941a7a12ed777ef7f1e95d274e5",
   "assets/pets_final/sanpodori__adult__genki__happy.webp": "6a11e46908987d46cd9a915cdb2a733b87893bc48921ba9e36e12184a68dcfde",
   "assets/pets_final/sanpodori__adult__genki__normal.webp": "cf8ea1b38c8a0fa1e7183338d083e2dcb7876bbfc40899a81b334b616fc3673e",
@@ -52,10 +52,14 @@
   "assets/pets_final/sanpodori__baby__base__happy.webp": "804c889c5c8cd1bc8693d4fed0e3ecd95a3c54f9d7e708241f91def70570834c",
   "assets/pets_final/sanpodori__baby__base__normal.webp": "2ddfdb555255a94b097651b6652f105681d7d867dd83b7f2a10408212401cbc8",
   "assets/pets_final/sanpodori__baby__base__sleep.webp": "193041db6b8f58487cf444028780c1bfd628c2f1900f590630eca87f67a0bd17",
+  "assets/pets_final/sanpodori__child__base__blink.webp": "8e7997dcd5a6dff6cbe52fd63fb91133a5415f5cf606cb949d0e5d73337bbb43",
   "assets/pets_final/sanpodori__child__base__eat.webp": "7ac92cb40ae79358eca7ac2a6029804ce0714235795423114518c277de479de9",
   "assets/pets_final/sanpodori__child__base__happy.webp": "ce3952f528bec661bb04f89b8aa520aca19e5bc694b0620fb06d6a23894a13f2",
   "assets/pets_final/sanpodori__child__base__normal.webp": "c578ea4d0da4fa6beb5e4dbbc059420d9cca17496211da7a941aacdf1566d8be",
+  "assets/pets_final/sanpodori__child__base__sit.webp": "2bffc700b3f5937d99c13e3802b0eb3fa25f32fb3494f6a55ce2b0c67f44c19f",
   "assets/pets_final/sanpodori__child__base__sleep.webp": "41289e7421d064f3645999f40ef15313e43eccf03ab267198a0729ce739249d1",
+  "assets/pets_final/sanpodori__child__base__walk.webp": "23d2038f727884acf3f55d74e9bca519e8c4aaf85380ad3e5144196b3366ff0a",
+  "assets/pets_final/sanpodori__child__base__walk2.webp": "77ee38f398b91c3158ef7ec4beafe1aa37e71cecf718d0875744ec09c5b595a0",
   "assets/pets_final/sanpodori__egg__base__normal.webp": "27380a7ed2a782e8036050f2a9a71cdda9151f897e6f54bbf1051a06e3a6eb54"
  }
 }

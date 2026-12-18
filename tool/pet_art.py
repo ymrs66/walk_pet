@@ -12,6 +12,8 @@
 - 取り込み先は assets/pets_final/・assets/home_final/（.gitignore。リポジトリは公開なので、Git に入れない）
 - もとの画像（フォルダの中）は、読むだけで変えない
 - 素材を変えたあとは python tool/art_pack.py lock（正しい素材の一覧）も更新する（報告書 117）
+- まばたき（blink）は、取り込むときに「取り込みずみの normal ＋ 閉じた目だけ」に作り直す（目のほかは 1 画素も変わらない）
+- 歩き（walk・walk2）は、prep で上半身を walk にそろえ、脚だけが動くようにする
 - アプリは、すがた（段階・分岐）ごとに normal が届いたら、仮素材から正式素材に切り替える
 必要な物：Python 3.10 以上と Pillow・numpy
 """
@@ -41,7 +43,8 @@ CANVAS = 512
 FOOT, MAX_W, MAX_H, FOOT_TOL, SIZE_TOL, ALPHA_MIN = 0.12, 0.86, 0.80, 0.03, 0.02, 24
 QUALITY = 90
 EXPRESSIONS = "normal happy delighted eat sleep sleepy angry troubled shy hungry satisfied surprised".split()
-OPTIONAL = ["blink"]
+MOTION = ["walk", "walk2", "sit"]  # 体の形が変わる絵（Phase 6-6d。報告書 124）。足もとを 1 枚ずつ normal にそろえる
+OPTIONAL = ["blink", *MOTION]
 FORMS = ["fairy", "werewolf", "dwarf"]  # ゆめのすがた
 FIRST = ["sanpodori", "ashipo", "arukinoko"]  # 公開までに正式素材にする種族
 STAGES = ["egg", "baby", "child", "adult", "light"]
@@ -160,14 +163,14 @@ def inspect(data):
     return Look(im, errors, warnings, box, sha(px.tobytes()), size)
 
 
-def drift(box, base):
+def drift(box, base, sit=False):
     """同じすがたの normal とくらべた、位置・大きさのずれ（表情が変わったときに跳ねて見える）"""
     out = []
     if abs(box[3] - base[3]) > 0.015:
         out.append(f"足もとが normal と {abs(box[3] - base[3]) * CANVAS:.0f}px ちがう")
     if abs((box[0] + box[2]) - (base[0] + base[2])) / 2 > 0.04:
         out.append(f"左右の中心が normal と {abs((box[0] + box[2]) - (base[0] + base[2])) / 2 * CANVAS:.0f}px ちがう")
-    if abs((box[3] - box[1]) - (base[3] - base[1])) > 0.10:
+    if not sit and abs((box[3] - box[1]) - (base[3] - base[1])) > 0.10:
         out.append(f"高さが normal と {abs((box[3] - box[1]) - (base[3] - base[1])):.0%} ちがう")
     return out
 
@@ -243,6 +246,78 @@ def bbox(im):
     return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
 
 
+def solid_bottom(im):
+    """足のいちばん下（ふちのぼかしは数えない）"""
+    return int(np.where((np.array(im)[..., 3] >= 128).any(axis=1))[0].max()) + 1
+
+
+def eyes_closed(normal, blink):
+    """normal に、blink の閉じた目だけを重ねる。目のほかは normal と 1 画素も変わらない。
+    返り値：(画像, 変えた所のマスク)。目が見つからなければ ValueError"""
+    n, b = (np.array(im.convert("RGBA")) for im in (normal, blink))
+    inside = np.array(Image.fromarray(((n[..., 3] == 255) & (b[..., 3] >= 248)).astype(np.uint8) * 255).filter(ImageFilter.MinFilter(9))) > 0
+    diff = (np.abs(n[..., :3].astype(int) - b[..., :3].astype(int)).max(2) > 60) & inside
+    # 細い線のずれ（輪郭・くちばし）は捨てて、目のかたまりだけを残す
+    core = Image.fromarray(diff.astype(np.uint8) * 255).filter(ImageFilter.MinFilter(5)).filter(ImageFilter.MaxFilter(5))
+    if not np.array(core).any():
+        raise ValueError("閉じた目が見つからない（normal と同じ目になっている）")
+    # 開いた目と閉じた目の、重なって暗い所（差が出ない）も入れる。残すと、目の下にふちが見える
+    dark = np.minimum(n[..., :3].max(2), b[..., :3].max(2)) < 215
+    core = Image.fromarray(((np.array(core) > 0) | (dark & (np.array(core.filter(ImageFilter.MaxFilter(25))) > 0))).astype(np.uint8) * 255)
+    wide = core.filter(ImageFilter.MaxFilter(11))
+    area = np.array(wide.filter(ImageFilter.GaussianBlur(1.6))).astype(float) / 255 * inside
+    # まわりの肌の色の差を消してから重ねる（目のまわりに四角いあとが出ない）
+    ring = (np.array(wide.filter(ImageFilter.MaxFilter(7))) > 0) & (np.array(wide) == 0) & inside
+    tone = np.median(n[ring][:, :3].astype(int) - b[ring][:, :3].astype(int), axis=0)
+    rgb = n[..., :3] * (1 - area[..., None]) + np.clip(b[..., :3] + tone, 0, 255) * area[..., None]
+    out = n.copy()
+    mask = area > 0
+    out[mask, :3] = np.round(rgb[mask]).astype(np.uint8)
+    return Image.fromarray(out), mask
+
+
+def pair_steps(walk, walk2, ground):
+    """歩きの 2 枚：上半身を walk にそろえ、足のいちばん下を [ground] にそろえる（脚の所だけで合わせる）"""
+    a, b = (np.array(im).astype(float) for im in (walk, walk2))
+    flat = [x[..., :3] * x[..., 3:] / 255 for x in (a, b)]
+    differ = (np.abs(flat[0] - flat[1]).max(2) > 40).sum(1) > a.shape[1] * 0.02
+    rows = np.where(differ)[0]
+    box = bbox(walk)
+    if not len(rows) or rows[0] < box[1] + (box[3] - box[1]) * 0.6:
+        sys.exit("walk と walk2 の上半身がちがう（脚だけがちがう 2 枚にする）")
+    hip = int(rows[0])
+    print(f"  歩き  上半身を walk にそろえた（{hip}px より上。つなぎ目 {hip - 40}〜{hip - 10}px）")
+    t = np.clip((np.arange(a.shape[0]) - (hip - 40)) / 30, 0, 1)[:, None, None]
+    # 透明度を掛けてから混ぜる（ふちに黒い線が出ない）
+    pa, pb = (np.dstack([x[..., :3] * x[..., 3:] / 255, x[..., 3]]) for x in (a, b))
+    mix = pa * (1 - t) + pb * t
+    k = np.maximum(mix[..., 3:], 1e-6) / 255
+    two = Image.fromarray(np.clip(np.round(np.dstack([mix[..., :3] / k, mix[..., 3]])), 0, 255).astype(np.uint8))
+
+    def legs(im):
+        foot = solid_bottom(im)
+        top = hip + round((foot - hip) * 0.35)  # 体の下のふちより下
+        if abs(foot - ground) > (foot - top) * 0.06:
+            sys.exit(f"歩きの足もとが {foot}px（{ground}px にそろえる。差が大きすぎる）")
+        low = im.crop((0, top, im.width, foot)).convert("RGBa").resize((im.width, ground - top), Image.LANCZOS).convert("RGBA")
+        out = Image.new("RGBA", im.size, (0, 0, 0, 0))
+        out.paste(im.crop((0, 0, im.width, top)), (0, 0))
+        out.paste(low, (0, top))
+        print(f"  歩き  足もと {foot} → {ground}px")
+        return out
+
+    return legs(walk), legs(two)
+
+
+def put(im, scale, at):
+    """縮めて、512×512 の [at] に置く"""
+    w = round(im.width * scale)
+    small = im.convert("RGBa").resize((w, w), Image.LANCZOS).convert("RGBA")
+    canvas = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
+    canvas.alpha_composite(small, at) if min(at) >= 0 else canvas.paste(small, at, small)
+    return canvas
+
+
 def prep(src, out, scale=None):
     """原画を 512×512 にそろえる。
     - 縮める割合は、種族で 1 つ（成長による大きさの差をそのまま残す）。
@@ -276,14 +351,34 @@ def prep(src, out, scale=None):
     for look, im in normals.items():
         b = bbox(im)
         place[look] = (round(CANVAS / 2 - (b[0] + b[2]) / 2 * scale), round(CANVAS - foot - b[3] * scale))
+        app = FINAL / f"{next(k for k, v in items.items() if v[1] is im)}.webp"
+        if app.exists():
+            # 取り込みずみの normal があれば、それとぴったり重なる位置にする（端数の丸めで 1px ずれるのを防ぐ）
+            x, y = place[look]
+            now = np.array(Image.open(app).convert("RGBA"))[..., 3].astype(int)
+            near = {(i, j): int(np.abs(np.array(put(im, scale, (x + i, y + j)))[..., 3].astype(int) - now).sum()) for i in range(-3, 4) for j in range(-3, 4)}
+            i, j = min(near, key=near.get)
+            place[look] = (x + i, y + j)
+            print(f"  位置  {look}：アプリにある normal に合わせた（{i:+d}, {j:+d}）")
+    for look, im in normals.items():
+        pair = [next((k for k, v in items.items() if v[0].look == look and v[0].expression == x), None) for x in ("walk", "walk2")]
+        if all(pair):
+            done = pair_steps(*(items[k][1] for k in pair), solid_bottom(im))
+            for k, x in zip(pair, done):
+                items[k] = (items[k][0], x, *items[k][2:])
+        elif any(pair):
+            sys.exit(f"{look}：歩きは walk と walk2 の 2 枚がそろってから")
     out.mkdir(parents=True, exist_ok=True)
     rows = []
     for stem, (s, im, dropped, p) in sorted(items.items()):
-        w = round(im.width * scale)
-        small = im.convert("RGBa").resize((w, w), Image.LANCZOS).convert("RGBA")
-        canvas = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
-        canvas.alpha_composite(small, place[s.look]) if min(place[s.look]) >= 0 else canvas.paste(small, place[s.look], small)
-        canvas, _ = clean(canvas)
+        if s.expression == "sit":
+            # 座った絵：拡大・縮小せずに、normal と同じ地面まで下げる
+            down = solid_bottom(normals[s.look]) - solid_bottom(im)
+            print(f"  座り  {down}px 下げた")
+            moved = Image.new("RGBA", im.size, (0, 0, 0, 0))
+            moved.paste(im, (0, down))
+            im = moved
+        canvas, _ = clean(put(im, scale, place[s.look]))
         canvas.save(out / f"{stem}.png")
         b = bbox(canvas)
         rows.append((stem, p.name, im.size, dropped, b))
@@ -291,10 +386,18 @@ def prep(src, out, scale=None):
     return rows
 
 
-def encode(im):
+def encode(im, lossless=False):
     b = io.BytesIO()
+    if lossless:
+        im.save(b, "WEBP", lossless=True, exact=True, quality=100, method=6)
+        return b.getvalue()
     im.save(b, "WEBP", quality=QUALITY, alpha_quality=100, method=6)
     return b.getvalue()
+
+
+def stem_of(s, expression):
+    """同じすがたの、ほかの表情の名前"""
+    return s.stem[: -len(s.expression)] + expression
 
 
 def take(folder, write, replace):
@@ -313,9 +416,11 @@ def take(folder, write, replace):
         if s and s.expression == "normal" and s.look not in base and (FINAL / f"{stem}.webp").exists():
             base[s.look] = inspect((FINAL / f"{stem}.webp").read_bytes()).box
     done = bad = skipped = 0
+    fresh = {}  # いっしょに届いた normal（変換ずみ）
+    rows.sort(key=lambda x: not (x[1] and x[1].expression == "normal"))
     for p, s, look, data in rows:
         if s and look.box and base.get(s.look) and s.expression != "normal":
-            look.warnings += drift(look.box, base[s.look])
+            look.warnings += drift(look.box, base[s.look], s.expression == "sit")
         if look.errors:
             bad += 1
             print(f"  NG    {p.name}：{'、'.join(look.errors + look.warnings)}")
@@ -329,7 +434,21 @@ def take(folder, write, replace):
             skipped += 1
             print(f"  注意  {p.name}：取り込みずみの画像と中身がちがう（入れ替えるなら --replace）")
             continue
-        out = encode(look.image)
+        if s.expression == "blink":
+            # アプリに入っている normal（変換ずみ）を土台にする。normal を入れ替えたら、blink も取り込みなおす
+            n = fresh.get(s.look) or ((FINAL / f"{stem_of(s, 'normal')}.webp").read_bytes() if (FINAL / f"{stem_of(s, 'normal')}.webp").exists() else None)
+            try:
+                if n is None:
+                    raise ValueError("同じすがたの normal がない")
+                out = encode(eyes_closed(Image.open(io.BytesIO(n)), look.image)[0], lossless=True)
+            except ValueError as e:
+                bad += 1
+                print(f"  NG    {p.name}：{e}")
+                continue
+        else:
+            out = encode(look.image)
+        if s.expression == "normal":
+            fresh[s.look] = out
         done += 1
         print(f"  {'注意' if look.warnings else 'OK  '}  {p.name}（{look.size}）→ 512×512・{len(out) / 1024:.0f}KB{'：' + '、'.join(look.warnings) if look.warnings else ''}")
         if write:
@@ -376,6 +495,15 @@ def problems():
             seen.setdefault(look.pixels, name)
         if e.get("status") != "final":
             out.append(f"{name}：status が final ではない")
+        s = known.get(Path(name).stem)
+        if s and s.expression == "blink" and p.exists() and (FINAL / f"{stem_of(s, 'normal')}.webp").exists():
+            n, b = (np.array(Image.open(q).convert("RGBA")) for q in (FINAL / f"{stem_of(s, 'normal')}.webp", p))
+            if n.shape != b.shape or (n[..., 3] != b[..., 3]).any() or (n != b).any(2).mean() > 0.03:
+                out.append(f"{name}：目のほかが normal とちがう（blink を import しなおす）")
+        if s and s.expression in ("walk", "walk2"):
+            pair = stem_of(s, "walk2" if s.expression == "walk" else "walk")
+            if not (FINAL / f"{pair}.webp").exists():
+                out.append(f"{name}：歩きの 2 枚がそろっていない（{pair} がない）")
     if FINAL.exists():
         for p in sorted(FINAL.iterdir()):
             if p.name not in listed | {".gitkeep", "manifest.json"}:

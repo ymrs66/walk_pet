@@ -19,6 +19,7 @@ import 'pet_sprite.dart';
 /// - タップ：ジャンプ（つぶれ・伸び）＋ハート
 /// - ごはん：喜びのジャンプ 2 回＋ハート・光
 /// - まばたき・ねむり：その表情の画像があるときだけ差し替える。ねむりは「Zz」の記号
+/// - 歩く・座る：その画像があるすがただけ（Phase 6-6d）。よろこぶ・食べる・眠るなどの表情が先
 /// - OS の「視差効果を減らす（アニメーションを減らす）」では動かさない
 /// - アプリが裏に回ったら止める（電池のため）
 class LivelyPet extends ConsumerStatefulWidget {
@@ -235,9 +236,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final r = _rand.nextDouble();
     final p = widget.pet;
     // まばたきは、ふつうの顔のときだけ（よろこび・眠そうな顔に開いた目の絵をはさまない）
-    if (r < 0.45 &&
-        _expression == PetExpression.normal &&
-        _has(PetExpression.blink)) {
+    if (r < 0.45 && _plain && _has(PetExpression.blink)) {
       setState(() => _blink = true);
       Future.delayed(const Duration(milliseconds: 140), () {
         if (mounted) setState(() => _blink = false);
@@ -452,6 +451,15 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       ..forward(from: 0);
   }
 
+  /// ふつうの顔の絵を出しているか（おなかすいた顔などの絵がなく、ふつうの絵で代わりに
+  /// 出しているときも同じ）。まばたき・歩き・座りの絵は、このときだけ使う
+  bool get _plain {
+    if (_asleep || _moodX != null || _happyBoost) return false;
+    final x = widget.expression;
+    return x == PetExpression.normal ||
+        !_has(x) && !x.fallbacks.any(_has) && _has(PetExpression.normal);
+  }
+
   bool _has(PetExpression x) {
     final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
     final p = widget.pet;
@@ -534,14 +542,24 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final p = widget.pet;
     final style = SpeciesCatalog.byId(p.speciesId).idle;
     final size = widget.size;
-    final sprite = PetSprite(
+    PetSprite art(PetExpression x) => PetSprite(
       speciesId: p.speciesId,
       stage: p.stage,
       branch: p.branch,
-      expression: _expression,
+      expression: x,
       form: p.form,
       size: size,
       animate: true,
+    );
+    final sprite = art(_expression);
+    final plain = widget.actor != null && _plain;
+    final walks = _has(PetExpression.walk) && _has(PetExpression.walk2);
+    final sits = _has(PetExpression.sit);
+    final body = (
+      walk: plain && walks ? art(PetExpression.walk) : null,
+      walk2: plain && walks ? art(PetExpression.walk2) : null,
+      sit: plain && sits ? art(PetExpression.sit) : null,
+      walks: walks,
     );
     void tap() {
       _wake();
@@ -550,7 +568,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     }
 
     final actor = widget.actor;
-    final moving = _animated(p, style, size, sprite, actor);
+    final moving = _animated(p, style, size, sprite, actor, body);
     if (actor == null) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -593,6 +611,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     double size,
     Widget sprite,
     HomeActor? actor,
+    ({Widget? walk, Widget? walk2, Widget? sit, bool walks}) body,
   ) => AnimatedBuilder(
     animation: Listenable.merge([
       _idle,
@@ -628,7 +647,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       }
       final breathe = 1 + math.sin(t * (_asleep ? 1 : 2)) * 0.015;
       var flip = 1.0;
-      final walk = actor?.pose(style, size);
+      final walk = actor?.pose(style, size, drawn: body.walks);
+      var picture = sprite;
+      var seated = false;
       if (actor != null && p.stage != GrowthStage.egg) {
         // 歩きまわるとき：立ち止まっている間は、呼吸と小さな揺れだけ
         // （はずむ種族も地面から浮かせない）
@@ -669,6 +690,16 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         // 向きを変える：少し細くなったところで左右を返す（紙のように薄く見せない）
         final f = actor.facing * g.face;
         flip = (f < 0 ? -1 : 1) * (0.72 + 0.28 * f.abs());
+        // 体の形：座る → 歩く → いつもの絵 の順に、使える物を出す
+        if (body.sit != null && actor.sitting >= 0.5) {
+          picture = body.sit!;
+          seated = true;
+        } else if (actor.stepping) {
+          picture = (actor.otherFoot ? body.walk2 : body.walk) ?? sprite;
+        }
+        final s = actor.sitPose(seated: seated);
+        sx *= s.sx;
+        sy *= s.sy;
       }
       // 影の小ささ（ジャンプ・足ぶみで体が浮いた分）
       final air = (-dy / (size * 0.16)).clamp(0.0, 1.0);
@@ -701,7 +732,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
           Positioned(
             bottom: size * 0.08,
             child: Container(
-              width: size * 0.55 * (1 - 0.3 * air),
+              width: size * (seated ? 0.6 : 0.55) * (1 - 0.3 * air),
               height: size * 0.07,
               decoration: BoxDecoration(
                 color: Colors.black.withValues(alpha: 0.13),
@@ -719,7 +750,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
                 transform: Matrix4.identity()
                   ..rotateZ(rot)
                   ..scaleByDouble(sx * flip, sy, 1, 1),
-                child: sprite,
+                child: picture,
               ),
             ),
           ),

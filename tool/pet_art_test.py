@@ -145,6 +145,64 @@ class PetArt(unittest.TestCase):
         with self.assertRaises(SystemExit):
             a.prep(self.src, a.ROOT / "x")
 
+    def figure(self, *, eye="open", legs=None, top=200, foot=900, tint=0, stride=0):
+        """目と脚のある原画（1024）。legs：(左の足もと, 右の足もと)"""
+        im = Image.new("RGBA", (1024, 1024))
+        d = ImageDraw.Draw(im)
+        for x, y in zip((430 + stride, 570 + stride), legs or (foot, foot)):
+            d.rectangle((x - 20, 780, x + 20, y - 1), fill=(240, 140, 40, 255))
+        d.ellipse((300, top, 700, 800), fill=(250, 220 - tint, 120, 255))
+        for x in (420, 580):
+            if eye == "open":
+                d.ellipse((x - 30, 400, x + 30, 460), fill=(60, 40, 30, 255))
+            else:
+                d.rectangle((x - 30, 440, x + 30, 452), fill=(60, 40, 30, 255))
+        return im
+
+    def test_motion(self):
+        import numpy as np
+
+        n = "sanpodori__child__base__"
+        self.figure().save(self.src / f"{n}normal.png")
+        # まばたき：体の色がわずかにちがう絵が届く
+        self.figure(eye="closed", tint=6).save(self.src / f"{n}blink.png")
+        self.figure(legs=(897, 840)).save(self.src / f"{n}walk.png")
+        self.figure(legs=(840, 902), tint=4, stride=45).save(self.src / f"{n}walk2.png")
+        # 座り：地面から 28px 浮いた絵
+        sit = Image.new("RGBA", (1024, 1024))
+        ImageDraw.Draw(sit).ellipse((300, 350, 700, 872), fill=(250, 220, 120, 255))
+        sit.save(self.src / f"{n}sit.png")
+        out = Path(self.src.parent) / "prep"
+        self.assertEqual(self.run_("prep", self.src, out, "--scale", "0.45")[0], 0)
+        code, text = self.run_("import", out)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(len(self.files()), 5)
+        self.assertEqual(a.problems(), [])
+        px = {x: np.array(Image.open(a.FINAL / f"{n}{x}.webp").convert("RGBA")) for x in ("normal", "blink", "walk", "walk2", "sit")}
+        # 目のほかは 1 画素も変わらない
+        ys, xs = np.where((px["normal"] != px["blink"]).any(2))
+        self.assertGreater(len(ys), 50)
+        e = Image.open(out / f"{n}normal.png").getbbox()
+        self.assertLess(ys.max() - ys.min(), 60)
+        self.assertGreater(xs.min(), e[0] + 10)
+        self.assertLess(xs.max(), e[2] - 10)
+        # 足もとは全部同じ高さ
+        foot = {k: int(np.where((v[..., 3] >= 128).any(1))[0].max()) for k, v in px.items()}
+        self.assertEqual(len(set(foot.values())), 1, foot)
+        # 歩きの上半身は同じ
+        self.assertLess(np.abs(px["walk"][:250].astype(int) - px["walk2"][:250].astype(int)).max(), 24)
+        # あとから動きの絵だけを足しても、位置は取り込みずみの normal に合う
+        self.assertIn("アプリにある normal に合わせた（+0, +0）", self.run_("prep", self.src, out, "--scale", "0.45")[1])
+        # 片方だけ・土台が変わった
+        self.run_("remove", f"{n}walk2.webp")
+        self.assertTrue(any("2 枚がそろっていない" in x for x in a.problems()))
+
+    def test_blink_needs_normal(self):
+        self.figure(eye="closed").resize((512, 512)).save(self.src / "sanpodori__child__base__blink.png")
+        code, text = self.run_("import", self.src)
+        self.assertEqual(code, 1)
+        self.assertIn("normal がない", text)
+
     def test_home(self):
         im = Image.new("RGB", (1536, 1024), (169, 222, 252))
         ImageDraw.Draw(im).rectangle((0, 600, 1536, 1024), fill=(210, 220, 107))
