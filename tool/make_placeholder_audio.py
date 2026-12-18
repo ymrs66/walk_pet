@@ -7,6 +7,7 @@
 使い方:  python tool/make_placeholder_audio.py
 """
 
+import json
 import math
 import os
 import struct
@@ -61,6 +62,11 @@ def melody(notes, beat, bass=None, total_beats=None, vol=0.22):
 def write(name, samples):
     if os.path.exists(os.path.join(OUT, name + ".m4a")):
         print(f"{name}: m4a があるので作らない（2 つとも同梱されてしまうため）")
+        return
+    with open(os.path.join(os.path.dirname(__file__), "audio_sources.json"), encoding="utf-8") as f:
+        status = next((s["status"] for s in json.load(f)["sounds"] if s["name"] == name), "placeholder")
+    if status in ("candidate", "final"):
+        print(f"{name}: 台帳では {status} なので作らない（仮の音で上書きしないため）")
         return
     os.makedirs(OUT, exist_ok=True)
     path = os.path.join(OUT, name + ".wav")

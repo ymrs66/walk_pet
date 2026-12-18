@@ -249,6 +249,31 @@ void main() {
     expect(backend.log.where((l) => l.startsWith('se')), hasLength(1));
   });
 
+  test('孵化は孵化の音。なければ進化と同じ音。効果音がオフでも BGM がオンなら鳴る', () async {
+    String? played() =>
+        backend.log.where((l) => l.startsWith('se ')).lastOrNull;
+    const bgmOnly = AudioSettings(bgmOn: true, seOn: false);
+    final a = make(
+      assets: [..._all, 'assets/audio/se_hatch.wav'],
+      settings: bgmOnly,
+    );
+    await a.jingle(hatch: true);
+    expect(played(), 'se audio/se_hatch.wav');
+    await a.jingle();
+    expect(played(), 'se audio/bgm_evolve.m4a');
+
+    backend = FakeAudioBackend();
+    await make(settings: bgmOnly).jingle(hatch: true);
+    expect(played(), 'se audio/bgm_evolve.m4a');
+
+    // どちらもオフなら鳴らない
+    backend = FakeAudioBackend();
+    await make(
+      settings: const AudioSettings(bgmOn: false, seOn: false),
+    ).jingle(hatch: true);
+    expect(backend.log, isEmpty);
+  });
+
   test('広告とバックグラウンドが重なっても、どの順で終わっても最後に 1 回だけ再開する', () async {
     final a = make();
     await a.setScene(BgmTrack.home);

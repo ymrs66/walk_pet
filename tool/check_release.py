@@ -149,7 +149,9 @@ def audio_problems(s, filename, data):
     if s["status"] in ("placeholder", "planned"):
         return ["仮音源（公開用のビルドでは assets/audio から外す）"]
     problems = []
-    if not filename.endswith(".m4a"):
+    if filename.endswith(".wav") and not s["loop"]:
+        pass  # 短い音は wav でよい（すぐ鳴る。圧縮しなくても小さい）。曲は m4a だけ
+    elif not filename.endswith(".m4a"):
         problems.append("m4a ではない")
     elif codec(data) == "Opus":
         problems.append("中身が Opus（iOS 16 以前で鳴らないおそれ。AAC に変換する）")

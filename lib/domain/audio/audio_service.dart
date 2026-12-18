@@ -151,11 +151,18 @@ class AudioService with WidgetsBindingObserver {
     await _run(() => _backend.playSe(path, _settings.seVolume));
   }
 
-  /// 進化・発見のジングル。BGM を少し下げて重ねる（BGM がオフでも、SE がオンなら鳴らす）
-  Future<void> jingle({Duration length = const Duration(seconds: 4)}) async {
+  /// 進化のジングル。BGM を少し下げて重ねる（BGM がオフでも、SE がオンなら鳴らす）。
+  /// [hatch]：たまごからの孵化。孵化の音があればそれを使い、なければ進化と同じ
+  Future<void> jingle({
+    Duration length = const Duration(seconds: 4),
+    bool hatch = false,
+  }) async {
     if (_suspend.isNotEmpty) return;
     if (!_settings.seOn && !_settings.bgmOn) return;
-    final path = (await _assets())[BgmTrack.evolve.file];
+    final assets = await _assets();
+    final path =
+        (hatch ? assets[SoundEffect.hatch.file] : null) ??
+        assets[BgmTrack.evolve.file];
     if (path == null) return;
     await _ensureConfigured();
     final vol = _settings.bgmOn ? _settings.bgmVolume : _settings.seVolume;

@@ -67,6 +67,10 @@ class Audio(unittest.TestCase):
         self.assertEqual(self.check(["se_tap.wav"], required=False, status="placeholder"), 1)
         self.assertEqual(self.check(["se_tap.m4a"], required=False, status="candidate"), 1)
         self.assertEqual(self.check(["se_tap.m4a"], commercial_ok=None), 1)
+        # 短い音は正式なら wav でもよい。ループする曲は m4a だけ
+        self.assertEqual(self.check(["se_tap.wav"]), 0)
+        self.assertEqual(self.check(["se_tap.wav"], status="candidate"), 1)
+        self.assertEqual(self.check(["se_tap.wav"], loop=True), 1)
         self.assertEqual(self.check(["se_tap.m4a", "se_tap.wav"]), 1)
         self.assertEqual(self.check(["se_tap.m4a", "song.mp3"]), 1)
 
@@ -97,7 +101,8 @@ class Ledger(unittest.TestCase):
             if s["status"] == "final" and s["maker"] == "Suno":
                 self.assertTrue(s.get("license_checked"), s["name"])
             if s["status"] in ("candidate", "final"):
-                for key in ("title", "source_file", "source_sha256", "sha256", "duration_sec", "size_bytes", "maker"):
+                suno = ("title", "source_file", "source_sha256") if s["maker"] == "Suno" else ()
+                for key in (*suno, "sha256", "duration_sec", "size_bytes", "maker"):
                     self.assertTrue(s.get(key), (s["name"], key))
 
     def test_codec(self):

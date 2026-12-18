@@ -5,13 +5,13 @@ import 'music_catalog.dart';
 /// BGM・SE の一覧（Phase 4c。報告書 84・85）。
 ///
 /// 音源は `assets/audio/<名前>.<拡張子>` に置く。拡張子は [AudioCatalog.extensions] の順に探す
-/// （正式音源は m4a、仮音源は wav でもよい）。**正式音源は公開リポジトリに入れない**
+/// （曲は m4a。短い効果音・ジングルは、すぐ鳴る wav でもよい）。**正式音源は公開リポジトリに入れない**
 /// （`.gitignore` で除外。ビルドするマシンでだけ置く）。音源がなければ鳴らさないだけ。
 enum BgmTrack {
   /// メイン BGM（Phase 4o からは、どの画面でもこれ 1 つ。実際の曲は [MusicCatalog.mainSongs]）
   home('bgm_home'),
 
-  /// 進化・発見の短いジングル（ループしない）
+  /// 進化の短いジングル（ループしない。孵化は [SoundEffect.hatch] を使う）
   evolve('bgm_evolve', loop: false);
 
   const BgmTrack(this.file, {this.loop = true});

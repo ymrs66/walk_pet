@@ -325,7 +325,9 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
     _evolving = true;
     try {
-      ref.read(audioServiceProvider).jingle();
+      ref
+          .read(audioServiceProvider)
+          .jingle(hatch: g.stageSeen == GrowthStage.egg);
       await showEvolution(context, pet: g, from: g.stageSeen);
       await ref.read(gameActionsProvider).markEvolutionSeen(g.id);
       _pet.celebrate();
