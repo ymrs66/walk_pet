@@ -328,7 +328,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
   }
 
   void _act(List<ActStep> steps) {
-    if (!mounted || _reduced || _egg) return;
+    if (!mounted || _reduced || _egg || widget.sleeping || _napping) return;
     _actor.run(steps);
     _run();
   }

@@ -315,6 +315,7 @@ void main() {
         await t.tapAt(const Offset(20, 230));
         final got = await seen(t, 20);
         expect(got.intersection({..._motion}), isEmpty);
+        expect(stage.actor.sitting, 0, reason: '眠った絵をつぶさない');
         expect(stage.actor.u, 0);
         await close(t);
       }
