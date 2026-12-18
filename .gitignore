@@ -131,6 +131,8 @@ assets/audio/*
 # 公開リポジトリに入れない。ビルドするマシンで assets/pets_final/ に置く（tool/pet_art.py で取り込む）
 assets/pets_final/*
 !assets/pets_final/.gitkeep
+assets/home_final/*
+!assets/home_final/.gitkeep
 # 元画像・制作中のファイルを、まちがってここに置いたときのため
 /art_source/
 *.psd

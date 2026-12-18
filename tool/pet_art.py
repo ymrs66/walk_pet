@@ -1,13 +1,15 @@
 """正式キャラクター素材の取り込み（Phase 5。報告書 113）。
 
+  python tool/pet_art.py prep   <原画> <出力>         原画（大きい PNG）を 512×512 にそろえる（ノイズを消し、位置を normal に合わせる）
   python tool/pet_art.py check  <フォルダ>            調べるだけ（何も書きかえない）
   python tool/pet_art.py import <フォルダ>            調べて、問題のない画像を WebP にして取り込む
   python tool/pet_art.py import <フォルダ> --replace  取り込みずみの画像も、新しい物に入れ替える
   python tool/pet_art.py status [--csv 一覧.csv]      そろい具合・足りない素材・容量・まちがい
   python tool/pet_art.py sheet  <出力.png> [種族ID]   64・128・200 px で並べた比較画像
   python tool/pet_art.py remove <ファイル名>          取り込んだ画像を外す（仮素材にもどる）
+  python tool/pet_art.py home   <フォルダ>            ホームの背景（<種族ID>_home.png）を WebP にして取り込む
 
-- 取り込み先は assets/pets_final/（.gitignore。リポジトリは公開なので、Git に入れない）
+- 取り込み先は assets/pets_final/・assets/home_final/（.gitignore。リポジトリは公開なので、Git に入れない）
 - もとの画像（フォルダの中）は、読むだけで変えない
 - アプリは、すがた（段階・分岐）ごとに normal が届いたら、仮素材から正式素材に切り替える
 必要な物：Python 3.10 以上と Pillow・numpy
@@ -26,11 +28,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parent.parent
 FINAL = ROOT / "assets/pets_final"
 REL = "assets/pets_final/"
+HOME = ROOT / "assets/home_final"
+HOME_QUALITY, HOME_MAX_W, HOME_GROUND = 82, 1536, 0.68
 CANVAS = 512
 # lib/domain/pets/asset_check.dart の AssetRules と同じ
 FOOT, MAX_W, MAX_H, FOOT_TOL, SIZE_TOL, ALPHA_MIN = 0.12, 0.86, 0.80, 0.03, 0.02, 24
@@ -215,6 +219,77 @@ def scan(folder):
     return rows
 
 
+def clean(im):
+    """原画のノイズを消す。色は見ない（白い羽・クリーム色を消さないため）。
+    - 体（不透明度 128 以上）から 4px より離れた、薄い点・もやを消す
+    - ほぼ不透明（248 以上）は、完全な不透明にする（体がうっすら透けないように）
+    返り値：(画像, 消した画素の数)"""
+    a = np.array(im.convert("RGBA"))
+    alpha = a[..., 3]
+    body = Image.fromarray(((alpha >= 128) * 255).astype(np.uint8))
+    near = np.array(body.filter(ImageFilter.MaxFilter(9))) > 0
+    drop = (alpha > 0) & ~near
+    alpha[drop] = 0
+    alpha[alpha >= 248] = 255
+    a[..., 3] = alpha
+    a[alpha == 0] = 0
+    return Image.fromarray(a), int(drop.sum())
+
+
+def bbox(im):
+    a = np.array(im)[..., 3]
+    ys, xs = np.where(a > ALPHA_MIN)
+    return xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+
+
+def prep(src, out, scale=None):
+    """原画を 512×512 にそろえる。
+    - 縮める割合は、種族で 1 つ（成長による大きさの差をそのまま残す）。
+      決めかた：いちばん大きい normal が、高さ 80%・幅 86% に収まる割合
+    - 位置は、同じすがたの normal に合わせる（足もと 61px・左右の中心）。
+      表情の画像も同じだけ動かすので、表情を変えても体は動かない"""
+    src, out = src.resolve(), out.resolve()
+    if out.is_relative_to(ROOT):
+        sys.exit("出力は、このプロジェクトの外にする")
+    known = specs()
+    items = {}
+    for p in sorted(src.rglob("*.png")):
+        s = known.get(p.stem)
+        if s is None:
+            print(f"  NG    {p.name}：名前が決まりとちがう")
+            continue
+        im, dropped = clean(Image.open(p))
+        items[s.stem] = (s, im, dropped, p)
+    normals = {s.look: im for s, im, _, _ in items.values() if s.expression == "normal"}
+    for s, *_ in items.values():
+        if s.look not in normals:
+            sys.exit(f"{s.stem}：同じすがたの normal がない（位置を合わせられない）。normal も同じフォルダに入れる")
+    if scale is None:
+        scale = min(
+            min(MAX_H * CANVAS / (b[3] - b[1]), MAX_W * CANVAS / (b[2] - b[0]))
+            for b in (bbox(im) for im in normals.values())
+        )
+    print(f"縮める割合：{scale:.4f}（ほかの表情をあとで足すときも --scale {scale:.4f} にする）")
+    foot = round(CANVAS * FOOT)
+    place = {}
+    for look, im in normals.items():
+        b = bbox(im)
+        place[look] = (round(CANVAS / 2 - (b[0] + b[2]) / 2 * scale), round(CANVAS - foot - b[3] * scale))
+    out.mkdir(parents=True, exist_ok=True)
+    rows = []
+    for stem, (s, im, dropped, p) in sorted(items.items()):
+        w = round(im.width * scale)
+        small = im.convert("RGBa").resize((w, w), Image.LANCZOS).convert("RGBA")
+        canvas = Image.new("RGBA", (CANVAS, CANVAS), (0, 0, 0, 0))
+        canvas.alpha_composite(small, place[s.look]) if min(place[s.look]) >= 0 else canvas.paste(small, place[s.look], small)
+        canvas, _ = clean(canvas)
+        canvas.save(out / f"{stem}.png")
+        b = bbox(canvas)
+        rows.append((stem, p.name, im.size, dropped, b))
+        print(f"  OK    {stem}：ノイズ {dropped}px を消した・足もと {CANVAS - b[3]}px・幅 {(b[2] - b[0]) / CANVAS:.0%}・高さ {(b[3] - b[1]) / CANVAS:.0%}")
+    return rows
+
+
 def encode(im):
     b = io.BytesIO()
     im.save(b, "WEBP", quality=QUALITY, alpha_quality=100, method=6)
@@ -360,11 +435,13 @@ def status(csv_path):
 def sheet(out, only):
     """すがたごとに、表情を 64・128・200 px で並べる（左：明るい背景、右：夜の背景）"""
     proto, final = prototypes(), {Path(e["file"]).stem: e for e in load()["images"]}
+    # normal が正式になったすがたは、アプリと同じく仮素材を使わない
+    ready = {specs()[s].look for s in final if s in specs() and specs()[s].expression == "normal"}
     looks = defaultdict(list)
     for s in specs().values():
         if only and not s.look.startswith(only):
             continue
-        e = final.get(s.stem) or proto.get(s.stem)
+        e = final.get(s.stem) or (None if s.look in ready else proto.get(s.stem))
         if e:
             looks[s.look].append((s.expression, s.stem in final, Image.open(ROOT / e["file"]).convert("RGBA")))
     if not looks:
@@ -401,6 +478,74 @@ def remove(name):
     return 0
 
 
+def home_load():
+    p = HOME / "manifest.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"version": 1, "scenes": []}
+
+
+def edge(a, rows):
+    """端の数行の平均の色（背景の上下を、この色でつなぐ）"""
+    c = a[rows].reshape(-1, 3).mean(axis=0)
+    return "#%02X%02X%02X" % tuple(int(round(v)) for v in c)
+
+
+def home(folder, write=True):
+    """ホームの背景を取り込む。<種族ID>_home.png → assets/home_final/<種族ID>.webp（横長のまま。縦横比を変えない）"""
+    if not folder.is_dir():
+        sys.exit(f"フォルダがない：{folder}")
+    folder = folder.resolve()
+    if folder.is_relative_to(ROOT):
+        sys.exit("原画はリポジトリの外に置く（公開リポジトリに入れないため）")
+    known = {s[0] for s in species()}
+    m = home_load()
+    keep = {e["species"]: e for e in m["scenes"]}
+    done = 0
+    for p in sorted(folder.glob("*_home.png")):
+        sid = p.name[: -len("_home.png")]
+        if sid not in known:
+            print(f"  NG    {p.name}：種族 {sid} がない")
+            continue
+        data = p.read_bytes()
+        im = Image.open(io.BytesIO(data)).convert("RGB")
+        w, h = im.size
+        if w <= h:
+            print(f"  NG    {p.name}：横長ではない（{w}×{h}）")
+            continue
+        if w > HOME_MAX_W:
+            im = im.resize((HOME_MAX_W, round(h * HOME_MAX_W / w)), Image.LANCZOS)
+        b = io.BytesIO()
+        im.save(b, "WEBP", quality=HOME_QUALITY, method=6)
+        out = b.getvalue()
+        a = np.asarray(im, dtype=np.float32)
+        e = {
+            "species": sid,
+            "file": f"{sid}.webp",
+            "width": im.size[0],
+            "height": im.size[1],
+            "top": edge(a, slice(0, 6)),
+            "bottom": edge(a, slice(-6, None)),
+            "ground": keep.get(sid, {}).get("ground", HOME_GROUND),
+            "source": p.name,
+            "source_size": f"{w}x{h}",
+            "source_bytes": len(data),
+            "sha256": sha(data),
+            "size_bytes": len(out),
+        }
+        print(f"  OK    {p.name}：{w}×{h} {len(data) // 1024}KB → {e['file']} {im.size[0]}×{im.size[1]} {len(out) // 1024}KB　上 {e['top']}・下 {e['bottom']}")
+        if write:
+            HOME.mkdir(exist_ok=True)
+            (HOME / e["file"]).write_bytes(out)
+            keep[sid] = e
+            done += 1
+    if write and done:
+        m["scenes"] = sorted(keep.values(), key=lambda e: e["species"])
+        tmp = HOME / "manifest.json.tmp"
+        tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        tmp.replace(HOME / "manifest.json")
+    print(f"取り込んだ {done}")
+    return 0
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -410,12 +555,22 @@ def main(argv=None):
         q = sub.add_parser(c)
         q.add_argument("folder", type=Path)
         q.add_argument("--replace", action="store_true")
+    q = sub.add_parser("prep")
+    q.add_argument("src", type=Path)
+    q.add_argument("out", type=Path)
+    q.add_argument("--scale", type=float)
     sub.add_parser("status").add_argument("--csv")
     q = sub.add_parser("sheet")
     q.add_argument("out")
     q.add_argument("species", nargs="?")
     sub.add_parser("remove").add_argument("name")
+    sub.add_parser("home").add_argument("folder", type=Path)
     a = p.parse_args(argv)
+    if a.cmd == "home":
+        return home(a.folder)
+    if a.cmd == "prep":
+        prep(a.src, a.out, a.scale)
+        return 0
     if a.cmd in ("check", "import"):
         return take(a.folder, a.cmd == "import", a.replace)
     return {"status": lambda: status(a.csv), "sheet": lambda: sheet(a.out, a.species), "remove": lambda: remove(a.name)}[a.cmd]()

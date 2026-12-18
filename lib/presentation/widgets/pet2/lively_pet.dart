@@ -462,9 +462,35 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     return widget.expression;
   }
 
+  /// 先読みしたすがた（同じすがたでは、くり返さない）
+  String? _warmed;
+
+  /// このすがたの表情の画像を、先に読んでおく。初めての表情に切り替わる瞬間に、
+  /// 画像の読みこみで絵が一瞬消えるのを防ぐ（Phase 5。1 枚 30KB ほど）
+  void _warm(PetAssetCatalog catalog) {
+    final p = widget.pet;
+    final key = '${p.speciesId}/${p.stage}/${p.branch}/${p.form}';
+    if (key == _warmed) return;
+    _warmed = key;
+    final paths = {
+      for (final x in PetExpression.values)
+        (p.form != 'normal'
+                ? catalog.resolveForm(p.form, x)
+                : catalog.resolve(p.speciesId, p.stage, p.branch, x))
+            .path,
+    }.whereType<String>();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      for (final path in paths) {
+        precacheImage(AssetImage(path), context, onError: (_, _) {});
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    ref.watch(petAssetCatalogProvider);
+    final catalog = ref.watch(petAssetCatalogProvider).valueOrNull;
+    if (catalog != null) _warm(catalog);
     final p = widget.pet;
     final style = SpeciesCatalog.byId(p.speciesId).idle;
     final size = widget.size;

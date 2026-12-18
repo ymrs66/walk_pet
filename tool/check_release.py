@@ -238,7 +238,19 @@ def check_artifact(r, path):
             r.check(not left, f"{n}：開発機能の文字なし", f"{n}：開発機能が残っている {left}")
         audio = {n.rsplit("/", 1)[1]: n for n in names if "flutter_assets/assets/audio/" in n and not n.endswith((".gitkeep", "/"))}
         art = [n for n in names if "flutter_assets/assets/pets_final/" in n and n.endswith(".webp")]
-        (r.ok if art else r.warn)(f"正式キャラクター素材 {len(art)} 枚")
+        import pet_art
+
+        want = len(pet_art.load()["images"])
+        if len(art) < want:
+            r.bad(f"正式キャラクター素材が {len(art)} 枚（assets/pets_final は {want} 枚）。flutter clean をしてから作り直す")
+        else:
+            (r.ok if art else r.warn)(f"正式キャラクター素材 {len(art)} 枚")
+        scenes = [n for n in names if "flutter_assets/assets/home_final/" in n and n.endswith(".webp")]
+        want = len(pet_art.home_load()["scenes"])
+        if len(scenes) < want:
+            r.bad(f"ホームの背景が {len(scenes)} 枚（assets/home_final は {want} 枚）。flutter clean をしてから作り直す")
+        elif scenes:
+            r.ok(f"ホームの背景 {len(scenes)} 枚")
         sounds = {s["name"]: s for s in json.loads(read("tool", "audio_sources.json"))["sounds"]}
         missing = [n for n, s in sounds.items() if s["required"] and f"{n}.m4a" not in audio]
         r.check(not missing, f"必要な音源（m4a）がすべて入っている（{len(audio)} ファイル）", f"必要な音源（m4a）が入っていない：{missing}")

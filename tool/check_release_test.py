@@ -12,6 +12,7 @@ import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_release as c  # noqa: E402
+import pet_art  # noqa: E402
 
 SOURCE = c.read("lib", "core", "config", "ad_config.dart")
 
@@ -107,14 +108,19 @@ class Ledger(unittest.TestCase):
 
 
 class Artifact(unittest.TestCase):
-    def check(self, code, audio):
-        """正式音源（台帳が final）がそろった状態で、できあがったファイルを調べる"""
+    def check(self, code, audio, art=0, want=0, home=0, want_home=0):
+        """正式音源（台帳が final）がそろった状態で、できあがったファイルを調べる。
+        [want]：assets/pets_final に取り込んだ枚数、[art]：ファイルに入っている枚数"""
         ledger = json.loads(c.read("tool", "audio_sources.json"))
         for s in ledger["sounds"]:
             if s["required"]:
                 s.update(status="final", license="確認ずみ", commercial_ok=True, sha256=hashlib.sha256(b"x").hexdigest())
         read = c.read
         c.read = lambda *p: json.dumps(ledger) if p[-1] == "audio_sources.json" else read(*p)
+        load = pet_art.load
+        pet_art.load = lambda: {"images": [{}] * want}
+        home_load = pet_art.home_load
+        pet_art.home_load = lambda: {"scenes": [{}] * want_home}
         try:
             with tempfile.TemporaryDirectory() as d:
                 path = os.path.join(d, "a.aab")
@@ -122,9 +128,15 @@ class Artifact(unittest.TestCase):
                     z.writestr("base/lib/arm64-v8a/libapp.so", code)
                     for a in audio:
                         z.writestr(f"base/assets/flutter_assets/assets/audio/{a}", b"x")
+                    for i in range(art):
+                        z.writestr(f"base/assets/flutter_assets/assets/pets_final/{i}.webp", b"x")
+                    for i in range(home):
+                        z.writestr(f"base/assets/flutter_assets/assets/home_final/{i}.webp", b"x")
                 return run(c.check_artifact, path)[0]
         finally:
             c.read = read
+            pet_art.load = load
+            pet_art.home_load = home_load
 
     def test_artifact(self):
         units = [v for k, v in c.ad_units(SOURCE).items() if k.startswith("_android") and "Test" not in k]
@@ -138,6 +150,12 @@ class Artifact(unittest.TestCase):
         self.assertEqual(self.check(prod, good + ["song.m4a"]), 1)
         self.assertEqual(self.check(prod, []), 1)
         self.assertEqual(self.check(" ".join(units[:2]).encode(), good), 1)  # 1 形式だけ抜けている
+        # 正式キャラクター素材：取り込んだのに入っていない（flutter clean なしで作った）
+        self.assertEqual(self.check(prod, good, art=17, want=17), 0)
+        self.assertEqual(self.check(prod, good, art=0, want=17), 1)
+        # ホームの背景も同じ
+        self.assertEqual(self.check(prod, good, home=3, want_home=3), 0)
+        self.assertEqual(self.check(prod, good, home=0, want_home=3), 1)
 
 
 if __name__ == "__main__":

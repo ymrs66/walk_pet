@@ -36,6 +36,7 @@ import '../../providers/providers.dart';
 import '../../widgets/food_helpers.dart';
 import '../../widgets/home/home_dialogs.dart';
 import '../../widgets/pet2/day_background.dart';
+import '../../widgets/pet2/home_scene.dart';
 import '../../widgets/pet2/lively_pet.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../widgets/pet2/pet_sprite.dart';
@@ -72,6 +73,29 @@ class HomeTab extends ConsumerStatefulWidget {
 
 class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   final _pet = LivelyPetController();
+
+  /// 背景の絵の地面を、ペットの足もとに合わせるため（Phase 5-4）
+  final _sceneKey = GlobalKey();
+  final _petKey = GlobalKey();
+  double _petSize = 0;
+  double? _feetY;
+
+  /// ペットの足もとの高さ（背景の上から）を測る。変わったときだけ描き直す
+  void _measureFeet() {
+    final scene = _sceneKey.currentContext?.findRenderObject() as RenderBox?;
+    final pet = _petKey.currentContext?.findRenderObject() as RenderBox?;
+    if (scene == null || pet == null || !scene.hasSize || !pet.hasSize) return;
+    final bottom = pet.localToGlobal(
+      Offset(0, pet.size.height),
+      ancestor: scene,
+    );
+    // 画像の足もとは、下から 12%（AssetRules.foot）
+    final feet = bottom.dy - _petSize * 0.12;
+    if (_feetY == null || (feet - _feetY!).abs() > 1) {
+      setState(() => _feetY = feet);
+    }
+  }
+
   String? _line;
   String? _lineKey;
   Object? _linePetId;
@@ -499,9 +523,19 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     final dark = phase.isDark;
     final onBg = dark ? Colors.white : const Color(0xFF33402F);
 
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _measureFeet();
+    });
     return Stack(
+      key: _sceneKey,
       children: [
-        Positioned.fill(child: DayBackground(phase: phase)),
+        Positioned.fill(
+          child: HomeBackground(
+            speciesId: g.speciesId,
+            phase: phase,
+            feetY: _feetY,
+          ),
+        ),
         SafeArea(
           bottom: false,
           child: LayoutBuilder(
@@ -552,18 +586,21 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                                 if (bubble) const SizedBox(height: 4),
                                 Flexible(
                                   child: LayoutBuilder(
-                                    builder: (context, c) => LivelyPet(
-                                      key: ValueKey(g.id),
-                                      pet: g,
-                                      expression: expression,
-                                      size: math.max(
-                                        0.0,
-                                        math.min(maxPet, c.maxHeight),
+                                    builder: (context, c) => KeyedSubtree(
+                                      key: _petKey,
+                                      child: LivelyPet(
+                                        key: ValueKey(g.id),
+                                        pet: g,
+                                        expression: expression,
+                                        size: _petSize = math.max(
+                                          0.0,
+                                          math.min(maxPet, c.maxHeight),
+                                        ),
+                                        sleeping: sleeping,
+                                        onTap: _touch,
+                                        controller: _pet,
+                                        tapHearts: false,
                                       ),
-                                      sleeping: sleeping,
-                                      onTap: _touch,
-                                      controller: _pet,
-                                      tapHearts: false,
                                     ),
                                   ),
                                 ),
