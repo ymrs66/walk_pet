@@ -20,6 +20,7 @@ import 'presentation/providers/providers.dart';
 import 'presentation/screens/onboarding_screen.dart';
 import 'presentation/screens/recovery_screen.dart';
 import 'presentation/screens/title_screen.dart';
+import 'presentation/widgets/reduced_motion.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -232,7 +233,7 @@ class WalkPetApp extends ConsumerWidget {
       builder: (context, child) => Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) => ref.read(adUsageTrackerProvider).touch(),
-        child: child,
+        child: ReducedMotionScope(child: child!),
       ),
       home: onboardingCompleted
           // 起動した時点で案内が済んでいれば（2回目以降）、タイトルから自動でホームへ（手順12）
