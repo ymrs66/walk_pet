@@ -136,7 +136,8 @@ void main() {
   testWidgets('しばらく見ていると歩く。画面からはみ出さず、足もとの高さは地面のまま', (t) async {
     await show(t, pets: [pet('1', 'ashipo', partner: true)]);
     final us = <double>{};
-    for (var i = 0; i < 60; i++) {
+    // 行動はくじ引きなので、たまたま動かない回がつづいても足りる長さで見る
+    for (var i = 0; i < 180; i++) {
       await run(t, 1);
       us.add((stage.actor.u * 10).round() / 10);
       final body = t.getRect(find.byKey(const Key('pet-body')));
