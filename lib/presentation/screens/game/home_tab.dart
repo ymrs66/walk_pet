@@ -37,6 +37,9 @@ import '../../widgets/food_helpers.dart';
 import '../../widgets/home/home_dialogs.dart';
 import '../../widgets/pet2/day_background.dart';
 import '../../widgets/pet2/home_scene.dart';
+import '../../../domain/pets/home_life.dart';
+import '../../widgets/pet2/home_sky.dart';
+import '../../widgets/pet2/home_stage.dart';
 import '../../widgets/pet2/lively_pet.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../widgets/pet2/pet_sprite.dart';
@@ -75,6 +78,14 @@ class HomeTab extends ConsumerStatefulWidget {
 
 class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   final _pet = LivelyPetController();
+
+  /// 歩きまわる舞台・空（Phase 6-6）
+  final _stage = HomeStageController();
+  final _sky = HomeSkyController();
+
+  /// なでる・ごはんなどの直後：自分からは歩かない・しぐさもしない
+  Timer? _quiet;
+  bool _foreground = true;
 
   /// 背景の絵の地面を、ペットの足もとに合わせるため（Phase 5-4）
   final _sceneKey = GlobalKey();
@@ -171,7 +182,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   }
 
   void _onAdChanged() {
-    if (mounted && !_adShowing.value) setState(() {});
+    // 出ている間は、舞台の動きも止める
+    if (mounted) setState(() {});
   }
 
   @override
@@ -196,6 +208,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   void dispose() {
     _idle.stop();
     _hold?.cancel();
+    _quiet?.cancel();
     _adShowing.removeListener(_onAdChanged);
     WidgetsBinding.instance.removeObserver(this);
     _presence.leave(AppClock.now());
@@ -206,6 +219,10 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   void _syncIdle() {
     final life = WidgetsBinding.instance.lifecycleState;
     final foreground = life == null || life == AppLifecycleState.resumed;
+    if (_foreground != foreground) {
+      _foreground = foreground;
+      if (mounted) setState(() {});
+    }
     if (widget.active && foreground) {
       _idle.start();
       // 止めていたあいだに頼まれていた分（開発メニュー・おでむかえ）は、すぐ
@@ -229,8 +246,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   }
 
   /// なでる・ごはんなど：操作への反応を優先し、自発的なふるまいは間隔を数えなおす
-  void _userActed() {
+  void _userActed({bool halt = true}) {
     _lastActed = AppClock.now();
+    _quiet?.cancel();
+    _quiet = Timer(HomeLife.quietAfterUser, () {});
+    if (halt) _stage.halt();
     _holdIdle(IdleRules.quietAfterUser);
     // おでむかえ・開発メニューの分は、操作が落ちついたら
     if (_greetPending || _devPending) {
@@ -242,6 +262,17 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
   /// いま自発的にふるまってよいか
   bool _canIdle() {
+    if (!_stageClear()) return false;
+    if (_devPending) return true;
+    // 操作の直後・直前のひとこと（なでた反応など）を上書きしない
+    return !(_hold?.isActive ?? false);
+  }
+
+  /// 歩く・しぐさをするなど、セリフのない動きを始めてよいか（ひとことの間は動いてよい）
+  bool _canAct() => !(_quiet?.isActive ?? false) && _stageClear();
+
+  /// ほかの画面・演出・広告が、ホームに重なっていない
+  bool _stageClear() {
     if (!mounted || !widget.active) return false;
     final life = WidgetsBinding.instance.lifecycleState;
     if (life != null && life != AppLifecycleState.resumed) return false;
@@ -249,10 +280,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
     if (_evolving || _bonding) return false;
     if (ref.read(growthProvider).evolutionPending) return false;
-    if (ref.read(fullScreenAdGateProvider).showing.value) return false;
-    if (_devPending) return true;
-    // 操作の直後・直前のひとこと（なでた反応など）を上書きしない
-    return !(_hold?.isActive ?? false);
+    return !ref.read(fullScreenAdGateProvider).showing.value;
   }
 
   void _idleBeat() {
@@ -303,10 +331,45 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       if (_recentLines.length > IdleRules.memory) _recentLines.removeAt(0);
       _say(beat.line);
     }
+    // 眠る・あくび・大きなジャンプのときは、歩くのをやめて
+    if (!const {
+      IdleMotion.none,
+      IdleMotion.hearts,
+      IdleMotion.notes,
+    }.contains(beat.motion)) {
+      _stage.halt();
+    }
     _pet.idle(beat.motion);
     if (DevTools.enabled) {
       ref.read(idleLastBeatProvider.notifier).state = beat;
     }
+  }
+
+  /// 眠そうか（しぐさ・行動が、ゆっくりになる）
+  bool _drowsy() =>
+      ref.read(petStatusProvider(ref.read(growthProvider).id)).rest ==
+          PetRest.sleepy ||
+      AppClock.now().difference(_lastActed) >= IdleRules.drowsyAfter;
+
+  /// 雲・流れ星の層。空の範囲は、背景の絵の空に合わせる（森の背景には出さない）
+  Widget _skyLayer(PetGrowth g, DayPhase phase, bool alive) {
+    if (!HomeWorld.of(g.speciesId).sky) return const SizedBox.shrink();
+    final scene = ref.watch(homeScenesProvider).valueOrNull?[g.speciesId];
+    return LayoutBuilder(
+      builder: (context, box) {
+        final feet = _feetY ?? box.maxHeight * 0.5;
+        final h = scene == null
+            ? 0.0
+            : box.maxWidth * HomeBackground.zoom / scene.aspect;
+        return HomeSky(
+          controller: _sky,
+          phase: phase,
+          active: alive,
+          top: scene == null ? box.maxHeight * 0.14 : feet - h * 0.74,
+          bottom: scene == null ? box.maxHeight * 0.36 : feet - h * 0.55,
+        );
+      },
+    );
   }
 
   DayPhase get _phase =>
@@ -339,6 +402,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (_evolving || !g.evolutionPending || !widget.active) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
     _evolving = true;
+    _stage.halt();
     try {
       ref
           .read(audioServiceProvider)
@@ -584,6 +648,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       );
     }
     final dark = phase.isDark;
+    // 見えているときだけ動かす（ほかのタブ・裏・全画面広告の間は止める）
+    final alive = widget.active && _foreground && !_adShowing.value;
     final onBg = dark ? Colors.white : const Color(0xFF33402F);
 
     _scheduleMeasure();
@@ -597,6 +663,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
             feetY: _feetY,
           ),
         ),
+        Positioned.fill(child: _skyLayer(g, phase, alive)),
         SafeArea(
           bottom: false,
           child: LayoutBuilder(
@@ -647,24 +714,47 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                             return Column(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
-                                if (bubble) _SpeechBubble(text: _line!),
+                                // 吹き出しは、歩いているペットに付いていく（端では止まる）
+                                if (bubble)
+                                  AnimatedBuilder(
+                                    animation: _stage.actor,
+                                    child: _SpeechBubble(text: _line!),
+                                    builder: (context, child) => Align(
+                                      alignment: Alignment(
+                                        _stage.actor.u.clamp(-1.0, 1.0) * 0.85,
+                                        0,
+                                      ),
+                                      heightFactor: 1,
+                                      child: child,
+                                    ),
+                                  ),
                                 if (bubble) const SizedBox(height: 4),
                                 Flexible(
                                   child: LayoutBuilder(
                                     builder: (context, c) => KeyedSubtree(
                                       key: _petKey,
-                                      child: LivelyPet(
-                                        key: ValueKey(g.id),
+                                      child: HomeStage(
+                                        controller: _stage,
+                                        sky: _sky,
+                                        petControl: _pet,
                                         pet: g,
+                                        phase: phase,
+                                        active: alive,
+                                        canAct: _canAct,
+                                        drowsy: _drowsy,
                                         expression: expression,
                                         size: _petSize = math.max(
                                           0.0,
                                           math.min(maxPet, c.maxHeight),
                                         ),
                                         sleeping: sleeping,
-                                        onTap: _touch,
-                                        controller: _pet,
-                                        tapHearts: false,
+                                        onPat: _touch,
+                                        onCall: () => _userActed(halt: false),
+                                        onSay: (line) {
+                                          // ひとこと 1 回分として数える（回数はふやさない）
+                                          _say(line);
+                                          _idle.restart();
+                                        },
                                       ),
                                     ),
                                   ),

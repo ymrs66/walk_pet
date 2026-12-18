@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/pets/growth.dart';
+import '../../../domain/pets/home_life.dart';
 import '../../../domain/pets/idle_talk.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
+import 'home_actor.dart';
 import 'pet_sprite.dart';
 
 /// 動くペット（Phase 2a）。画像がなくても Flutter の動きと記号で表情を出す。
@@ -29,6 +31,7 @@ class LivelyPet extends ConsumerStatefulWidget {
     this.onTap,
     this.controller,
     this.tapHearts = true,
+    this.actor,
   });
 
   final PetGrowth pet;
@@ -41,6 +44,10 @@ class LivelyPet extends ConsumerStatefulWidget {
   /// タップしたらすぐ跳ねてハートを出す。false なら [onTap] の側で
   /// [LivelyPetController.react] を呼んで反応させる（Phase 4e：性格で反応が変わる）
   final bool tapHearts;
+
+  /// ホームを歩きまわるとき（Phase 6-6）：向き・足ぶみをここから受け取る。場所（横・奥行き）は
+  /// 置く側（HomeStage）が動かす。null なら、これまでどおりその場で動く
+  final HomeActor? actor;
 
   @override
   ConsumerState<LivelyPet> createState() => _LivelyPetState();
@@ -74,6 +81,16 @@ class LivelyPetController {
 
   /// 自発的なふるまい（Phase 4g）。1 回だけ動く（ずっと動き続けるものはない）
   void idle(IdleMotion m) => _state?._idleMotion(m);
+
+  /// 小さなしぐさ（Phase 6-6）。1 回だけ
+  void gesture(PetGesture g) => _state?._gesture(g);
+
+  /// 記号を出す（♪・♥ など）
+  void emote(String symbol, Color color, {int n = 1}) =>
+      _state?._emit(symbol, n, color);
+
+  /// [d] のあいだ、うとうとする（さわると起きる）
+  void nap(Duration d) => _state?._nap(d);
 
   /// おひるね中か（確認用）
   bool get napping => _state?._napping ?? false;
@@ -111,6 +128,11 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     vsync: this,
     duration: const Duration(milliseconds: 560),
   );
+
+  /// 小さなしぐさ（Phase 6-6。ふだんは止まっている）
+  late final AnimationController _poseC = AnimationController(vsync: this);
+  PetGesture _pose = PetGesture.tilt;
+  double _poseDir = 1;
 
   /// しばらく出す表情（なでたときの反応）
   PetExpression? _moodX;
@@ -170,7 +192,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     for (final t in [_moodEnd, _eatEnd, _boostEnd, _napEnd, _lookNext]) {
       t?.cancel();
     }
-    for (final c in [_jumpC, _fx, _tilt, _shake]) {
+    for (final c in [_jumpC, _fx, _tilt, _shake, _poseC]) {
       c.value = 0;
     }
     _particles.clear();
@@ -220,6 +242,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       Future.delayed(const Duration(milliseconds: 140), () {
         if (mounted) setState(() => _blink = false);
       });
+    } else if (widget.actor != null) {
+      // ホーム：しぐさは HomeStage が性格に合わせて起こす
+      return;
     } else if (r < 0.7) {
       _tiltDir = _rand.nextBool() ? 1 : -1;
       _tilt.forward(from: 0);
@@ -383,12 +408,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         _tiltDir = -1;
         if (!_reduced) _tilt.forward(from: 0);
       case IdleMotion.nap:
-        _wake();
-        setState(() => _napping = true);
-        _napEnd?.cancel();
-        _napEnd = Timer(const Duration(seconds: 6), () {
-          if (mounted) setState(() => _napping = false);
-        });
+        _nap(const Duration(seconds: 6));
       case IdleMotion.lookAround:
         if (_reduced) {
           _emit('？', 1, const Color(0xFF8A8F99));
@@ -411,6 +431,25 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       case IdleMotion.cheer:
         _celebrate();
     }
+  }
+
+  void _nap(Duration d) {
+    if (!mounted) return;
+    _wake();
+    setState(() => _napping = true);
+    _napEnd?.cancel();
+    _napEnd = Timer(d, () {
+      if (mounted) setState(() => _napping = false);
+    });
+  }
+
+  void _gesture(PetGesture g) {
+    if (!mounted || _reduced || _asleep) return;
+    _pose = g;
+    _poseDir = _rand.nextBool() ? 1 : -1;
+    _poseC
+      ..duration = Duration(milliseconds: g.ms)
+      ..forward(from: 0);
   }
 
   bool _has(PetExpression x) {
@@ -450,6 +489,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _jumpC.dispose();
     _fx.dispose();
     _tilt.dispose();
+    _poseC.dispose();
     super.dispose();
   }
 
@@ -503,121 +543,192 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       size: size,
       animate: true,
     );
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () {
-        _wake();
-        if (widget.tapHearts) _jump(hearts: true);
-        widget.onTap?.call();
-      },
-      child: SizedBox(
-        width: size * 1.2,
-        height: size * 1.25,
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_idle, _jumpC, _fx, _tilt, _shake]),
-          builder: (context, _) {
-            final t = _idle.value * 2 * math.pi;
-            final slow = _asleep ? 0.4 : 1.0;
-            // 待機の動き（種族ごと）
-            var dy = 0.0, dx = 0.0, rot = 0.0;
-            switch (style) {
-              case IdleStyle.hop:
-                dy = -math.max(0, math.sin(t * 2)) * 6 * slow;
-              case IdleStyle.waddle:
-                rot = math.sin(t * 2) * 0.05 * slow;
-              case IdleStyle.sway:
-                rot = math.sin(t) * 0.06 * slow;
-              case IdleStyle.float:
-                dy = math.sin(t) * 8 * slow - 6;
-              case IdleStyle.roll:
-                dx = math.sin(t) * 6 * slow;
-                rot = math.sin(t) * 0.04 * slow;
-            }
-            if (p.stage == GrowthStage.egg) {
-              // たまご：ときどきゆれる
-              dy = 0;
-              rot = math.sin(t * 3) * 0.04 * math.max(0, math.sin(t));
-            }
-            final breathe = 1 + math.sin(t * (_asleep ? 1 : 2)) * 0.015;
-            // ジャンプ：最初につぶれ、上がって、着地でつぶれる
-            final j = _jumpC.value;
-            var sx = 1.0, sy = breathe;
-            if (_jumpC.isAnimating) {
-              final h = math.sin(math.pi * j);
-              dy -= h * size * 0.16;
-              if (j < 0.15) {
-                final q = j / 0.15;
-                sx = 1 + 0.1 * q;
-                sy = 1 - 0.1 * q;
-              } else if (j > 0.85) {
-                final q = (j - 0.85) / 0.15;
-                sx = 1 + 0.12 * math.sin(math.pi * q);
-                sy = 1 - 0.12 * math.sin(math.pi * q);
-              } else {
-                sx = 0.95;
-                sy = 1.06;
-              }
-            }
-            rot += _tiltDir * 0.09 * math.sin(math.pi * _tilt.value);
-            if (_shake.isAnimating) {
-              dx += math.sin(_shake.value * math.pi * 6) * 7 * (1 - _shake.value);
-            }
-            return Stack(
-              clipBehavior: Clip.none,
-              alignment: Alignment.bottomCenter,
-              children: [
-                // 大よろこびの光（うしろでふわっと広がって消える）
-                if (_glow && _fx.isAnimating)
-                  Positioned(
-                    bottom: size * 0.05,
-                    child: Opacity(
-                      opacity: (1 - _fx.value).clamp(0.0, 1.0) * 0.85,
-                      child: Container(
-                        width: size * (0.9 + 0.3 * _fx.value),
-                        height: size * (0.9 + 0.3 * _fx.value),
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(
-                            colors: [Color(0xCCFFF3B0), Color(0x00FFF3B0)],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                // 影（ジャンプで小さくなる）
-                Positioned(
-                  bottom: size * 0.08,
-                  child: Container(
-                    width: size * 0.55 * (1 - 0.3 * math.sin(math.pi * j)),
-                    height: size * 0.07,
-                    decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.13),
-                      borderRadius: BorderRadius.circular(size),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  bottom: size * 0.0,
-                  child: Transform.translate(
-                    offset: Offset(dx, dy),
-                    child: Transform(
-                      alignment: Alignment.bottomCenter,
-                      transform: Matrix4.identity()
-                        ..rotateZ(rot)
-                        ..scaleByDouble(sx, sy, 1, 1),
-                      child: sprite,
-                    ),
-                  ),
-                ),
-                if (_asleep) _zzz(size, t),
-                ..._particleWidgets(size),
-              ],
-            );
-          },
-        ),
+    void tap() {
+      _wake();
+      if (widget.tapHearts) _jump(hearts: true);
+      widget.onTap?.call();
+    }
+
+    final actor = widget.actor;
+    final moving = _animated(p, style, size, sprite, actor);
+    if (actor == null) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: tap,
+        child: SizedBox(width: size * 1.2, height: size * 1.25, child: moving),
+      );
+    }
+    return SizedBox(
+      width: size * 1.2,
+      height: size * 1.25,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.bottomCenter,
+        children: [
+          // 毎コマ動く絵は、読み上げの対象にしない（コマごとに知らせが出るのを防ぐ）
+          Positioned.fill(child: ExcludeSemantics(child: moving)),
+          // さわれるのは体のあたりだけ（まわりの地面は、呼びよせるタップに使う）
+          Positioned(
+            bottom: 0,
+            width: size * 0.86,
+            height: size,
+            child: Semantics(
+              label: '${p.name}を なでる',
+              button: true,
+              child: GestureDetector(
+                key: const Key('pet-body'),
+                behavior: HitTestBehavior.opaque,
+                onTap: tap,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
+
+  Widget _animated(
+    PetGrowth p,
+    IdleStyle style,
+    double size,
+    Widget sprite,
+    HomeActor? actor,
+  ) => AnimatedBuilder(
+    animation: Listenable.merge([
+      _idle,
+      _jumpC,
+      _fx,
+      _tilt,
+      _shake,
+      _poseC,
+      ?actor,
+    ]),
+    builder: (context, _) {
+      final t = _idle.value * 2 * math.pi;
+      final slow = _asleep ? 0.4 : 1.0;
+      // 待機の動き（種族ごと）
+      var dy = 0.0, dx = 0.0, rot = 0.0;
+      switch (style) {
+        case IdleStyle.hop:
+          dy = -math.max(0, math.sin(t * 2)) * 6 * slow;
+        case IdleStyle.waddle:
+          rot = math.sin(t * 2) * 0.05 * slow;
+        case IdleStyle.sway:
+          rot = math.sin(t) * 0.06 * slow;
+        case IdleStyle.float:
+          dy = math.sin(t) * 8 * slow - 6;
+        case IdleStyle.roll:
+          dx = math.sin(t) * 6 * slow;
+          rot = math.sin(t) * 0.04 * slow;
+      }
+      if (p.stage == GrowthStage.egg) {
+        // たまご：ときどきゆれる
+        dy = 0;
+        rot = math.sin(t * 3) * 0.04 * math.max(0, math.sin(t));
+      }
+      final breathe = 1 + math.sin(t * (_asleep ? 1 : 2)) * 0.015;
+      var flip = 1.0;
+      final walk = actor?.pose(style, size);
+      if (actor != null && p.stage != GrowthStage.egg) {
+        // 歩きまわるとき：立ち止まっている間は、呼吸と小さな揺れだけ
+        // （はずむ種族も地面から浮かせない）
+        final still = 1 - actor.gait;
+        if (style == IdleStyle.hop) dy = 0;
+        dx *= still;
+        rot *= 0.6 * still;
+      }
+      // ジャンプ：最初につぶれ、上がって、着地でつぶれる
+      final j = _jumpC.value;
+      var sx = 1.0, sy = breathe;
+      if (_jumpC.isAnimating) {
+        final h = math.sin(math.pi * j);
+        dy -= h * size * 0.16;
+        if (j < 0.15) {
+          final q = j / 0.15;
+          sx = 1 + 0.1 * q;
+          sy = 1 - 0.1 * q;
+        } else if (j > 0.85) {
+          final q = (j - 0.85) / 0.15;
+          sx = 1 + 0.12 * math.sin(math.pi * q);
+          sy = 1 - 0.12 * math.sin(math.pi * q);
+        } else {
+          sx = 0.95;
+          sy = 1.06;
+        }
+      }
+      rot += _tiltDir * 0.09 * math.sin(math.pi * _tilt.value);
+      if (actor != null && walk != null) {
+        final g = _poseC.isAnimating && !_asleep
+            ? gesturePose(_pose, _poseC.value, _poseDir)
+            : gesturePose(_pose, 0, 1);
+        dx += g.dx * size;
+        dy += g.dy * size + walk.dy;
+        rot += g.rot + walk.rot;
+        sx *= g.sx * walk.sx;
+        sy *= g.sy * walk.sy;
+        // 向きを変える：少し細くなったところで左右を返す（紙のように薄く見せない）
+        final f = actor.facing * g.face;
+        flip = (f < 0 ? -1 : 1) * (0.72 + 0.28 * f.abs());
+      }
+      // 影の小ささ（ジャンプ・足ぶみで体が浮いた分）
+      final air = (-dy / (size * 0.16)).clamp(0.0, 1.0);
+      if (_shake.isAnimating) {
+        dx += math.sin(_shake.value * math.pi * 6) * 7 * (1 - _shake.value);
+      }
+      return Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.bottomCenter,
+        children: [
+          // 大よろこびの光（うしろでふわっと広がって消える）
+          if (_glow && _fx.isAnimating)
+            Positioned(
+              bottom: size * 0.05,
+              child: Opacity(
+                opacity: (1 - _fx.value).clamp(0.0, 1.0) * 0.85,
+                child: Container(
+                  width: size * (0.9 + 0.3 * _fx.value),
+                  height: size * (0.9 + 0.3 * _fx.value),
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [Color(0xCCFFF3B0), Color(0x00FFF3B0)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          // 影（ジャンプで小さくなる）
+          Positioned(
+            bottom: size * 0.08,
+            child: Container(
+              width: size * 0.55 * (1 - 0.3 * air),
+              height: size * 0.07,
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.13),
+                borderRadius: BorderRadius.circular(size),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: size * 0.0,
+            child: Transform.translate(
+              offset: Offset(dx, dy),
+              child: Transform(
+                // 足もと（下から 12%）を軸にする：伸び縮み・かたむきで足がずれない
+                alignment: const Alignment(0, 0.765),
+                transform: Matrix4.identity()
+                  ..rotateZ(rot)
+                  ..scaleByDouble(sx * flip, sy, 1, 1),
+                child: sprite,
+              ),
+            ),
+          ),
+          if (_asleep) _zzz(size, t),
+          ..._particleWidgets(size),
+        ],
+      );
+    },
+  );
 
   Widget _zzz(double size, double t) {
     final phase = (_idle.value * 2) % 1;

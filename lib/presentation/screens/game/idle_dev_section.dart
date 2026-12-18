@@ -8,6 +8,8 @@ import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/day_background.dart';
+import '../../../domain/pets/home_life.dart';
+import '../../widgets/pet2/home_stage.dart';
 import 'idle_behavior.dart';
 import 'profile_screen.dart';
 
@@ -103,6 +105,31 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
           '未開のエリア ${real.hasUnexplored ? 'あり' : 'なし'}',
           key: const Key('dev-idle-status'),
           style: const TextStyle(fontSize: 12),
+        ),
+        const Text('ホームの暮らし（Phase 6-6。ホームにもどると すぐ）'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 4,
+          children: [
+            for (final (label, what) in <(String, Object)>[
+              ('遊びに来る', 'visit'),
+              ('雲', 'cloud'),
+              for (final c in Critter.values) (c.name, c),
+              for (final p in VisitPlay.values) ('来る:${p.name}', p),
+              for (final m in HomeMove.values) (m.name, m),
+              for (final x in PetGesture.values) (x.name, x),
+            ])
+              ActionChip(
+                key: Key('dev-life-$label'),
+                visualDensity: VisualDensity.compact,
+                label: Text(label, style: const TextStyle(fontSize: 11)),
+                onPressed: () => ref
+                    .read(homeLifeDevProvider.notifier)
+                    .update(
+                      (r) => HomeLifeDevRequest((r?.seq ?? 0) + 1, what),
+                    ),
+              ),
+          ],
         ),
         SwitchListTile(
           key: const Key('dev-idle-fast'),
