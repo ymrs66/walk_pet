@@ -391,6 +391,34 @@ void main() {
       expect(other.bondMaxPending, isFalse);
     });
 
+    test('なかよし度は 100 をこえても増えつづける。ボーナスは ×1.5 のまま・減る道はない', () async {
+      await store().debugSetAffinity(106);
+      await store().debugAddIslandItem('hane', 1);
+      await store().debugAddIslandItem('kai', 1);
+      final id = snap().growth.id;
+      var last = snap().growth.affinity;
+      expect(last, 106);
+      for (final item in ['hane', 'kai']) {
+        await actions().useIslandItem(item, id);
+        expect(snap().growth.affinity, greaterThan(last), reason: item);
+        last = snap().growth.affinity;
+      }
+      // 時間がたっても・起動しなおしても減らない
+      clock.nextDay();
+      clock.nextDay();
+      await relaunch();
+      await walk(3000);
+      expect(snap().growth.affinity, last);
+      expect(snap().growth.hearts, 5);
+      for (final a in [100, 106, last, 5000]) {
+        expect(BondLevel.of(a), BondLevel.partner);
+        expect(IslandBalance.findChance(affinity: a), closeTo(0.375, 1e-9));
+      }
+      // 引き継ぎでも、100 をこえた数のまま
+      final moved = jsonEncode(await TransferFile.build(store().db.reader));
+      expect(moved, contains('"affinity":$last'));
+    });
+
     test('お知らせずみと受け取りずみは別。再起動しても、もう一度知らせない', () async {
       IslandBalance.debugBaseFind = 1;
       await walk(4000);

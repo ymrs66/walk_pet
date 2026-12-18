@@ -174,7 +174,9 @@ class _StatusSection extends ConsumerWidget {
                       ? 'なかよくなると、島の探索で 素材を見つけやすくなるよ'
                       : '🔍 島の探索：素材の見つけやすさ ${BondLevel.times(bond.findTimes)}',
                   if (bond.next case final n?)
-                    '「${n.label}」まで あと ${n.affinity - pet.affinity}',
+                    '「${n.label}」まで あと ${n.affinity - pet.affinity}'
+                  else
+                    'いちばん上の なかよしだよ。これからの思い出も 数に のこるよ',
                 ].join('\n'),
                 key: const Key('status-bond'),
                 style: const TextStyle(fontSize: 12, height: 1.5),

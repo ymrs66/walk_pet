@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/clock.dart';
 import '../../../domain/home/next_goals.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/tab_request.dart';
@@ -8,8 +9,11 @@ import '../../widgets/pet2/pet_status.dart';
 import '../island/island_events_screen.dart';
 import 'achievements_view.dart';
 
-/// ホームに出す「つぎの お楽しみ」（2 件まで）
-final nextGoalsProvider = Provider.autoDispose<List<NextGoal>>((ref) {
+/// ホームに出す「つぎの お楽しみ」（件数は画面の広さで決まる。2 件まで）
+final nextGoalsProvider = Provider.autoDispose.family<List<NextGoal>, int>((
+  ref,
+  limit,
+) {
   if (!ref.watch(growthSupportedProvider)) return const [];
   return NextGoals.pick(
     pet: ref.watch(growthProvider),
@@ -20,8 +24,15 @@ final nextGoalsProvider = Provider.autoDispose<List<NextGoal>>((ref) {
     achievements: ref.watch(shownAchievementsProvider),
     achieved: {for (final r in ref.watch(achievementsProvider)) r.id},
     facts: ref.watch(achievementFactsProvider),
+    day: _day(AppClock.now()),
+    limit: limit,
   );
 });
+
+/// 端末の日付の通し番号（日替わりの案内に使う）
+int _day(DateTime d) =>
+    DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/
+    Duration.millisecondsPerDay;
 
 /// つぎの お楽しみ（Phase 6-3e）。押すと、くわしい画面へ
 class NextGoalsCard extends ConsumerWidget {
@@ -51,7 +62,7 @@ class NextGoalsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final goals = ref.watch(nextGoalsProvider).take(limit).toList();
+    final goals = ref.watch(nextGoalsProvider(limit));
     if (goals.isEmpty) return const SizedBox.shrink();
     return Padding(
       key: const Key('next-goals'),

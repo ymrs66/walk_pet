@@ -14,6 +14,7 @@ import 'package:walk_pet/domain/pets/personality.dart';
 import 'package:walk_pet/presentation/providers/ad_providers.dart';
 import 'package:walk_pet/presentation/providers/audio_providers.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
+import 'package:walk_pet/presentation/screens/game/evolution_overlay.dart';
 import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
 import 'package:walk_pet/presentation/screens/game/profile_screen.dart';
 import 'package:walk_pet/presentation/screens/island/island_events_screen.dart';
@@ -124,8 +125,10 @@ void main() {
       Map<String, int> items = const {},
       List<ActiveBoost> boosts = const [],
       AchievementFacts facts = const AchievementFacts(),
+      int day = 0,
       int limit = NextGoals.max,
     }) => NextGoals.pick(
+      day: day,
       pet: pet ?? _pet(),
       island: IslandState(
         points: points,
@@ -141,6 +144,57 @@ void main() {
       facts: facts,
       limit: limit,
     );
+
+    test('2 件：今できること＋次に目指すこと。どうぐを使わずにいても目標が出る', () {
+      List<String> ids(List<NextGoal> g) => [for (final x in g) x.id];
+      const aims = {'growth', 'area', 'bond', 'achievement'};
+      final shoes = {'boost_shoes': 1};
+      for (var day = 0; day < 12; day++) {
+        final both = ids(pick(day: day, finds: [_find()], items: shoes));
+        expect(both.first, 'souvenir');
+        expect(aims, contains(both[1]));
+        final hold = ids(pick(day: day, items: shoes));
+        expect(hold.first, 'item');
+        expect(aims, contains(hold[1]));
+        // 今できることがなければ、目標を 2 件
+        expect(aims.containsAll(ids(pick(day: day))), isTrue);
+        expect(ids(pick(day: day)).toSet(), hasLength(2));
+        // 狭い画面の 1 件：どうぐで目標を隠さない
+        expect(
+          aims,
+          contains(ids(pick(day: day, items: shoes, limit: 1)).single),
+        );
+        expect(ids(pick(day: day, finds: [_find()], items: shoes, limit: 1)), [
+          'souvenir',
+        ]);
+      }
+    });
+
+    test('達成間近のまま止まった目標があっても、成長・エリア・なかよし度が 6 日以内に回ってくる', () {
+      // 図鑑 23/24（いちばん近いまま動かない）・なかよし度 90
+      final facts = AchievementFacts(
+        discoveries: {
+          for (final m in IslandCatalog.materials.take(23)) 'material:${m.id}',
+        },
+      );
+      for (var start = 0; start < 8; start++) {
+        final seen = {
+          for (var d = start; d < start + 6; d++)
+            pick(
+              day: d,
+              facts: facts,
+              pet: _pet(affinity: 90),
+              finds: [_find()],
+            )[1].id,
+        };
+        expect(seen, {'growth', 'area', 'bond', 'achievement'});
+      }
+      expect(
+        pick(day: 3).map((g) => g.id),
+        pick(day: 3).map((g) => g.id),
+        reason: '同じ日は変わらない',
+      );
+    });
 
     test('おみやげがいちばん・2 件まで・もうすぐの物を優先', () {
       final g = pick(
@@ -355,6 +409,96 @@ void main() {
       expect(store().snapshot.islandFinds.single.claimable, isTrue);
       await t.pump(const Duration(seconds: 3));
       expect(notice, findsNothing);
+      await close(t);
+    });
+
+    for (final (i, tab) in const ['しま', 'もちもの', '図鑑', 'きろく'].indexed) {
+      testWidgets('ホーム以外でも出る：$tab。アプリを開き直しても、もう出ない', (t) async {
+        await open(t);
+        await t.tap(find.text(tab).last);
+        await settle(t, 4);
+        await t.runAsync(() => store().debugExploreDays(1, 2000, always: true));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 950));
+        await settle(t, 4);
+        expect(notice, findsOneWidget);
+        expect(
+          t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+          i + 1,
+        );
+        // 下の画面はそのまま操作できる
+        await t.tap(find.text('ホーム').last);
+        await settle(t, 2);
+        expect(
+          t.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+          0,
+        );
+        expect(t.takeException(), isNull);
+        // 画面を作り直す（起動しなおしたときと同じ）→ 出ない・受け取りは残る
+        await t.pumpWidget(const SizedBox());
+        await t.pump(const Duration(seconds: 1));
+        await t.pumpWidget(
+          UncontrolledProviderScope(
+            container: c,
+            child: MaterialApp(
+              home: GameHomeShell(
+                adsReady: false,
+                onWatchRewarded: () async {},
+                onShowSouvenirs: () async {},
+                onRequestPermission: () async {},
+              ),
+            ),
+          ),
+        );
+        await t.pump(const Duration(seconds: 2));
+        await settle(t, 4);
+        expect(notice, findsNothing);
+        expect(store().snapshot.islandFinds.single.claimable, isTrue);
+        await close(t);
+      });
+    }
+
+    testWidgets('別の画面を開いているあいだは待つ。そこで受け取ったら、もう知らせない', (t) async {
+      await open(t);
+      final nav = Navigator.of(t.element(find.byType(GameHomeShell)));
+      nav.push(
+        MaterialPageRoute<void>(builder: (_) => const IslandEventsScreen()),
+      );
+      await settle(t, 8);
+      await t.runAsync(() => store().debugExploreDays(1, 2000, always: true));
+      await settle(t, 4);
+      await t.pump(const Duration(seconds: 3));
+      expect(notice, findsNothing);
+      await t.runAsync(() => store().claimIslandFinds());
+      await settle(t, 4);
+      nav.pop();
+      await settle(t, 8);
+      await t.pump(const Duration(seconds: 2));
+      expect(notice, findsNothing);
+      await close(t);
+    });
+
+    testWidgets('進化の演出が先。終わってからお知らせが出る', (t) async {
+      await open(t);
+      await t.runAsync(() async {
+        await store().debugSetGrowth(GrowthStage.baby, null);
+        await store().debugAddEnergy(30000);
+        await store().debugExploreDays(1, 2000, always: true);
+      });
+      for (var i = 0; i < 40 && !evolutionShowing.value; i++) {
+        await settle(t, 1);
+      }
+      expect(evolutionShowing.value, isTrue);
+      await t.pump(const Duration(seconds: 2));
+      expect(notice, findsNothing);
+      for (var i = 0; i < 20 && evolutionShowing.value; i++) {
+        await t.tapAt(const Offset(195, 700));
+        await settle(t, 4);
+      }
+      expect(evolutionShowing.value, isFalse);
+      await t.pump(const Duration(milliseconds: 950));
+      await settle(t, 6);
+      expect(notice, findsOneWidget);
       await close(t);
     });
 

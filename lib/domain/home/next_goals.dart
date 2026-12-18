@@ -27,11 +27,14 @@ class NextGoal {
 
 /// ホームに出す案内を選ぶ（純粋な関数）。
 ///
-/// - 優先：受け取れるおみやげ → もうすぐ届くもの（[near] 以上。近い順）→ 使えるどうぐ → そのほか近い順
+/// - 2 件のとき：**今できること**（受け取れるおみやげ、なければ使えるどうぐ）＋ **次に目指すこと** 1 件。
+///   今できることがなければ、次に目指すことを 2 件
+/// - 1 件のとき（狭い画面）：おみやげ → 次に目指すこと。どうぐは、取っておく人の目標を隠すので出さない
+/// - 次に目指すこと：1 日おきに「いちばん近いもの」と「ほかのものを順番に」。同じ日は変わらない。
+///   達成間近のまま止まった目標があっても、成長・エリアが何日も隠れないように
 /// - 育成エネルギー・探索ポイントは、どうぐの効果で歩数より多くたまるので、**「歩」とは書かない**
 /// - まだ見ぬエリア・秘密の目標の名前は出さない。毎日の歩数や連続記録で急かすものは出さない
 class NextGoals {
-  static const near = 0.8;
   static const max = 2;
 
   /// ちいさな目標は、これ以上進んだものだけ（「もうすぐ」でなければ出さない）
@@ -46,16 +49,26 @@ class NextGoals {
     List<AchievementDef> achievements = const [],
     Set<String> achieved = const {},
     AchievementFacts facts = const AchievementFacts(),
+    int day = 0,
     int limit = max,
   }) {
     final waiting = finds.where((f) => f.claimable).length;
-    final measured = <NextGoal>[
+    final aims = _aims([
       ?_growth(pet),
       ?_area(island),
       ?_bond(pet),
       ?_achievement(achievements, achieved, facts),
-    ]..sort((a, b) => b.progress!.compareTo(a.progress!));
-    final item = _usable(specialItems, boosts, pet);
+    ], day);
+    final tool = _usable(specialItems, boosts, pet);
+    final item = tool == null
+        ? null
+        : NextGoal(
+            id: 'item',
+            emoji: tool.emoji,
+            text: '${tool.name}を 使えるよ',
+            link: NextGoalLink.items,
+          );
+    final itemFirst = waiting == 0 && limit > 1;
     return [
       if (waiting > 0)
         NextGoal(
@@ -64,16 +77,21 @@ class NextGoals {
           text: '島のおみやげが $waiting件 とどいているよ',
           link: NextGoalLink.events,
         ),
-      ...measured.where((g) => g.progress! >= near),
-      if (item != null)
-        NextGoal(
-          id: 'item',
-          emoji: item.emoji,
-          text: '${item.name}を 使えるよ',
-          link: NextGoalLink.items,
-        ),
-      ...measured.where((g) => g.progress! < near),
+      if (itemFirst) ?item,
+      ...aims,
+      if (!itemFirst) ?item,
     ].take(limit).toList();
+  }
+
+  /// 次に目指すことの並び（[all] は決まった順）。偶数の日はいちばん近いもの、
+  /// 奇数の日は残りを順番に先頭へ。2 番目からは近い順
+  static List<NextGoal> _aims(List<NextGoal> all, int day) {
+    if (all.length < 2) return all;
+    final sorted = [...all]..sort((a, b) => b.progress!.compareTo(a.progress!));
+    if (day.isEven) return sorted;
+    final rest = [...all]..remove(sorted.first);
+    final lead = rest[(day ~/ 2) % rest.length];
+    return [lead, ...sorted.where((g) => g != lead)];
   }
 
   static NextGoal? _growth(PetGrowth p) {
