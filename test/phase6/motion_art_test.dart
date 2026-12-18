@@ -290,8 +290,11 @@ void main() {
       for (final what in [HomeMove.stroll, HomeMove.sit]) {
         await show(t);
         await dev(t, what);
-        await seen(t, 1.3);
-        expect(_moving, contains(face(t)));
+        // 近くまでの散歩はすぐ終わるので、その絵が出た瞬間を待つ
+        for (var i = 0; i < 40 && !_moving.contains(face(t)); i++) {
+          await t.pump(const Duration(milliseconds: 40));
+        }
+        expect(_moving, contains(face(t)), reason: '$what');
         stage.halt();
         control.react(PatReaction.happy);
         await t.pump();
