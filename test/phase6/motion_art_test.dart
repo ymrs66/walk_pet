@@ -441,10 +441,13 @@ void main() {
       final count = <PetExpression, int>{};
       var changes = 0, steps = 0;
       bool? smiling;
-      for (var i = 0; i < 4 * 60 * 25; i++) {
+      // まばたきは偶然なので、歩きながらのまばたきが出るまで（長くて 16 分相当）見る
+      bool blinked() => count.keys.any((x) => x.name.endsWith('blink'));
+      for (var i = 0; i < 4 * 60 * 25 || !blinked() && i < 16 * 60 * 25; i++) {
         if (i % 150 == 0) await dev(t, HomeMove.pace);
         await t.pump(const Duration(milliseconds: 40));
-        if (!stage.actor.stepping) {
+        // 止まった瞬間（仲間をつかまえた など）は、もう正面の絵で反応する
+        if (!stage.actor.stepping || !stage.actor.walking) {
           smiling = null;
           continue;
         }
