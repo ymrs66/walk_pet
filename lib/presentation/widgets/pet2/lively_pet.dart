@@ -57,11 +57,14 @@ class LivelyPet extends ConsumerStatefulWidget {
 /// 外から動きを起こす（ごはん・進化の後など）
 class LivelyPetController {
   _LivelyPetState? _state;
-  void celebrate() => _state?._celebrate();
+  void celebrate({Duration? hold}) => _state?._celebrate(hold);
+
+  /// 一時的な表情・おひるねを終わらせて、いまの状態の顔にもどす（演出が終わった・替わった）
+  void settle() => _state?._settle();
 
   /// ごほうび（食材・おみやげ）をもらったときの大よろこび：
   /// うれしい顔を長めに・2 回ジャンプ・ハートとキラキラを多め・うしろが光る
-  void cheer() => _state?._cheer();
+  void cheer({Duration? hold}) => _state?._cheer(hold);
   void hop() => _state?._jump(hearts: true);
 
   /// ごはん：食べる絵があれば先に見せて（[eatFor]）、食べおわったら [then] の反応をする。
@@ -71,17 +74,26 @@ class LivelyPetController {
     s == null ? then() : s._eat(then);
   }
 
+  /// 食べる絵があるか・その絵を出す（つづきの反応は、演出の係が決める）
+  bool get canEat => _state?._has(PetExpression.eat) ?? false;
+  void chew(Duration hold) => _state?._mood(PetExpression.eat, hold);
+
   static const eatFor = Duration(milliseconds: 1400);
 
   /// なでたときの反応（Phase 4e）。表情・記号・動きを反応ごとに変える
-  void react(PatReaction r) => _state?._react(r);
+  /// [hold]：その表情を続ける長さ（セリフと同じ長さにする）
+  void react(PatReaction r, {Duration? hold}) => _state?._react(r, hold);
 
   /// しばらく表情を変える（苦手な食材の困り顔など）
-  void showExpression(PetExpression x, {String? symbol}) =>
-      _state?._mood(x, const Duration(milliseconds: 2400), symbol: symbol);
+  void showExpression(PetExpression x, {String? symbol, Duration? hold}) =>
+      _state?._mood(
+        x,
+        hold ?? const Duration(milliseconds: 2400),
+        symbol: symbol,
+      );
 
   /// 自発的なふるまい（Phase 4g）。1 回だけ動く（ずっと動き続けるものはない）
-  void idle(IdleMotion m) => _state?._idleMotion(m);
+  void idle(IdleMotion m, {Duration? hold}) => _state?._idleMotion(m, hold);
 
   /// 小さなしぐさ（Phase 6-6）。1 回だけ
   void gesture(PetGesture g) => _state?._gesture(g);
@@ -277,13 +289,25 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _moodX = null;
   }
 
-  void _celebrate() {
+  void _settle() {
+    if (!mounted) return;
+    _lookNext?.cancel();
+    _boostEnd?.cancel();
+    if (_moodX == null && !_happyBoost && !_napping) return;
+    _wake();
+    setState(() {
+      _clearMood();
+      _happyBoost = false;
+    });
+  }
+
+  void _celebrate([Duration? hold]) {
     _wake();
     setState(() {
       _clearMood();
       _happyBoost = true;
     });
-    _boostFor(const Duration(milliseconds: 2200));
+    _boostFor(hold ?? const Duration(milliseconds: 2200));
     _emit('♥', 4, Colors.pinkAccent);
     _emit('✦', 4, const Color(0xFFFFC94D));
     if (_reduced) return;
@@ -300,14 +324,14 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     });
   }
 
-  void _cheer() {
+  void _cheer([Duration? hold]) {
     _wake();
     setState(() {
       _clearMood();
       _happyBoost = true;
       _glow = true;
     });
-    _boostFor(const Duration(milliseconds: 3200));
+    _boostFor(hold ?? const Duration(milliseconds: 3200));
     _emit('♥', 5, Colors.pinkAccent);
     _emit('✦', 6, const Color(0xFFFFC94D));
     _emit('♪', 2, const Color(0xFF6FB7E9));
@@ -329,8 +353,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (symbol != null) _emit(symbol, 2, const Color(0xFF6FA8DC));
   }
 
-  void _react(PatReaction r) {
-    const d = Duration(milliseconds: 2400);
+  void _react(PatReaction r, [Duration? hold]) {
+    final d = hold ?? const Duration(milliseconds: 2400);
+    final long = hold ?? const Duration(milliseconds: 3200);
     switch (r) {
       case PatReaction.wary:
         // すこし身を引く
@@ -350,7 +375,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         _jump(hearts: true);
       case PatReaction.delighted:
         _cheer();
-        _mood(PetExpression.delighted, const Duration(milliseconds: 3200));
+        _mood(PetExpression.delighted, long);
       case PatReaction.reluctant:
         // 軽く嫌がる：すこし身を引く
         _mood(PetExpression.normal, d);
@@ -362,7 +387,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         _emit('💦', 2, const Color(0xFF6FA8DC));
         if (!_reduced) _shake.forward(from: 0);
       case PatReaction.angry:
-        _mood(PetExpression.angry, const Duration(milliseconds: 3200));
+        _mood(PetExpression.angry, long);
         _emit('💢', 2, const Color(0xFFE53935));
         if (!_reduced) _shake.forward(from: 0);
       case PatReaction.asleep:
@@ -371,16 +396,28 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         _tiltDir = _rand.nextBool() ? 1 : -1;
         if (!_reduced) _tilt.forward(from: 0);
       case PatReaction.drowsy:
-        _mood(PetExpression.sleepy, const Duration(milliseconds: 3200));
+        // ねむい顔の絵がなければ、目を閉じて あくび → いつもの顔（ぱっちりした目のままにしない）
+        _mood(
+          _drowsyFace,
+          _has(PetExpression.sleepy)
+              ? long
+              : const Duration(milliseconds: 1600),
+        );
         _emit('〜', 2, const Color(0xFF8A9BC8));
         _tiltDir = -1;
         if (!_reduced) _tilt.forward(from: 0);
       case PatReaction.crabby:
-        _mood(PetExpression.troubled, const Duration(milliseconds: 3200));
+        _mood(PetExpression.troubled, long);
         _emit('💢', 1, const Color(0xFFE57373));
         if (!_reduced) _shake.forward(from: 0);
     }
   }
+
+  /// ねむい顔。絵がなければ、閉じた目で代わりにする（それもなければ ふつう）
+  PetExpression get _drowsyFace =>
+      !_has(PetExpression.sleepy) && _has(PetExpression.sleep)
+      ? PetExpression.sleep
+      : PetExpression.sleepy;
 
   /// おひるねから起きる（なでた・ごはんなど、ユーザーの操作を優先）
   void _wake() {
@@ -390,24 +427,19 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   }
 
   /// 自発的なふるまい（Phase 4g）。動きを減らす設定では、動かさずに記号だけ出す
-  void _idleMotion(IdleMotion m) {
+  void _idleMotion(IdleMotion m, [Duration? hold]) {
     if (!mounted) return;
     switch (m) {
       case IdleMotion.none:
         break;
       case IdleMotion.yawn:
         // あくび：ねむい顔（なければ ふつう）で、ゆっくり かたむく
-        _mood(
-          !_has(PetExpression.sleepy) && _has(PetExpression.sleep)
-              ? PetExpression.sleep
-              : PetExpression.sleepy,
-          const Duration(milliseconds: 1600),
-        );
+        _mood(_drowsyFace, hold ?? const Duration(milliseconds: 1600));
         _emit('〜', 1, const Color(0xFF8A9BC8));
         _tiltDir = -1;
         if (!_reduced) _tilt.forward(from: 0);
       case IdleMotion.nap:
-        _nap(const Duration(seconds: 6));
+        _nap(hold ?? const Duration(seconds: 6));
       case IdleMotion.lookAround:
         if (_reduced) {
           _emit('？', 1, const Color(0xFF8A8F99));
@@ -428,7 +460,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       case IdleMotion.hop:
         _jump();
       case IdleMotion.cheer:
-        _celebrate();
+        _celebrate(hold);
     }
   }
 
@@ -452,13 +484,17 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   }
 
   /// ふつうの顔の絵を出しているか（おなかすいた顔などの絵がなく、ふつうの絵で代わりに
-  /// 出しているときも同じ）。まばたき・歩き・座りの絵は、このときだけ使う
+  /// 出しているときも同じ）。まばたきは、このときだけ
   bool get _plain {
     if (_asleep || _moodX != null || _happyBoost) return false;
     final x = widget.expression;
     return x == PetExpression.normal ||
         !_has(x) && !x.fallbacks.any(_has) && _has(PetExpression.normal);
   }
+
+  /// 歩き・座りの絵を使ってよいか。一時的な表情（なでた・食べた・あくび）や、眠っている間は使わない。
+  /// いまの状態の顔（ごきげん・満腹の笑顔など）のときは使う：笑った立ち絵のまま横へすべらせない
+  bool get _posable => !_asleep && _moodX == null && !_happyBoost;
 
   bool _has(PetExpression x) {
     final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
@@ -552,7 +588,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       animate: true,
     );
     final sprite = art(_expression);
-    final plain = widget.actor != null && _plain;
+    final plain = widget.actor != null && _posable;
     final walks = _has(PetExpression.walk) && _has(PetExpression.walk2);
     final sits = _has(PetExpression.sit);
     final body = (
@@ -697,9 +733,13 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         } else if (actor.stepping) {
           picture = (actor.otherFoot ? body.walk2 : body.walk) ?? sprite;
         }
-        final s = actor.sitPose(seated: seated);
-        sx *= s.sx;
-        sy *= s.sy;
+        // 座った絵を出せないのに座りつづけている間は、立った絵をつぶさない
+        // （立ち上がるとちゅうの伸び縮みだけ使う）
+        if (seated || body.sit != null || !actor.resting) {
+          final s = actor.sitPose(seated: seated);
+          sx *= s.sx;
+          sy *= s.sy;
+        }
       }
       // 影の小ささ（ジャンプ・足ぶみで体が浮いた分）
       final air = (-dy / (size * 0.16)).clamp(0.0, 1.0);

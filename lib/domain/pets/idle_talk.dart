@@ -2,7 +2,10 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'mood.dart';
 import 'personality.dart';
+import 'pet_lines.dart';
+import 'scene.dart';
 
 /// ペットの自発的なふるまい（Phase 4g・暫定）。
 ///
@@ -113,7 +116,11 @@ class IdleContext {
     this.snack,
     this.bestPartner = false,
     this.away,
+    this.mood = PetMood.normal,
   });
+
+  /// いまの機嫌（Phase 6-7）。話題・動き・ひとりごとを、機嫌に合う物だけにする
+  final PetMood mood;
 
   final Personality personality;
   final Closeness closeness;
@@ -395,7 +402,7 @@ class IdleLines {
   /// 大の仲良しになったら（ハートの話題に足す）
   static const bestPartner = ['きみと一緒にお散歩するのが大好き！', 'きみは、とくべつな ともだち！'];
 
-  static const hungry = ['ぐう……おなかが なったよ', 'いいにおい、しないかなあ', 'きのみ、おちてないかな'];
+  static const hungry = ['おなかが ぐう〜って なったよ', 'いいにおい、しないかなあ', 'きのみ、おちてないかな'];
 
   /// 話題の基本の重み
   static const weights = <IdleTopic, int>{
@@ -445,7 +452,8 @@ class IdleTalk {
     if (c.egg) return const [IdleTopic.musing];
     if (c.sleeping) return const [IdleTopic.sleepTalk];
     final stranger = c.closeness == Closeness.stranger;
-    return [
+    final no = MoodManner.of(c.mood).noTopics;
+    return <IdleTopic>[
       IdleTopic.musing,
       IdleTopic.time,
       IdleTopic.yawn,
@@ -461,7 +469,7 @@ class IdleTalk {
       if (c.finds.isNotEmpty) IdleTopic.finds,
       if (c.hasUnexplored) IdleTopic.curiosity,
       if (c.nearArea || c.nearGrowth || c.snack != null) IdleTopic.upcoming,
-    ];
+    ].where((t) => !no.contains(t)).toList();
   }
 
   /// その話題で言えるセリフ（`{…}` を埋めたもの）。開発メニューの一覧・テストでも使う
@@ -477,6 +485,10 @@ class IdleTalk {
             ? [...IdleLines.longAway, ...base]
             : base;
       case IdleTopic.musing:
+        // 機嫌が顔に出ているときは、その気持ちのことば（「あそぼ！」などを言わない）
+        if (PetLines.forMood(c.mood) case final own?) {
+          return [...own, if (c.mood == PetMood.hungry) ...IdleLines.hungry];
+        }
         final low = c.closeness.index <= Closeness.warming.index;
         return [
           ...IdleLines.forContext(c, t),
@@ -554,12 +566,13 @@ class IdleTalk {
         ...?IdleLines.voices[c.personality]?.favored,
         ...?IdleLines.bySpecies[c.speciesId]?.favored,
       };
+      final more = MoodManner.of(c.mood).moreTopics;
       final weighted = [
         for (final t in pool)
           for (
             var i = 0;
             i <
-                (IdleLines.weights[t] ?? 1) *
+                ((IdleLines.weights[t] ?? 1) + (more[t] ?? 0)) *
                     (favored.contains(t) ? 2 : 1) *
                     (c.drowsy && (t == IdleTopic.yawn || t == IdleTopic.nap)
                         ? IdleRules.drowsyTimes
@@ -579,7 +592,7 @@ class IdleTalk {
         ? IdleMotion.lookAround
         : c.sleeping
         ? IdleMotion.none
-        : motionOf(topic);
+        : MoodManner.of(c.mood).motion(motionOf(topic));
     return IdleBeat(topic, motion, line);
   }
 }

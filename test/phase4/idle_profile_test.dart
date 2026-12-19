@@ -435,6 +435,8 @@ void main() {
 
     testWidgets('開発メニューから：すぐにふるまい、吹き出しにセリフが出る', (tester) async {
       final c = await pumpHome(tester);
+      // 起動のときの、おみやげの反応が終わってから（反応の途中には割り込まない）
+      await tester.pump(const Duration(seconds: 7));
       request(c, IdleTopic.notes);
       await tester.pump(const Duration(milliseconds: 1100));
       await tester.pump(const Duration(milliseconds: 300));
@@ -542,6 +544,8 @@ void main() {
 
     testWidgets('おひるね中になでると、すぐ起きる', (tester) async {
       final c = await pumpHome(tester);
+      // 起動のときの、おみやげの反応が終わってから（反応の途中には割り込まない）
+      await tester.pump(const Duration(seconds: 7));
       request(c, IdleTopic.nap);
       await tester.pump(const Duration(milliseconds: 1100));
       await tester.pump(const Duration(milliseconds: 100));

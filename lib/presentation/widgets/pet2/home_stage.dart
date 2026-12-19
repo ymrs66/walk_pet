@@ -8,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/island/island.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/home_life.dart';
+import '../../../domain/pets/mood.dart';
 import '../../../domain/pets/idle_talk.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/pet_assets.dart';
+import '../../../domain/pets/scene.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../screens/game/idle_behavior.dart';
@@ -92,6 +94,8 @@ class HomeStage extends ConsumerStatefulWidget {
     required this.onPat,
     required this.onCall,
     required this.onSay,
+    this.mood = PetMood.normal,
+    this.busy,
   });
 
   final HomeStageController controller;
@@ -105,6 +109,12 @@ class HomeStage extends ConsumerStatefulWidget {
   final DayPhase phase;
   final bool active;
   final bool Function() canAct;
+
+  /// いまの機嫌。自分からするふるまいを、これに合わせる（[MoodManner]）
+  final PetMood mood;
+
+  /// 食べている最中など、呼ばれてもその場を離れないとき
+  final bool Function()? busy;
 
   /// ペットをなでた
   final VoidCallback onPat;
@@ -169,7 +179,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
   ) => IdleScheduler(
     canRun: () => widget.canAct() && _free,
     onBeat: beat,
-    gap: () => _gap(min, max, scale: HomeLife.temper(_who).gap),
+    gap: () => _gap(min, max, scale: HomeLife.temper(_who).gap * _manner.gap),
     retry: () => retry,
   );
 
@@ -179,6 +189,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
 
   HomeActor get _actor => widget.controller.actor;
   Personality get _who => Personalities.of(widget.pet.speciesId);
+  MoodManner get _manner => MoodManner.of(widget.mood);
   Closeness get _close => Closeness.of(widget.pet.affinity);
   bool get _egg => widget.pet.stage == GrowthStage.egg;
   bool get _napping => widget.petControl.napping;
@@ -234,6 +245,8 @@ class _HomeStageState extends ConsumerState<HomeStage>
       _toCenter();
     }
     if (!old.sleeping && widget.sleeping) _halt();
+    // はしゃいでいる途中で、はしゃげない状態になった
+    if (old.mood != widget.mood && _actor.running && !_manner.playful) _halt();
     if (old.active != widget.active) _sync();
   }
 
@@ -259,7 +272,8 @@ class _HomeStageState extends ConsumerState<HomeStage>
             IdleStyle.sway => 2.0,
             IdleStyle.float => 1.5,
           };
-    a.setPace(v * size / math.max(1, _range(p, size)), cadence);
+    final slow = p.id == widget.pet.id ? _manner.pace : 1.0;
+    a.setPace(v * slow * size / math.max(1, _range(p, size)), cadence * slow);
   }
 
   /// 歩きの絵 1 枚で進む長さ（体の大きさの何倍か）
@@ -342,6 +356,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
       _close,
       last: _lastGesture,
       drowsy: widget.drowsy(),
+      mood: widget.mood,
     );
     _act([Gesture(g)]);
   }
@@ -353,6 +368,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
       _close,
       last: _lastMove,
       drowsy: widget.drowsy(),
+      mood: widget.mood,
       canSit: _has(widget.pet, PetExpression.sit),
     );
     _act(_script(m));
@@ -402,9 +418,17 @@ class _HomeStageState extends ConsumerState<HomeStage>
         return [
           WalkTo((_rand.nextDouble() - 0.5) * 0.3, depth: 0, speed: 1.15),
           const Pause(0.3),
-          if (_close.index >= Closeness.friend.index)
-            Do(() => widget.petControl.emote('♥', Colors.pinkAccent)),
-          Gesture(_rand.nextBool() ? PetGesture.hop : PetGesture.tilt),
+          if (_close.index >= Closeness.friend.index && _manner.warm)
+            Do(() {
+              if (widget.canAct()) {
+                widget.petControl.emote('♥', Colors.pinkAccent);
+              }
+            }),
+          Gesture(
+            _manner.playful && _rand.nextBool()
+                ? PetGesture.hop
+                : PetGesture.tilt,
+          ),
         ];
       case HomeMove.wanderOff:
         return [
@@ -454,6 +478,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
     _markAt = Offset(at.dx, math.max(at.dy, _feet - widget.size * 0.2));
     _markT = 0;
     _run();
+    if (widget.busy?.call() ?? false) return; // 食べおわるまで待つ
     widget.onCall();
     if (widget.sleeping || _napping) return; // 寝かせておく
     if (_egg) return widget.petControl.gesture(PetGesture.sway);
@@ -471,8 +496,8 @@ class _HomeStageState extends ConsumerState<HomeStage>
     }
     final up = (_feet - at.dy) / (widget.size * 0.07);
     final depth = up > 6 ? _actor.depth : up.clamp(0.0, 1.0).toDouble();
-    final happy = _close.index >= Closeness.friend.index;
-    switch (HomeLife.call(_who, _close)) {
+    final happy = _close.index >= Closeness.friend.index && _manner.warm;
+    switch (HomeLife.call(_who, _close, mood: widget.mood)) {
       case CallResponse.run:
         _act([
           WalkTo(u, depth: depth, speed: 2),
@@ -523,7 +548,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
   List<ActStep> _reactTo(Critter c, CritterFlight? f) {
     final side = f?.side ?? (_actor.u > 0 ? -1.0 : 1.0);
     const up = Gesture(PetGesture.lookUp);
-    switch (HomeLife.react(_rand, _who, c)) {
+    switch (HomeLife.react(_rand, _who, c, mood: widget.mood)) {
       case CritterReaction.ignore:
         return [const Pause(2), Face(side), const Gesture(PetGesture.nod)];
       case CritterReaction.stepBack:
@@ -587,6 +612,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
           guest: Personalities.of(pet.speciesId),
           compat: IslandCatalog.compatOf(widget.pet.speciesId, pet.speciesId),
           asleep: widget.sleeping,
+          mood: widget.mood,
           night: widget.phase.isDark,
         );
     final plan = VisitRules.plan(
@@ -595,6 +621,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
       host: _who,
       guestName: pet.name,
       hostAsleep: widget.sleeping,
+      mood: widget.mood,
     );
     _lastGuest = pet.id;
     final side = _actor.u > 0 ? -1.0 : 1.0;
@@ -636,6 +663,9 @@ class _HomeStageState extends ConsumerState<HomeStage>
     _run();
   }
 
+  /// いま、パートナーがうれしそうにしてよいか（なでた反応・食事の途中や、すねているときはしない）
+  bool get _hostMerry => _hostAwake && widget.canAct() && _manner.warm;
+
   bool get _hostAwake => !widget.sleeping && !_napping && !_egg && !_reduced;
 
   void _after(double seconds, VoidCallback f) {
@@ -670,13 +700,11 @@ class _HomeStageState extends ConsumerState<HomeStage>
     const water = Color(0xFF6FA8DC);
     Do both(String s, Color c) => Do(() {
       guest.emote(s, c);
-      if (_hostAwake) host.emote(s, c);
+      if (_hostMerry) host.emote(s, c);
     });
     Do smile() => Do(() {
       guest.showExpression(PetExpression.happy);
-      if (_hostAwake && widget.canAct()) {
-        host.showExpression(PetExpression.happy);
-      }
+      if (_hostMerry) host.showExpression(PetExpression.happy);
     });
     const hop = Gesture(PetGesture.hop);
     const beat = Pause(0.45);
@@ -783,7 +811,9 @@ class _HomeStageState extends ConsumerState<HomeStage>
         ];
         a = [
           WalkTo(-side, depth: 0.5, speed: 1.2),
-          Do(() => host.emote('💦', water, n: 1)),
+          Do(() {
+            if (_hostAwake && widget.canAct()) host.emote('💦', water, n: 1);
+          }),
           Face(-side),
           const Gesture(PetGesture.shiver),
           const Pause(1.2),
@@ -801,12 +831,15 @@ class _HomeStageState extends ConsumerState<HomeStage>
       WalkTo(out, depth: 0.35, speed: calm ? 1.1 : 1.3),
       Do(_removeGuest),
     ]);
-    if (_hostAwake && widget.canAct()) {
+    final fits =
+        _manner.playful ||
+        !const {VisitPlay.jumpTogether, VisitPlay.tag}.contains(g.plan.play);
+    if (_hostAwake && widget.canAct() && fits) {
       _act([
         ...a,
         Face(side),
         const Pause(1),
-        Gesture(calm ? PetGesture.stretch : PetGesture.hop),
+        Gesture(calm || !_manner.playful ? PetGesture.stretch : PetGesture.hop),
       ]);
     }
     _run();

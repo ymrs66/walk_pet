@@ -101,6 +101,12 @@ class HomeActor extends ChangeNotifier {
 
   bool get walking => _now is WalkTo;
 
+  /// 走っている（確認用）
+  bool get running => walking && _walkSpeed >= 1.8;
+
+  /// 座っている最中（立ち上がるとちゅうは含まない）
+  bool get resting => _now is Sit;
+
   /// しぐさ・移動などの途中
   bool get acting => _now != null || _queue.isNotEmpty;
   bool get busy =>

@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import '../island/island.dart';
 import 'growth.dart';
 import 'idle_talk.dart';
+import 'mood.dart';
 import 'personality.dart';
+import 'scene.dart';
 import 'species.dart';
 
 // ホームの暮らし（Phase 6-6・暫定。報告書123）。
@@ -367,8 +369,10 @@ class HomeLife {
     Closeness c, {
     PetGesture? last,
     bool drowsy = false,
+    PetMood mood = PetMood.normal,
   }) {
-    final w = {...temper(p).gestures};
+    final manner = MoodManner.of(mood);
+    var w = {...temper(p).gestures};
     // 仲良くなるほど、うれしそうな動きがふえる。慣れないうちは、あたりを気にする
     if (c.index >= Closeness.friend.index) {
       w[PetGesture.hop] = (w[PetGesture.hop] ?? 0) + 1;
@@ -381,6 +385,7 @@ class HomeLife {
       w[PetGesture.crouch] = (w[PetGesture.crouch] ?? 0) + 3;
       w[PetGesture.stretch] = (w[PetGesture.stretch] ?? 0) + 2;
     }
+    w = MoodManner.adjust(w, manner.noGestures, manner.moreGestures);
     if (w.length > 1) w.remove(last);
     return weighted(r, w);
   }
@@ -393,9 +398,10 @@ class HomeLife {
     HomeMove? last,
     bool drowsy = false,
     bool canSit = false,
+    PetMood mood = PetMood.normal,
   }) {
-    final w = {...temper(p).moves};
-    if (!canSit) w.remove(HomeMove.sit);
+    final manner = MoodManner.of(mood);
+    var w = {...temper(p).moves};
     // 仲良くなるほど、そばへ来る。出会ったばかりは、少し離れている
     final close = w[HomeMove.comeClose] ?? 0;
     switch (c) {
@@ -411,14 +417,24 @@ class HomeLife {
     }
     if (drowsy) {
       w.remove(HomeMove.dash);
-      if (canSit) w[HomeMove.sit] = (w[HomeMove.sit] ?? 0) + 2;
+      w[HomeMove.sit] = (w[HomeMove.sit] ?? 0) + 2;
     }
+    w = MoodManner.adjust(w, manner.noMoves, manner.moreMoves);
+    if (!canSit) w.remove(HomeMove.sit);
     if (w.length > 1) w.remove(last);
     return weighted(r, w);
   }
 
   /// 地面をタップして呼ばれたとき
-  static CallResponse call(Personality p, Closeness c) {
+  /// [mood]：はしゃげない機嫌なら歩いて、すねているなら途中まで（呼べば、いつでも来る）
+  static CallResponse call(
+    Personality p,
+    Closeness c, {
+    PetMood mood = PetMood.normal,
+  }) {
+    if (mood == PetMood.sulking || mood == PetMood.crabby) {
+      return CallResponse.halfway;
+    }
     if (c == Closeness.stranger &&
         (p == Personality.wary ||
             p == Personality.shy ||
@@ -429,7 +445,8 @@ class HomeLife {
         p == Personality.friendly ||
         p == Personality.clingy ||
         p == Personality.fickle;
-    return eager && c != Closeness.stranger || c == Closeness.bestFriend
+    return MoodManner.of(mood).playful &&
+            (eager && c != Closeness.stranger || c == Closeness.bestFriend)
         ? CallResponse.run
         : CallResponse.walk;
   }
@@ -453,10 +470,18 @@ class HomeLife {
     }),
   };
 
-  static CritterReaction react(Random r, Personality p, Critter c) {
+  static CritterReaction react(
+    Random r,
+    Personality p,
+    Critter c, {
+    PetMood mood = PetMood.normal,
+  }) {
     final x = weighted(r, temper(p).reactions);
     // 流れ星・ほたるは追いかけない（夜は静かに）
-    final quiet = c == Critter.shootingStar || c == Critter.firefly;
+    final quiet =
+        c == Critter.shootingStar ||
+        c == Critter.firefly ||
+        !MoodManner.of(mood).playful;
     return quiet && x == CritterReaction.chase ? CritterReaction.watch : x;
   }
 }
@@ -534,6 +559,7 @@ class VisitRules {
     required IslandCompat? compat,
     bool asleep = false,
     bool night = false,
+    PetMood mood = PetMood.normal,
   }) {
     if (asleep) return VisitPlay.napTogether;
     if (compat == IslandCompat.dekoboko) return VisitPlay.keepDistance;
@@ -562,6 +588,19 @@ class VisitRules {
         ..remove(VisitPlay.jumpTogether);
       add(VisitPlay.napTogether, 2);
     }
+    // パートナーの機嫌に合わない遊びはしない（となりで眺める・ゆれる・ひとやすみは残る）
+    final manner = MoodManner.of(mood);
+    if (!manner.playful) {
+      w
+        ..remove(VisitPlay.tag)
+        ..remove(VisitPlay.jumpTogether);
+    }
+    if (!manner.lively) w.remove(VisitPlay.humming);
+    if (mood == PetMood.sleepy || mood == PetMood.waking) {
+      add(VisitPlay.napTogether, 2);
+    } else if (!manner.warm) {
+      w.remove(VisitPlay.napTogether);
+    }
     return HomeLife.weighted(r, w);
   }
 
@@ -579,7 +618,8 @@ class VisitRules {
     VisitPlay.tag: ['こっちだよ〜', 'つかまらないよ〜'],
     VisitPlay.humming: ['らんらん♪', 'いい きもち〜'],
     VisitPlay.gaze: ['ここ、いい ながめ', '……のんびりだね'],
-    VisitPlay.napTogether: ['すぅ……', 'おじゃましまぁす……'],
+    // 寝息は言わない（まだ起きているあいだに出るため）
+    VisitPlay.napTogether: ['ふぁ……ねむいね', 'おじゃましまぁす……'],
     VisitPlay.keepDistance: ['……こ、こんにちは', 'とおりかかった だけ、だよ'],
   };
 
@@ -598,14 +638,18 @@ class VisitRules {
     required Personality host,
     required String guestName,
     bool hostAsleep = false,
+    PetMood mood = PetMood.normal,
   }) {
+    // すねているときは、パートナーは何も言わない
+    final silent =
+        hostAsleep || mood == PetMood.sulking || mood == PetMood.crabby;
     final h = play == VisitPlay.keepDistance
         ? _apart[host] ?? _host[play]!
         : _host[play]!;
     final g = _guest[play]!;
     return VisitPlan(
       play: play,
-      hostLine: hostAsleep
+      hostLine: silent
           ? ''
           : h[r.nextInt(h.length)].replaceAll('{name}', guestName),
       guestLine: hostAsleep ? '……ねてるね' : g[r.nextInt(g.length)],

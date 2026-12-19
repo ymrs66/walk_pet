@@ -324,6 +324,24 @@ void main() {
       }
     });
 
+    testWidgets('ごきげん・満腹の笑顔のときも、歩き・座りの絵を使う。立ち絵をつぶしたままにしない', (t) async {
+      for (final x in [PetExpression.happy, PetExpression.satisfied]) {
+        await show(t, expression: x);
+        await dev(t, HomeMove.stroll);
+        expect(
+          await seen(t, 1.2),
+          containsAll([PetExpression.walk, PetExpression.walk2]),
+        );
+        stage.halt();
+        await seen(t, 0.5);
+        expect(face(t), x);
+        await dev(t, HomeMove.sit);
+        await seen(t, 1.5);
+        expect(face(t), PetExpression.sit, reason: x.name);
+        await close(t);
+      }
+    });
+
     testWidgets('裏・広告（active が false）：座っていても、舞台のコマ送りが止まる', (t) async {
       await show(t);
       await dev(t, HomeMove.sit);

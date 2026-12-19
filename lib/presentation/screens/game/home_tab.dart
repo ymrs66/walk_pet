@@ -25,7 +25,9 @@ import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/mood.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/pet_care.dart';
+import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/satiety.dart';
+import '../../../domain/pets/scene.dart';
 import '../../../domain/pets/pet_lines.dart';
 import '../../../domain/pets/species.dart';
 import '../../../domain/services/reward_service.dart';
@@ -52,6 +54,7 @@ import 'evolution_overlay.dart';
 import 'feed_flow.dart';
 import 'next_goals_card.dart';
 import 'pets_screen.dart';
+import 'scene_director.dart';
 
 /// 新しいホーム（Phase 2a）：ペットが主役。スクロールせずに 1 画面で見られるようにする。
 class HomeTab extends ConsumerStatefulWidget {
@@ -122,9 +125,41 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     }
   }
 
-  String? _line;
-  String? _lineKey;
+  /// 表情・動き・セリフを 1 つにまとめて出す係（Phase 6-7）
+  late final SceneDirector _scene = SceneDirector(
+    onClear: _pet.settle,
+    // 終わったら、いまの状態を数えなおす（前の状態の顔・ことばに戻らない）
+    onEnd: () {
+      if (mounted) refreshPetStatus(ref);
+    },
+  );
+
+  /// 食べている間になでられた分の反応（食べて、感想を言ったあとに出す）
+  VoidCallback? _afterMeal;
+
+  /// 演出を、つづき（食後の反応）もふくめて、すぐにやめる
+  void _stopScene() {
+    _afterMeal = null;
+    _scene.stop();
+  }
+
+  /// 眠る・起きる・機嫌がなおる：見えている間だけ、ときどき数えなおす
+  late final IdleScheduler _status = IdleScheduler(
+    canRun: _stageClear,
+    onBeat: () => refreshPetStatus(ref),
+    gap: () => SceneRules.checkEvery,
+  );
+
+  /// 最後に話した状態・いまの機嫌
+  String? _stateKey;
+  PetMood? _mood;
   Object? _linePetId;
+
+  /// 大事なお知らせ（目標の達成・どうぐの効果の終わり）を出している間
+  bool _noticing = false;
+
+  /// 出している間に、ほかの画面・広告・演出に隠れてしまったお知らせ（見えるようになったら、もう一度）
+  SnackBar? _hidden;
   bool _evolving = false;
 
   /// 「最高の相棒」の演出中（Phase 6-3c）
@@ -173,6 +208,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _scene.addListener(_onScene);
     _joySeen = ref.read(petJoyProvider)?.seq ?? 0;
     WidgetsBinding.instance.addObserver(this);
     // 広告が終わったら、待たせていた演出を出す
@@ -181,7 +217,12 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     _syncIdle();
   }
 
+  void _onScene() {
+    if (mounted) setState(() {});
+  }
+
   void _onAdChanged() {
+    if (_adShowing.value) _stopScene();
     // 出ている間は、舞台の動きも止める
     if (mounted) setState(() {});
   }
@@ -207,6 +248,10 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   @override
   void dispose() {
     _idle.stop();
+    _status.stop();
+    _scene
+      ..removeListener(_onScene)
+      ..dispose();
     _hold?.cancel();
     _quiet?.cancel();
     _adShowing.removeListener(_onAdChanged);
@@ -225,6 +270,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     }
     if (widget.active && foreground) {
       _idle.start();
+      _status.start();
       // 止めていたあいだに頼まれていた分（開発メニュー・おでむかえ）は、すぐ
       if (_devPending) {
         _idle.soon(const Duration(seconds: 1));
@@ -233,6 +279,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       }
     } else {
       _idle.stop();
+      _status.stop();
+      // 見えていない間に、ひとことを残さない（配置の途中かもしれないので、つぎの処理で）
+      scheduleMicrotask(() {
+        if (mounted && !(widget.active && _foreground)) _stopScene();
+      });
     }
   }
 
@@ -263,13 +314,17 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   /// いま自発的にふるまってよいか
   bool _canIdle() {
     if (!_stageClear()) return false;
+    if (_scene.still) return false;
     if (_devPending) return true;
+    // 仲間が来ている間は、仲間とのやりとりを先に
+    if (_stage.guestId != null) return false;
     // 操作の直後・直前のひとこと（なでた反応など）を上書きしない
     return !(_hold?.isActive ?? false);
   }
 
   /// 歩く・しぐさをするなど、セリフのない動きを始めてよいか（ひとことの間は動いてよい）
-  bool _canAct() => !(_quiet?.isActive ?? false) && _stageClear();
+  bool _canAct() =>
+      !(_quiet?.isActive ?? false) && !_scene.still && _stageClear();
 
   /// ほかの画面・演出・広告が、ホームに重なっていない
   bool _stageClear() {
@@ -301,6 +356,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       phase: phase,
       sleeping: sleeping,
       hungry: mood == PetMood.hungry,
+      mood: mood,
       // 眠そうな時間・しばらく操作していない → あくび・おひるねがふえる
       drowsy:
           status.rest == PetRest.sleepy ||
@@ -329,17 +385,30 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (beat.line.isNotEmpty) {
       _recentLines.add(beat.line);
       if (_recentLines.length > IdleRules.memory) _recentLines.removeAt(0);
-      _say(beat.line);
     }
     // 眠る・あくび・大きなジャンプのときは、歩くのをやめて
-    if (!const {
+    final still = !const {
       IdleMotion.none,
       IdleMotion.hearts,
       IdleMotion.notes,
-    }.contains(beat.motion)) {
-      _stage.halt();
-    }
-    _pet.idle(beat.motion);
+    }.contains(beat.motion);
+    _perform(
+      PetScene(
+        SceneRank.idle,
+        line: beat.line,
+        still: still,
+        atLeast: switch (beat.motion) {
+          IdleMotion.nap => const Duration(seconds: 6),
+          IdleMotion.cheer => const Duration(milliseconds: 2200),
+          IdleMotion.yawn => const Duration(milliseconds: 1600),
+          _ => const Duration(milliseconds: 600),
+        },
+      ),
+      (d) {
+        if (still) _stage.halt();
+        _pet.idle(beat.motion, hold: d);
+      },
+    );
     if (DevTools.enabled) {
       ref.read(idleLastBeatProvider.notifier).state = beat;
     }
@@ -375,16 +444,85 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   DayPhase get _phase =>
       ref.watch(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
 
-  /// ひとことを言った時刻。直後に状態が変わっても（ごはんで機嫌が変わる等）、
-  /// しばらくはそのひとことを残す
-  DateTime? _saidAt;
+  /// 演出を 1 つ始める。強い演出の途中なら始めない（false）
+  bool _perform(
+    PetScene scene,
+    void Function(Duration length)? start, {
+    VoidCallback? next,
+  }) {
+    if (!mounted) return false;
+    final ok = _scene.play(
+      scene,
+      start: start,
+      next: next,
+      // 読み上げを使っているときは、セリフを長めに
+      slow: MediaQuery.of(context).accessibleNavigation,
+    );
+    if (ok && scene.line.isNotEmpty) _holdIdle(const Duration(seconds: 6));
+    return ok;
+  }
 
-  void _say(String line) {
-    setState(() {
-      _line = line;
-      _saidAt = DateTime.now();
-    });
-    _holdIdle(const Duration(seconds: 6));
+  /// 操作への反応：歩くのをやめて、その場で
+  void _respond(
+    String line,
+    void Function(Duration hold) start, {
+    Duration atLeast = const Duration(milliseconds: 2400),
+  }) {
+    _stage.halt();
+    final ok = _perform(
+      PetScene(SceneRank.user, line: line, atLeast: atLeast),
+      start,
+      next: () {
+        refreshPetStatus(ref);
+        final f = _afterMeal;
+        _afterMeal = null;
+        f?.call();
+      },
+    );
+    // 食べている最中：食べて、感想を言ってから（最後の 1 回分だけ）
+    if (!ok) {
+      _afterMeal = () => _respond(line, start, atLeast: atLeast);
+    }
+  }
+
+  /// いまの状態のひとこと（おなかすいた・ねむい・おみやげ など）。
+  /// 状態が変わったときに 1 回だけ言って、数秒で消える
+  void _tellState(
+    PetGrowth g,
+    PetMood mood, {
+    required String key,
+    required bool news,
+  }) {
+    if (!mounted || key == _stateKey || !_stageClear()) return;
+    final quiet = PetLines.forMood(mood) == null && !news && _stateKey != null;
+    if (quiet && _scene.now != null) {
+      // ふつうの顔にもどっただけ：反応のあとに、わざわざ話さない
+      _stateKey = key;
+      return;
+    }
+    final drowsy = mood == PetMood.sleepy || mood == PetMood.waking;
+    final said = _perform(
+      PetScene(
+        SceneRank.state,
+        line: PetLines.forPet(
+          g,
+          mood: mood,
+          branchPending: g.branchPending,
+          hasSouvenir: widget.hasSouvenirs,
+        ),
+        still: drowsy && !news,
+      ),
+      (d) {
+        if (news) return;
+        if (drowsy) {
+          _stage.halt();
+          _pet.idle(IdleMotion.yawn, hold: d);
+        } else if (SceneRules.symbol(mood) case final s?) {
+          _pet.emote(s, const Color(0xFF6FA8DC));
+        }
+      },
+    );
+    if (said) _stateKey = key;
   }
 
   /// [d] のあいだ、自発的なふるまいを待たせる（長いほうを残す）
@@ -402,6 +540,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (_evolving || !g.evolutionPending || !widget.active) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
     _evolving = true;
+    _stopScene();
     _stage.halt();
     try {
       ref
@@ -409,7 +548,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
           .jingle(hatch: g.stageSeen == GrowthStage.egg);
       await showEvolution(context, pet: g, from: g.stageSeen);
       await ref.read(gameActionsProvider).markEvolutionSeen(g.id);
-      _pet.celebrate();
+      if (mounted) _respond('', (d) => _pet.celebrate(hold: d));
     } finally {
       _evolving = false;
       // 演出のあいだ待たせていたお知らせ（ちいさな目標）を出す
@@ -428,12 +567,13 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         .firstOrNull;
     if (pet == null) return;
     _bonding = true;
+    _stopScene();
     try {
       playSe(ref, SoundEffect.love);
       await showBondMax(context, pet);
       if (!mounted) return;
       await ref.read(gameActionsProvider).markBondMaxSeen([pet.id]);
-      if (mounted && pet.isPartner) _pet.cheer();
+      if (mounted && pet.isPartner) _respond('', (d) => _pet.cheer(hold: d));
     } finally {
       _bonding = false;
       if (mounted) setState(() {});
@@ -443,6 +583,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   /// なでる（Phase 4e）：性格・なかよし度・続けてなでた回数で反応が変わる
   Future<void> _touch() async {
     _userActed();
+    // 食べている間・反応の間は、うとうとや ひとりごとを先に終わらせる
+    _scene.dropFrom(SceneRank.visit);
     playSe(ref, SoundEffect.pet);
     // 画面で寝ていたら、起こす反応（Phase 4o。起こしただけで、なかよし度は変わらない）
     final asleep =
@@ -451,21 +593,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     final o = await ref.read(gameActionsProvider).pat(null, asleep);
     if (!mounted) return;
     if (o == null) {
-      _pet.hop();
-      _say(PetLines.pick(PetLines.touched));
-      return;
+      return _respond(PetLines.pick(PetLines.touched), (_) => _pet.hop());
     }
-    _pet.react(o.reaction);
-    _say(o.line);
+    _respond(o.line, (d) => _pet.react(o.reaction, hold: d));
     if (o.sulked) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            duration: Duration(seconds: 2),
-            content: Text('すねちゃった……　なかよし度 −1（時間をあけると、きげんがなおるよ）'),
-          ),
-        );
+      _snack('すねちゃった……　なかよし度 −1（時間をあけると、きげんがなおるよ）');
     }
   }
 
@@ -481,10 +613,14 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     if (food == null) return;
     final r = await giveFood(context, ref, food);
     if (r == null || !mounted) return;
+    // 選んでいた時間ではなく、あげたときから数える
+    _userActed();
     if (r.status == FeedStatus.refused) {
       // おなかいっぱい：食材は減らない（満足・困り・怒りの顔）
-      _pet.showExpression(r.expression, symbol: '💦');
-      _say(r.line);
+      _respond(
+        r.line,
+        (d) => _pet.showExpression(r.expression, symbol: '💦', hold: d),
+      );
       _snack('${Appetite.guide}（食材は へっていません）');
       return;
     }
@@ -494,26 +630,63 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       ref,
       r.taste == FoodTaste.love ? SoundEffect.love : SoundEffect.feed,
     );
-    _pet.eat(
-      () => switch (r.taste) {
-        FoodTaste.love => _pet.cheer(),
+    // 食べる（だまって・その場で）→ 好みに合った顔と、感想
+    void taste() => _respond(
+      r.line,
+      (d) => switch (r.taste) {
+        FoodTaste.love => _pet.cheer(hold: d),
         // ちょっとにがて：困り顔（それでも ぜんぶ食べる）
         FoodTaste.meh => _pet.showExpression(
           PetExpression.troubled,
           symbol: '💦',
+          hold: d,
         ),
-        FoodTaste.normal => _pet.celebrate(),
+        FoodTaste.normal => _pet.celebrate(hold: d),
       },
     );
-    _say(r.line);
+    _afterMeal = null;
+    if (!_pet.canEat) {
+      taste();
+    } else {
+      final ok = _perform(
+        const PetScene(SceneRank.eating, atLeast: LivelyPetController.eatFor),
+        (d) => _pet.chew(d),
+        next: taste,
+      );
+      // まだ前の分を食べている：その感想のあとに
+      if (!ok) _afterMeal = taste;
+    }
     if (r.gains.isNotEmpty) _snack(r.gains);
   }
 
-  void _snack(String text) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
+  /// ふつうのお知らせ。大事なお知らせが出ている間は、消さずに、そのあとに出す
+  void _snack(String text) {
+    final m = ScaffoldMessenger.of(context);
+    if (!_noticing) m.hideCurrentSnackBar();
+    m.showSnackBar(
       SnackBar(duration: const Duration(seconds: 2), content: Text(text)),
     );
+  }
+
+  /// 大事なお知らせ：広告・ほかの画面・演出が終わってから、1 つずつ最後まで出す。
+  /// 「知らせた」と記録する [seen] は、出すときに呼ぶ（待っている間に終わっても、次に開いたとき出る）
+  void _notice(SnackBar bar, VoidCallback seen) {
+    _noticing = true;
+    ScaffoldMessenger.of(context).showSnackBar(bar).closed.whenComplete(() {
+      _noticing = false;
+      if (!mounted) return;
+      if (_covered()) _hidden = bar;
+      setState(() {}); // 待っているつぎのお知らせ
+    });
+    seen();
+  }
+
+  /// ホームの下の表示が、見えない状態か（ほかのタブでは見えるので、入れない）
+  bool _covered() =>
+      _adShowing.value ||
+      _evolving ||
+      _bonding ||
+      !(ModalRoute.of(context)?.isCurrent ?? true);
 
   @override
   Widget build(BuildContext context) {
@@ -541,19 +714,31 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         (emotion == PetEmotion.happy &&
                 (mood == PetMood.good || mood == PetMood.normal)
             ? PetExpression.happy
-            : mood.expression);
+            : SceneRules.face(
+                mood,
+                ref.watch(devPersonalityActiveProvider) ??
+                    Personalities.of(g.speciesId),
+              ));
     // 大よろこび（食材・おみやげをもらった。ホームが前面のときに 1 回）
     final joy = ref.watch(petJoyProvider);
-    if (joy != null && joy.seq != _joySeen && widget.active && !_evolving) {
+    // 広告・ダイアログ・進化の間と、食べている最中は待つ（見えない所で終わらせない）
+    final clear = _stageClear();
+    if (joy != null &&
+        joy.seq != _joySeen &&
+        clear &&
+        _scene.rank != SceneRank.eating) {
       _joySeen = joy.seq;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _userActed();
         // ごほうびで目をさます（よろこんだあと、すぐ寝なおさない）
         if (sleeping) ref.read(gameActionsProvider).wakePet(g.id);
-        _pet.cheer();
         playSe(ref, SoundEffect.reward);
-        _say(joy.line);
+        _respond(
+          joy.line,
+          (d) => _pet.cheer(hold: d),
+          atLeast: const Duration(milliseconds: 3200),
+        );
       });
     }
     // どうぐの効果が終わった（ホームが前面のときに 1 回知らせる）
@@ -561,7 +746,20 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         .watch(boostsProvider)
         .where((b) => b.ended && !_endNoticed.contains(b.id))
         .toList();
-    if (ended.isNotEmpty && widget.active) {
+    // お祝いの演出が控えているときは、そのあとで
+    final bondPending = ref.watch(
+      petsProvider.select((l) => l.any((p) => p.bondMaxPending)),
+    );
+    final calm = clear && !_noticing && !bondPending && !g.evolutionPending;
+    if (_hidden case final bar? when calm) {
+      _hidden = null;
+      _noticing = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _notice(bar, () {});
+      });
+    }
+    if (ended.isNotEmpty && calm && !_noticing) {
+      _noticing = true;
       _endNoticed.addAll(ended.map((b) => b.id));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -571,15 +769,13 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
               return i == null ? b.itemId : '${i.emoji} ${i.name}';
             })
             .join('・');
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              key: const Key('boost-ended'),
-              content: Text('$namesの効果がおわったよ。ありがとう！'),
-            ),
-          );
-        ref.read(gameActionsProvider).markBoostEndsSeen();
+        _notice(
+          SnackBar(
+            key: const Key('boost-ended'),
+            content: Text('$namesの効果がおわったよ。ありがとう！'),
+          ),
+          () => ref.read(gameActionsProvider).markBoostEndsSeen(),
+        );
       });
     }
     // ちいさな目標を達成した（ホームが前面のときに 1 回知らせる。Phase 4f）
@@ -588,64 +784,67 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         .where((r) => !r.seen && !_achNoticed.contains(r.id))
         .toList();
     // 進化の演出があるときは、演出を閉じてから出す（演出の下に隠れないように）
-    final bondPending = ref.watch(
-      petsProvider.select((l) => l.any((p) => p.bondMaxPending)),
-    );
-    if (freshDone.isNotEmpty &&
-        widget.active &&
-        !_evolving &&
-        !_bonding &&
-        !bondPending &&
-        !g.evolutionPending) {
+    if (freshDone.isNotEmpty && calm && !_noticing) {
+      _noticing = true;
       _achNoticed.addAll(freshDone.map((r) => r.id));
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              key: const Key('achievement-done'),
-              content: Text(achievementNotice(freshDone)),
-              duration: const Duration(seconds: 5),
-            ),
-          );
         playSe(ref, SoundEffect.reward);
-        ref.read(gameActionsProvider).markAchievementsSeen();
+        _notice(
+          SnackBar(
+            key: const Key('achievement-done'),
+            content: Text(achievementNotice(freshDone)),
+            duration: const Duration(seconds: 5),
+          ),
+          () => ref.read(gameActionsProvider).markAchievementsSeen(),
+        );
       });
     }
     // 進化の演出（エネルギーで段階が進んでいたら、ホームが前面のときに 1 回）
-    if (g.evolutionPending && !_evolving && widget.active) {
+    // 食べている最中は、食べおわってから
+    final eating = _scene.rank == SceneRank.eating;
+    if (g.evolutionPending && !_evolving && widget.active && !eating) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _maybeShowEvolution(ref.read(growthProvider));
       });
     }
-    if (bondPending && !g.evolutionPending && !_bonding && widget.active) {
+    if (bondPending &&
+        !g.evolutionPending &&
+        !_bonding &&
+        widget.active &&
+        !eating) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _maybeShowBond();
       });
     }
-    // 吹き出し：状況が変わったら言い直す
+    // 状態のひとこと：状態が変わったら 1 回だけ（合わなくなった自発の演出は、すぐ終わらせる）
+    final news = g.branchPending || widget.hasSouvenirs;
     final key =
-        '${g.id}/${g.stage}/${g.hearts}/$emotion/${PetLines.forMood(mood) == null ? '' : mood.name}/${g.branchPending}/${widget.hasSouvenirs}';
+        '${g.id}/${g.stage}/${PetLines.forMood(mood) == null ? '' : mood.name}/${g.branchPending}/${widget.hasSouvenirs}';
     // ペットを切り替えた：前のペットのひとこと・話題の記憶は持ち越さない
     final switched = _linePetId != null && _linePetId != g.id;
     _linePetId = g.id;
     if (switched) {
-      _saidAt = null;
       _recentLines.clear();
       _lastTopic = null;
+      _afterMeal = null;
+      _stateKey = null;
     }
-    final justSaid =
-        _saidAt != null &&
-        DateTime.now().difference(_saidAt!) < const Duration(seconds: 4);
-    if (key != _lineKey && !justSaid) {
-      _lineKey = key;
-      _line = PetLines.forPet(
-        g,
-        mood: mood,
-        branchPending: g.branchPending,
-        hasSouvenir: widget.hasSouvenirs,
-      );
+    final turned =
+        _mood != null &&
+        _mood != mood &&
+        (PetLines.forMood(mood) != null || PetLines.forMood(_mood!) != null);
+    _mood = mood;
+    if (switched || turned || key != _stateKey) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (switched) {
+          _stopScene();
+        } else if (turned) {
+          _scene.dropFrom(sleeping ? SceneRank.visit : SceneRank.idle);
+        }
+        _tellState(g, mood, key: key, news: news);
+      });
     }
     final dark = phase.isDark;
     // 見えているときだけ動かす（ほかのタブ・裏・全画面広告の間は止める）
@@ -709,24 +908,52 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                           builder: (context, area) {
                             _scheduleMeasure();
                             // 狭いときは吹き出しを出さずにペットを優先
-                            final bubble =
-                                _line != null && area.maxHeight >= 150;
+                            final bubble = area.maxHeight >= 150;
+                            final line = _scene.line;
+                            // 吹き出しの場所は、いつも空けておく（出る・消えるで、ペットの
+                            // 大きさや高さを変えない）。余裕があれば 2 行分
+                            final text = MediaQuery.textScalerOf(
+                              context,
+                            ).scale(14);
+                            final reserve = math.max(
+                              text * 1.5 + 16,
+                              math.min(
+                                text * 3 + 16,
+                                area.maxHeight - maxPet * 1.25 - 4,
+                              ),
+                            );
                             return Column(
                               mainAxisAlignment: MainAxisAlignment.end,
                               children: [
                                 // 吹き出しは、歩いているペットに付いていく（端では止まる）
                                 if (bubble)
-                                  AnimatedBuilder(
-                                    animation: _stage.actor,
-                                    child: _SpeechBubble(text: _line!),
-                                    builder: (context, child) => Align(
-                                      alignment: Alignment(
-                                        _stage.actor.u.clamp(-1.0, 1.0) * 0.85,
-                                        0,
-                                      ),
-                                      heightFactor: 1,
-                                      child: child,
-                                    ),
+                                  SizedBox(
+                                    height: reserve,
+                                    width: double.infinity,
+                                    child: line.isEmpty
+                                        ? null
+                                        : AnimatedBuilder(
+                                            animation: _stage.actor,
+                                            child: _SpeechBubble(
+                                              key: ObjectKey(_scene.now),
+                                              text: line,
+                                            ),
+                                            builder: (context, child) =>
+                                                OverflowBox(
+                                                  // 長いセリフは、上へはみ出す
+                                                  maxHeight: double.infinity,
+                                                  alignment: Alignment(
+                                                    _stage.actor.u.clamp(
+                                                          -1.0,
+                                                          1.0,
+                                                        ) *
+                                                        0.85,
+                                                    1,
+                                                  ),
+                                                  minWidth: 0,
+                                                  child: child,
+                                                ),
+                                          ),
                                   ),
                                 if (bubble) const SizedBox(height: 4),
                                 Flexible(
@@ -741,6 +968,9 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                                         phase: phase,
                                         active: alive,
                                         canAct: _canAct,
+                                        mood: mood,
+                                        busy: () =>
+                                            _scene.rank == SceneRank.eating,
                                         drowsy: _drowsy,
                                         expression: expression,
                                         size: _petSize = math.max(
@@ -752,7 +982,13 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                                         onCall: () => _userActed(halt: false),
                                         onSay: (line) {
                                           // ひとこと 1 回分として数える（回数はふやさない）
-                                          _say(line);
+                                          _perform(
+                                            PetScene(
+                                              SceneRank.visit,
+                                              line: line,
+                                            ),
+                                            null,
+                                          );
                                           _idle.restart();
                                         },
                                       ),
@@ -1048,7 +1284,7 @@ class _Glass extends StatelessWidget {
 }
 
 class _SpeechBubble extends StatelessWidget {
-  const _SpeechBubble({required this.text});
+  const _SpeechBubble({super.key, required this.text});
   final String text;
 
   @override

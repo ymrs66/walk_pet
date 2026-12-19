@@ -9,6 +9,7 @@ import '../../../domain/pets/bond.dart';
 import '../../../domain/pets/food_taste.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/idle_talk.dart';
+import '../../../domain/pets/mood.dart';
 import '../../../domain/pets/personality.dart';
 import '../../widgets/pet2/day_background.dart';
 
@@ -96,6 +97,7 @@ IdleContext idleContextFrom({
   bool hungry = false,
   bool drowsy = false,
   Duration? away,
+  PetMood mood = PetMood.normal,
   Personality? personality,
   Map<String, int> islandItems = const {},
 }) {
@@ -138,6 +140,7 @@ IdleContext idleContextFrom({
     ].firstOrNull,
     bestPartner: BondLevel.of(pet.affinity).index >= BondLevel.bestFriend.index,
     away: away,
+    mood: mood,
   );
 }
 

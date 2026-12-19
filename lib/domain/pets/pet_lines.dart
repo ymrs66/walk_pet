@@ -17,14 +17,28 @@ class PetLines {
     ['きみはいちばんのなかま！', 'どこまでもいっしょに行こう', 'しあわせ〜'],
   ];
 
-  static const hungry = ['おなかすいたなあ……', 'なにか食べたいな', 'ぐう……'];
+  static const hungry = ['おなかすいたなあ……', 'なにか食べたいな', 'おなかが ぐう〜って なったよ'];
   static const grumpy = ['むむ……', 'なんだか ひまだなあ', 'ちょっとだけ かまってほしいな'];
   static const happy = ['おいしかった！', 'ごちそうさま！', 'しあわせの味！'];
   static const sleepy = ['むにゃ……', 'zzz……', 'おやすみ……'];
-  static const drowsy = ['ふぁ……ねむく なってきた', '……うとうと', 'まぶたが おもいよ〜'];
+  static const drowsy = ['ふぁ……ねむく なってきた', 'ふわぁ……', 'ちょっと ねむいかも……'];
   static const waking = ['ふぁ〜……', '……まだ ぽわぽわ する'];
-  static const crabby = ['……むぅ、ねむい', '……もうちょっと ねたかったな'];
+  static const crabby = [
+    '……むぅ、ねむい',
+    '……もうちょっと ねたかったな',
+    '……まだ ねむいのに',
+    '……ぼーっと してたい',
+  ];
   static const stuffed = ['おなか ぱんぱん〜', 'いまは ごはん、いらないや'];
+
+  /// すねているとき（責めない・短く）
+  static const sulking = [
+    '……ぷい',
+    '……いまは、そっとしてて',
+    '……ふーんだ',
+    '……（ちらっ）',
+    '……もうすこし したら、ゆるす',
+  ];
 
   /// 機嫌ごとのひとこと（ふつう・ごきげんなどは null。なかよし度のことばを使う）
   static List<String>? forMood(PetMood m) => switch (m) {
@@ -35,6 +49,7 @@ class PetLines {
     PetMood.stuffed => stuffed,
     PetMood.hungry => hungry,
     PetMood.grumpy => grumpy,
+    PetMood.sulking => sulking,
     _ => null,
   };
 
