@@ -14,35 +14,58 @@ import 'game_database.dart';
 /// 歩数から増えた数を、おおまかな値にする（引き継ぎ用のファイルに、細かい数字を残さないため）。
 ///
 /// いまの段階から次の段階までを 10 に分け、**切り捨てる**（引き継いでも増えない・段階は下がらない）。
+/// ファイルには歩数と同じ単位の値を書かず、**「どの段階の、10 のうちいくつ」だけ**を書く（報告書 140）。
+/// たまごの進み（3,000 歩未満）は、1 日の歩数に近い値になり得るため、書かない。
 class CoarseProgress {
   static const parts = 10;
 
-  static int _floor(int value, int from, int to) {
-    final step = (to - from) ~/ parts;
-    return from + (value - from) ~/ step * step;
+  /// 育成エネルギー → 段階 × 10 ＋ 進み（0〜9）。ひかりは、★ の数だけ 10 ずつ増える
+  static int growthLevel(
+    int energy, {
+    GrowthConfig config = GrowthConfig.current,
+  }) {
+    if (energy >= config.light) {
+      return GrowthStage.light.index * parts +
+          (energy - config.light) ~/ (config.starEvery ~/ parts);
+    }
+    final s = config.byEnergy(energy);
+    if (s == GrowthStage.egg) return 0;
+    final from = config.threshold(s);
+    final step =
+        (config.threshold(GrowthStage.values[s.index + 1]) - from) ~/ parts;
+    return s.index * parts + (energy - from) ~/ step;
   }
 
-  /// 育成エネルギー
-  static int energy(int value, {GrowthConfig config = GrowthConfig.current}) {
-    if (value >= config.light) {
-      return _floor(value, config.light, config.light + config.starEvery);
+  static int energyOf(int level, {GrowthConfig config = GrowthConfig.current}) {
+    final light = GrowthStage.light.index * parts;
+    if (level >= light) {
+      return config.light + (level - light) * (config.starEvery ~/ parts);
     }
-    final s = config.byEnergy(value);
-    final next = GrowthStage.values[s.index + 1];
-    return _floor(value, config.threshold(s), config.threshold(next));
+    final s = GrowthStage.values[level ~/ parts];
+    final from = config.threshold(s);
+    final step =
+        (config.threshold(GrowthStage.values[s.index + 1]) - from) ~/ parts;
+    return from + level % parts * step;
   }
 
-  /// 島の探索ポイント。最後のエリアより先の分は残さない
-  static int islandPoints(int value) {
-    final marks = [for (final a in IslandCatalog.areas) a.points]..sort();
-    for (var i = marks.length - 1; i >= 0; i--) {
-      if (value < marks[i]) continue;
-      return i == marks.length - 1
-          ? marks[i]
-          : _floor(value, marks[i], marks[i + 1]);
-    }
-    return 0;
+  /// 島の探索ポイント → エリアの番号 × 10 ＋ 進み
+  static int islandLevel(int points) {
+    final marks = _islandMarks();
+    final i = marks.lastIndexWhere((m) => points >= m);
+    if (i == marks.length - 1) return i * parts;
+    return i * parts +
+        (points - marks[i]) ~/ ((marks[i + 1] - marks[i]) ~/ parts);
   }
+
+  static int islandPointsOf(int level) {
+    final marks = _islandMarks();
+    final i = level ~/ parts;
+    if (i >= marks.length - 1) return marks.last;
+    return marks[i] + level % parts * ((marks[i + 1] - marks[i]) ~/ parts);
+  }
+
+  static List<int> _islandMarks() =>
+      [for (final a in IslandCatalog.areas) a.points]..sort();
 }
 
 /// このアプリより新しい版が作ったファイル（消さずに、更新を待つ）
@@ -64,7 +87,10 @@ class TransferFile {
   final String path;
 
   static const fileName = 'walkpet_transfer.json';
-  static const format = 1;
+
+  /// 1：TestFlight 18〜24（歩数と同じ単位の値・ペットを迎えた日時が入っていた）
+  /// 2：段階と進みだけ（報告書 140）。1 も読める
+  static const format = 2;
   static const migratedFrom = 'transfer';
 
   /// 復元した直後のお知らせを 1 回だけ出す印（SharedPreferences）
@@ -73,7 +99,7 @@ class TransferFile {
   static const _petColumns = [
     'id', 'species_id', 'nickname', 'growth_stage', 'branch', 'stage_seen', //
     'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
-    'created_at', 'satiety', 'satiety_at', 'free_since',
+    'satiety', 'satiety_at', 'free_since',
     'bond_max', // 「最高の相棒」の演出を新しい端末でくり返さない（日付は入れない）
   ];
   static const _itemTables = ['inventory', 'island_items', 'special_items'];
@@ -129,7 +155,7 @@ class TransferFile {
         for (final r in pets)
           {
             for (final c in _petColumns) c: r[c],
-            'energy': CoarseProgress.energy(r['energy'] as int),
+            'growth': CoarseProgress.growthLevel(r['energy'] as int),
           },
       ],
       ...items,
@@ -140,9 +166,7 @@ class TransferFile {
         for (final r in await t.query('achievements', orderBy: 'id'))
           r['id'] as String: r['reward_item'],
       },
-      'island_points': CoarseProgress.islandPoints(
-        meta['island_points'] as int,
-      ),
+      'island': CoarseProgress.islandLevel(meta['island_points'] as int),
       'areas': [
         for (final r in await t.query('island_areas', orderBy: 'area_id'))
           r['area_id'],
@@ -182,6 +206,12 @@ class TransferFile {
       final d = jsonDecode(await f.readAsString()) as Map<String, Object?>;
       if ((d['format'] as int) > format) throw TransferTooNew();
       final pets = d['pets'] as List;
+      if (d['format'] as int >= 2) {
+        for (final r in pets.cast<Map<String, Object?>>()) {
+          r['energy'] = CoarseProgress.energyOf(r['growth'] as int);
+        }
+        d['island_points'] = CoarseProgress.islandPointsOf(d['island'] as int);
+      }
       if (pets.isEmpty) return null;
       for (final r in pets.cast<Map<String, Object?>>()) {
         GrowthStage.values.byName(r['growth_stage'] as String);
@@ -215,11 +245,16 @@ class TransferFile {
       for (final table in [...DbSchema.gameDataTables, 'ad_events']) {
         await t.delete(table);
       }
-      for (final r in (d['pets'] as List).cast<Map<String, Object?>>()) {
+      for (final (i, r)
+          in (d['pets'] as List).cast<Map<String, Object?>>().indexed) {
         final stage = GrowthStage.values.byName(r['growth_stage'] as String);
         await t.insert('pets', {
           for (final c in _petColumns) c: r[c],
           'energy': r['energy'],
+          // 迎えた日時は引き継がない。並び順だけを保つ
+          'created_at':
+              r['created_at'] ??
+              now.add(Duration(milliseconds: i)).toIso8601String(),
           'stage': GrowthRules.toLegacyStage(stage),
           'updated_at': nowIso,
         });

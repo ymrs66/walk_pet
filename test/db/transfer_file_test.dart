@@ -101,14 +101,16 @@ void main() {
     // 項目を足したら、報告書106 の表（引き継ぐ物・引き継がない物）も直す
     expect(d.keys.toSet(), {
       'format', 'count_from', 'pets', 'inventory', 'island_items', //
-      'special_items', 'discoveries', 'achievements', 'island_points', 'areas',
+      'special_items', 'discoveries', 'achievements', 'island', 'areas',
     });
     expect(((d['pets'] as List).first as Map).keys.toSet(), {
       'id', 'species_id', 'nickname', 'growth_stage', 'branch', 'stage_seen', //
       'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
-      'created_at', 'satiety', 'satiety_at', 'free_since', 'bond_max',
-      'energy',
+      'satiety', 'satiety_at', 'free_since', 'bond_max', 'growth',
     });
+    // 47,777 = こども（30,000〜）の 10 のうち 1。歩数と同じ単位の値は書かない
+    expect(((d['pets'] as List).first as Map)['growth'], 21);
+    expect(d['island'], 11);
     expect(File('${oldPhone.transferPath}.tmp').existsSync(), isFalse);
   });
 
@@ -283,7 +285,7 @@ void main() {
 
   test('おおまかな値：増えない・段階が下がらない・分岐待ちのまま', () {
     for (final v in [0, 1, 2999, 3000, 29999, 30000, 119999, 120000, 299999, 300000, 399999, 400000, 1234567]) {
-      final c = CoarseProgress.energy(v);
+      final c = CoarseProgress.energyOf(CoarseProgress.growthLevel(v));
       expect(c, lessThanOrEqualTo(v));
       expect(
         GrowthConfig.current.byEnergy(c),
@@ -293,10 +295,55 @@ void main() {
       expect(GrowthRules.stars(c), GrowthRules.stars(v), reason: '$v');
     }
     for (final v in [0, 49999, 50000, 123456, 999999, 1000000, 5000000]) {
-      final c = CoarseProgress.islandPoints(v);
+      final c = CoarseProgress.islandPointsOf(CoarseProgress.islandLevel(v));
       expect(c, lessThanOrEqualTo(v));
     }
-    expect(CoarseProgress.islandPoints(5000000), 1000000);
+    expect(
+      CoarseProgress.islandPointsOf(CoarseProgress.islandLevel(5000000)),
+      1000000,
+    );
+    // たまごの進みは書かない（1 日の歩数に近い値になり得るため）
+    expect(CoarseProgress.growthLevel(2999), 0);
+  });
+
+  test('TestFlight 18〜24 が書いたファイル（形式 1）も、そのまま引き継げる', () async {
+    final s = await playedPhone();
+    await TransferFile(oldPhone.transferPath!).export(s.db);
+    final d =
+        jsonDecode(await File(oldPhone.transferPath!).readAsString())
+            as Map<String, Object?>;
+    final pet = (d['pets'] as List).single as Map<String, Object?>;
+    pet
+      ..remove('growth')
+      ..['energy'] = 39000
+      ..['created_at'] = '2026-12-01T09:00:00.000';
+    d
+      ..['format'] = 1
+      ..['island_points'] = 60000
+      ..remove('island');
+    final to = File(newPhone.transferPath!);
+    await to.parent.create(recursive: true);
+    await to.writeAsString(jsonEncode(d));
+    final n = (await start(newPhone)).store! as DbGameStore;
+    expect(n.snapshot.pets.single.energy, 39000);
+    expect(n.snapshot.pets.single.createdAt, '2026-12-01T09:00:00.000');
+    expect(n.snapshot.island.points, 60000);
+  });
+
+  test('ペットが何匹いても、並び順が変わらない', () async {
+    final s = await playedPhone();
+    await s.db.write('more', (w) async {
+      final row = {...(await w.txn.query('pets')).single}
+        ..['id'] = 'a_second'
+        ..['nickname'] = 'ふたりめ'
+        ..['is_partner'] = 0
+        ..['created_at'] = '2026-12-10T11:00:00.000';
+      await w.txn.insert('pets', row);
+    });
+    await backupAndRestore(s);
+    final n = (await start(newPhone)).store! as DbGameStore;
+    final rows = await n.db.read((t) => t.query('pets', orderBy: 'created_at'));
+    expect([for (final r in rows.value) r['nickname']], ['もちこ', 'ふたりめ']);
   });
 
   test('Android の 2 つの設定は、引き継ぎ用のフォルダだけを入れる', () {
