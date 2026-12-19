@@ -222,8 +222,10 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
   void _onAdChanged() {
     if (_adShowing.value) _stopScene();
-    // 出ている間は、舞台の動きも止める
-    if (mounted) setState(() {});
+    // 出ている間は、舞台の動き・タイマーも止める
+    if (!mounted) return;
+    _syncIdle();
+    setState(() {});
   }
 
   @override
@@ -259,6 +261,20 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  /// ホームが見えているか（ほかのタブ・上に重なった全画面・全画面広告のときは false）
+  bool get _visible => widget.active && _uncovered && !_adShowing.value;
+  bool _uncovered = true;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 全画面の画面が上に重なると、Navigator が下の画面の動きを止める
+    final uncovered = TickerMode.valuesOf(context).enabled;
+    if (uncovered == _uncovered) return;
+    _uncovered = uncovered;
+    _syncIdle();
+  }
+
   /// ホームが見えていて、アプリが前面のときだけタイマーを動かす
   void _syncIdle() {
     final life = WidgetsBinding.instance.lifecycleState;
@@ -267,7 +283,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       _foreground = foreground;
       if (mounted) setState(() {});
     }
-    if (widget.active && foreground) {
+    if (_visible && foreground) {
       _idle.start();
       _status.start();
       // 止めていたあいだに頼まれていた分（開発メニュー・おでむかえ）は、すぐ
@@ -281,7 +297,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       _status.stop();
       // 見えていない間に、ひとことを残さない（配置の途中かもしれないので、つぎの処理で）
       scheduleMicrotask(() {
-        if (mounted && !(widget.active && _foreground)) _stopScene();
+        if (mounted && !(_visible && _foreground)) _stopScene();
       });
     }
   }
@@ -857,7 +873,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     }
     final dark = phase.isDark;
     // 見えているときだけ動かす（ほかのタブ・裏・全画面広告の間は止める）
-    final alive = widget.active && _foreground && !_adShowing.value;
+    final alive = _visible && _foreground;
     final onBg = dark ? Colors.white : const Color(0xFF33402F);
 
     _scheduleMeasure();
@@ -912,103 +928,120 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                       // 使用中のどうぐ（Phase 4d。使っていなければ何も出さない）
                       const _BoostChips(),
                       // 吹き出しとペット
+                      // 大きさを決めきって渡し、描画の境い目も置く：中でペットが毎コマ動いても、
+                      // 画面全体の配置・描き直しにしない
                       Expanded(
-                        child: LayoutBuilder(
-                          builder: (context, area) {
-                            _scheduleMeasure();
-                            // 狭いときは吹き出しを出さずにペットを優先
-                            final bubble = area.maxHeight >= 150;
-                            final line = _scene.line;
-                            // 吹き出しの場所は、いつも空けておく（出る・消えるで、ペットの
-                            // 大きさや高さを変えない）。余裕があれば 2 行分
-                            final text = MediaQuery.textScalerOf(
-                              context,
-                            ).scale(14);
-                            final reserve = math.max(
-                              text * 1.5 + 16,
-                              math.min(
-                                text * 3 + 16,
-                                area.maxHeight - maxPet * 1.25 - 4,
-                              ),
-                            );
-                            return Column(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                // 吹き出しは、歩いているペットに付いていく（端では止まる）
-                                if (bubble)
-                                  SizedBox(
-                                    height: reserve,
-                                    width: double.infinity,
-                                    child: line.isEmpty
-                                        ? null
-                                        : AnimatedBuilder(
-                                            animation: _stage.actor,
-                                            child: _SpeechBubble(
-                                              key: ObjectKey(_scene.now),
-                                              text: line,
-                                            ),
-                                            builder: (context, child) =>
-                                                OverflowBox(
-                                                  // 長いセリフは、上へはみ出す
-                                                  maxHeight: double.infinity,
-                                                  alignment: Alignment(
-                                                    _stage.actor.u.clamp(
-                                                          -1.0,
-                                                          1.0,
-                                                        ) *
-                                                        0.85,
-                                                    1,
-                                                  ),
-                                                  minWidth: 0,
-                                                  child: child,
-                                                ),
-                                          ),
+                        child: SizedBox.expand(
+                          child: RepaintBoundary(
+                            child: LayoutBuilder(
+                              builder: (context, area) {
+                                _scheduleMeasure();
+                                // 狭いときは吹き出しを出さずにペットを優先
+                                final bubble = area.maxHeight >= 150;
+                                final line = _scene.line;
+                                // 吹き出しの場所は、いつも空けておく（出る・消えるで、ペットの
+                                // 大きさや高さを変えない）。余裕があれば 2 行分
+                                final text = MediaQuery.textScalerOf(
+                                  context,
+                                ).scale(14);
+                                final reserve = math.max(
+                                  text * 1.5 + 16,
+                                  math.min(
+                                    text * 3 + 16,
+                                    area.maxHeight - maxPet * 1.25 - 4,
                                   ),
-                                if (bubble) const SizedBox(height: 4),
-                                Flexible(
-                                  child: LayoutBuilder(
-                                    builder: (context, c) => KeyedSubtree(
-                                      key: _petKey,
-                                      child: HomeStage(
-                                        controller: _stage,
-                                        sky: _sky,
-                                        petControl: _pet,
-                                        pet: g,
-                                        phase: phase,
-                                        active: alive,
-                                        canAct: _canAct,
-                                        // ひとこと・反応の間は、ふとした表情をはさまない
-                                        quiet: () => _scene.now == null,
-                                        mood: mood,
-                                        busy: () =>
-                                            _scene.rank == SceneRank.eating,
-                                        drowsy: _drowsy,
-                                        expression: expression,
-                                        size: _petSize = math.max(
-                                          0.0,
-                                          math.min(maxPet, c.maxHeight),
-                                        ),
-                                        sleeping: sleeping,
-                                        onPat: _touch,
-                                        onCall: () => _userActed(halt: false),
-                                        onSay: (line) {
-                                          // ひとこと 1 回分として数える（回数はふやさない）
-                                          _perform(
-                                            PetScene(
-                                              SceneRank.visit,
-                                              line: line,
-                                            ),
-                                            null,
+                                );
+                                return Column(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    // 吹き出しは、歩いているペットに付いていく（端では止まる）
+                                    if (bubble)
+                                      SizedBox(
+                                        height: reserve,
+                                        width: double.infinity,
+                                        child: line.isEmpty
+                                            ? null
+                                            : AnimatedBuilder(
+                                                animation: _stage.actor,
+                                                child: _SpeechBubble(
+                                                  key: ObjectKey(_scene.now),
+                                                  text: line,
+                                                ),
+                                                builder: (context, child) =>
+                                                    OverflowBox(
+                                                      // 長いセリフは、上へはみ出す
+                                                      maxHeight:
+                                                          double.infinity,
+                                                      alignment: Alignment(
+                                                        _stage.actor.u.clamp(
+                                                              -1.0,
+                                                              1.0,
+                                                            ) *
+                                                            0.85,
+                                                        1,
+                                                      ),
+                                                      minWidth: 0,
+                                                      child: child,
+                                                    ),
+                                              ),
+                                      ),
+                                    if (bubble) const SizedBox(height: 4),
+                                    Flexible(
+                                      child: LayoutBuilder(
+                                        builder: (context, c) {
+                                          _petSize = math.max(
+                                            0.0,
+                                            math.min(maxPet, c.maxHeight),
                                           );
-                                          _idle.restart();
+                                          return SizedBox(
+                                            key: _petKey,
+                                            width: c.maxWidth,
+                                            height: math.min(
+                                              _petSize * 1.25,
+                                              c.maxHeight,
+                                            ),
+                                            child: HomeStage(
+                                              controller: _stage,
+                                              sky: _sky,
+                                              petControl: _pet,
+                                              pet: g,
+                                              phase: phase,
+                                              active: alive,
+                                              canAct: _canAct,
+                                              // ひとこと・反応の間は、ふとした表情をはさまない
+                                              quiet: () => _scene.now == null,
+                                              mood: mood,
+                                              busy: () =>
+                                                  _scene.rank ==
+                                                  SceneRank.eating,
+                                              drowsy: _drowsy,
+                                              expression: expression,
+                                              size: _petSize,
+                                              sleeping: sleeping,
+                                              onPat: _touch,
+                                              onCall: () =>
+                                                  _userActed(halt: false),
+                                              onSay: (line) {
+                                                // ひとこと 1 回分として数える（回数はふやさない）
+                                                _perform(
+                                                  PetScene(
+                                                    SceneRank.visit,
+                                                    line: line,
+                                                  ),
+                                                  null,
+                                                );
+                                                _idle.restart();
+                                              },
+                                            ),
+                                          );
                                         },
                                       ),
                                     ),
-                                  ),
-                                ),
-                              ],
-                            );
-                          },
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
                         ),
                       ),
                       _NamePlate(

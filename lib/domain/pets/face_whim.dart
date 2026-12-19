@@ -67,8 +67,9 @@ class FaceWhims {
   static const _mood = <PetMood, Map<FaceWhim, int>>{
     PetMood.normal: {},
     PetMood.good: {FaceWhim.smile: 3, FaceWhim.happy: 1},
-    PetMood.great: {FaceWhim.smile: 4, FaceWhim.delighted: 2},
-    PetMood.stuffed: {FaceWhim.smile: 3, FaceWhim.sleepy: 2},
+    // ふだんの顔が微笑みの機嫌（微笑みの重みの 1/3 は、喜びに変わる）
+    PetMood.great: {FaceWhim.happy: 2, FaceWhim.delighted: 2},
+    PetMood.stuffed: {FaceWhim.happy: -2, FaceWhim.sleepy: 4},
   };
 
   /// 元気のない機嫌。ふだんの顔（困り顔・不満顔）は機嫌が決め、ここでは変化だけを足す
@@ -160,8 +161,12 @@ class FaceWhims {
       ].forEach(add);
       // 満腹：大はしゃぎはしない
       if (!MoodManner.of(mood).playful) w.remove(FaceWhim.delighted);
-      // もう笑っている状態（とてもごきげん・満腹）では、同じ顔を選ばない
-      if (isMerry(mood.expression)) w.remove(FaceWhim.happy);
+      // ふだんから微笑んでいる（とてもごきげん・満腹）：同じ微笑みのかわりに、ときどき喜ぶ。
+      // 仲良し度・性格・時間帯で微笑みやすい子ほど、喜びもふえる
+      if (isMerry(mood.expression)) {
+        final smile = w.remove(FaceWhim.smile) ?? 0;
+        add({FaceWhim.happy: max(0, smile) ~/ 3});
+      }
     }
     w.removeWhere((_, v) => v <= 0);
     return w;
@@ -202,12 +207,14 @@ class FaceWhims {
   static bool recovered(PetMood before, PetMood now) =>
       _low.containsKey(before) && _mood.containsKey(now);
 
-  /// そばへ来たときの顔（仲良し以上）。いつも笑っている状態なら、そのまま
+  /// 機嫌がなおったときの顔（ふだんから微笑んでいるなら、喜ぶ）
+  static FaceWhim relief(PetMood now) =>
+      isMerry(now.expression) ? FaceWhim.happy : FaceWhim.smile;
+
+  /// そばへ来たときの顔（仲良し以上）
   static FaceWhim? onArrive(PetMood mood, Closeness c) =>
       // 元気のないとき・眠いときは、笑わない
-      !_mood.containsKey(mood) ||
-          isMerry(mood.expression) ||
-          c.index < Closeness.friend.index
+      !_mood.containsKey(mood) || c.index < Closeness.friend.index
       ? null
       : c == Closeness.bestFriend
       ? FaceWhim.happy

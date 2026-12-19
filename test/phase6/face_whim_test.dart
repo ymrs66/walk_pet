@@ -154,6 +154,47 @@ void main() {
       );
     });
 
+    test('とてもごきげん・満腹：ふだんは微笑み。喜び・大喜びは、ときどき。満腹は眠そうな顔が多い', () {
+      expect(PetMood.great.expression, PetExpression.smile);
+      expect(PetMood.stuffed.expression, PetExpression.smile);
+      everywhere((m, w, why) {
+        if (m != PetMood.great && m != PetMood.stuffed) return;
+        expect(w, isNot(contains(FaceWhim.smile)), reason: 'ふだんと同じ顔を選ばない');
+        final joy = _rate(w, (x) => x.merry);
+        // 表情を変える 1 回（平均 21 秒に 1 回・4.5 秒）のうち、喜ぶのは 6 割まで
+        expect(joy, lessThanOrEqualTo(0.6), reason: '$why $w');
+        if (m == PetMood.stuffed) {
+          expect(
+            w[FaceWhim.sleepy]!,
+            greaterThanOrEqualTo(w[FaceWhim.happy] ?? 0),
+            reason: '$why $w',
+          );
+        }
+      });
+      for (final p in Personality.values) {
+        double joy(Closeness c) =>
+            _rate(_w(PetMood.great, p: p, c: c), (x) => x.merry);
+        expect(joy(Closeness.stranger), greaterThan(0), reason: p.name);
+        expect(
+          joy(Closeness.bestFriend),
+          greaterThan(joy(Closeness.stranger)),
+          reason: p.name,
+        );
+      }
+    });
+
+    test('機嫌がなおったとき・そばへ来たとき：ふだんの微笑みと同じ顔にしない', () {
+      expect(FaceWhims.relief(PetMood.normal), FaceWhim.smile);
+      expect(FaceWhims.relief(PetMood.great), FaceWhim.happy);
+      for (final m in _warm) {
+        expect(FaceWhims.onArrive(m, Closeness.warming), isNull);
+        expect(FaceWhims.onArrive(m, Closeness.bestFriend), FaceWhim.happy);
+      }
+      for (final m in [..._low, ..._none]) {
+        expect(FaceWhims.onArrive(m, Closeness.bestFriend), isNull);
+      }
+    });
+
     test('夜は眠そうになり、大喜びはしない', () {
       for (final m in _warm) {
         final d = _w(m, c: Closeness.bestFriend);
@@ -355,6 +396,39 @@ void main() {
       expect(on, greaterThan(150), reason: '15 分で 15 秒以上');
       expect(long, lessThanOrEqualTo(62), reason: '1 回は 6 秒まで');
       await close(t);
+    });
+
+    testWidgets('とてもごきげん・満腹：笑顔を出しっぱなしにしない。微笑みが主で、喜び・眠そうはときどき', (t) async {
+      for (final m in [PetMood.great, PetMood.stuffed]) {
+        await show(t, mood: m, affinity: 60);
+        final n = <String, int>{};
+        var same = 0, longest = 0;
+        String? last;
+        await watch(t, 1800, () {
+          final x = face(t).name;
+          final k = x.endsWith('smile')
+              ? '微笑み'
+              : x.endsWith('happy') || x.endsWith('delighted')
+              ? '喜び'
+              : x.endsWith('sleepy')
+              ? '眠そう'
+              : 'ふつう';
+          n[k] = (n[k] ?? 0) + 1;
+          same = k == last ? same + 1 : 0;
+          last = k;
+          if (k != 'ふつう') longest = max(longest, same);
+        });
+        final all = n.values.fold(0, (a, b) => a + b);
+        double part(String k) => (n[k] ?? 0) / all;
+        expect(part('微笑み'), inInclusiveRange(0.35, 0.8), reason: '$m $n');
+        expect(part('喜び'), inInclusiveRange(0.005, 0.2), reason: '$m $n');
+        expect(part('ふつう'), greaterThan(0.1), reason: '$m $n');
+        expect(longest, lessThan(1200), reason: '2 分より長く、同じ笑顔のままにしない');
+        if (m == PetMood.stuffed) {
+          expect(part('眠そう'), greaterThan(0.01), reason: '$n');
+        }
+        await close(t);
+      }
     });
 
     testWidgets('元気のない機嫌：笑わない。ふだんの顔は、不満・困り顔', (t) async {

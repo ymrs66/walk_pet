@@ -135,18 +135,22 @@ class _IslandScreenState extends ConsumerState<IslandScreen>
                   child: Center(
                     child: AspectRatio(
                       aspectRatio: 0.8,
-                      child: LayoutBuilder(
-                        builder: (context, box) => _Map(
-                          size: box.biggest,
-                          unlocked: island.unlocked,
-                          visible: visible,
-                          revealing: revealing,
-                          reveal: _reveal,
-                          drift: _drift,
-                          residents: residents,
-                          onResident: (p) => showResidentSheet(context, ref, p),
-                          onArea: (a) =>
-                              _showArea(context, a, island, residents),
+                      // 霧が毎コマ動くのは、この中だけ（画面全体の描き直しにしない）
+                      child: RepaintBoundary(
+                        child: LayoutBuilder(
+                          builder: (context, box) => _Map(
+                            size: box.biggest,
+                            unlocked: island.unlocked,
+                            visible: visible,
+                            revealing: revealing,
+                            reveal: _reveal,
+                            drift: _drift,
+                            residents: residents,
+                            onResident: (p) =>
+                                showResidentSheet(context, ref, p),
+                            onArea: (a) =>
+                                _showArea(context, a, island, residents),
+                          ),
                         ),
                       ),
                     ),

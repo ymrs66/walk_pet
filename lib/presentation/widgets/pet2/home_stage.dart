@@ -228,8 +228,13 @@ class _HomeStageState extends ConsumerState<HomeStage>
       widget.canAct() &&
       (widget.quiet?.call() ?? true) &&
       !_actor.running &&
-      // 出している最中に、つなげて長くしない
-      widget.petControl.whimFace == null;
+      // 出している最中・消えた直後に、つなげて長くしない
+      widget.petControl.whimFace == null &&
+      !(_whimRest?.isActive ?? false);
+
+  /// ふとした表情のあと、つぎまで必ずあける時間
+  static const _whimGap = Duration(seconds: 3);
+  Timer? _whimRest;
 
   FaceWhim? _lastWhim;
   int _stays = 0;
@@ -285,6 +290,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
     if (old.mood != widget.mood) {
       _better = FaceWhims.recovered(old.mood, widget.mood);
       _lastWhim = null;
+      _whimRest?.cancel();
       // 反応・ひとことが終わってから
       if (_better) _whims.soon(const Duration(seconds: 1));
     }
@@ -402,7 +408,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
 
   void _whimBeat() {
     final w = _better
-        ? FaceWhim.smile
+        ? FaceWhims.relief(widget.mood)
         : FaceWhims.pick(
             _rand,
             mood: widget.mood,
@@ -422,10 +428,12 @@ class _HomeStageState extends ConsumerState<HomeStage>
     _show(w);
   }
 
-  void _show(FaceWhim w) => widget.petControl.whim(
-    w.face!,
-    HomeLife.gapFor(_rand, FaceWhims.holdMin, FaceWhims.holdMax),
-  );
+  void _show(FaceWhim w) {
+    final hold = HomeLife.gapFor(_rand, FaceWhims.holdMin, FaceWhims.holdMax);
+    widget.petControl.whim(w.face!, hold);
+    _whimRest?.cancel();
+    _whimRest = Timer(hold + _whimGap, () {});
+  }
 
   // ---- しぐさ・移動 ----
 
@@ -782,11 +790,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
   /// いまの状態の顔。距離のある子といる間は、ごきげんでも笑わない
   /// （笑った顔で「きんちょうする」と言わない。帰るまで続ける）
   PetExpression get _face =>
-      _guest?.tense == true &&
-          const {
-            PetExpression.happy,
-            PetExpression.satisfied,
-          }.contains(widget.expression)
+      _guest?.tense == true && FaceWhims.isMerry(widget.expression)
       ? PetExpression.normal
       : widget.expression;
 
@@ -1002,6 +1006,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
       t.cancel();
     }
     _devRetry?.cancel();
+    _whimRest?.cancel();
     _ticker.dispose();
     _front.dispose();
     super.dispose();
@@ -1049,7 +1054,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
     }
     ref.watch(petAssetCatalogProvider); // 読み終わったら、歩く速さを決めなおす
     final guest = _guest;
-    return LayoutBuilder(
+    final stage = LayoutBuilder(
       builder: (context, box) {
         _width = box.maxWidth;
         _height = math.min(widget.size * 1.25, box.maxHeight);
@@ -1058,7 +1063,9 @@ class _HomeStageState extends ConsumerState<HomeStage>
         return SizedBox(
           width: _width,
           height: _height,
-          child: RepaintBoundary(
+          child: TickerMode(
+            // 広告・裏の間は、待機の動きも止める
+            enabled: widget.active,
             child: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -1121,6 +1128,9 @@ class _HomeStageState extends ConsumerState<HomeStage>
         );
       },
     );
+    // 毎コマ動くのは、この中だけ。LayoutBuilder の中が動くと LayoutBuilder ごと描き直しに
+    // なるので、境い目はその外に置く
+    return RepaintBoundary(child: stage);
   }
 }
 

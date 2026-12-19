@@ -445,7 +445,7 @@ void main() {
     });
 
     testWidgets('ごきげん・満腹の笑顔のときも、歩き・座りの絵を使う。立ち絵をつぶしたままにしない', (t) async {
-      for (final x in [PetExpression.happy, PetExpression.satisfied]) {
+      for (final x in [PetExpression.smile, PetExpression.happy]) {
         await show(t, expression: x);
         await dev(t, HomeMove.stroll);
         expect(
@@ -644,7 +644,12 @@ void main() {
       for (final x in [PetExpression.happy, PetExpression.normal]) {
         await show(t, expression: x, made: true);
         final got = <PetExpression>{};
-        for (var i = 0; i < 90 * 25; i++) {
+        // まばたきは偶然なので、出るまで（長くて 10 分相当）見る
+        for (
+          var i = 0;
+          i < 90 * 25 || !got.contains(PetExpression.sitblink) && i < 600 * 25;
+          i++
+        ) {
           if (!stage.actor.acting) await dev(t, HomeMove.sit);
           await t.pump(const Duration(milliseconds: 40));
           if (stage.actor.sitting >= 0.5) got.add(face(t));

@@ -165,7 +165,11 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   Timer? _whimEnd;
 
   /// いまの顔のもとになる気持ち
-  PetExpression get _mind => _whimX ?? widget.expression;
+  PetExpression get _mind =>
+      _whimX ??
+      (!_smile && _merry(widget.expression)
+          ? PetExpression.normal
+          : widget.expression);
 
   void _whim(PetExpression x, Duration d) {
     if (!mounted || _asleep || _moodX != null || _happyBoost) return;
@@ -189,7 +193,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   Timer? _ambient;
   bool _blink = false;
 
-  /// ごきげんで歩く・座るとき、いま笑っているか（ときどき ふつうの顔にもどる。固まった笑顔にしない）
+  /// ホームで、ふだんの顔が笑顔のとき、いま笑っているか（ときどき ふつうの顔にもどる。
+  /// 固まった笑顔にしない。立っているときは、歩き・座りより ゆっくり変わる）
   bool _smile = true;
   bool _happyBoost = false;
 
@@ -266,15 +271,21 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         old.sleeping != widget.sleeping) {
       _whimEnd?.cancel();
       _whimX = null;
+      _smile = true;
     }
     widget.controller?._state = this;
     if (old.sleeping != widget.sleeping) _syncMotion();
   }
 
   void _syncMotion() {
+    // 見えていない間（ほかのタブ・上に重なった画面・広告・裏）は、タイマーも止める
+    final life = WidgetsBinding.instance.lifecycleState;
     final running =
         !_reduced &&
-        WidgetsBinding.instance.lifecycleState != AppLifecycleState.paused;
+        TickerMode.valuesOf(context).enabled &&
+        (life == null ||
+            life == AppLifecycleState.resumed ||
+            life == AppLifecycleState.inactive);
     if (running) {
       if (!_idle.isAnimating) _idle.repeat();
       _ambient ??= Timer.periodic(const Duration(milliseconds: 2800), _tick);
@@ -297,9 +308,18 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final r = _rand.nextDouble();
     final p = widget.pet;
     final pose = _poseNow;
-    if (pose != null && _whimX == null && _merry(widget.expression)) {
-      // ごきげんで歩く・座る：笑った顔と、ふつうの顔を行き来する（2.8 秒より短くは変えない）
-      if (_rand.nextBool()) return setState(() => _smile = !_smile);
+    if (widget.actor != null &&
+        _posable &&
+        _whimX == null &&
+        _merry(widget.expression)) {
+      // 笑った顔と、ふつうの顔を行き来する（2.8 秒より短くは変えない）。
+      // 立っているとき：微笑みは平均 14 秒、ふつうの顔は平均 7 秒
+      final turn = pose != null
+          ? 0.5
+          : _smile
+          ? 0.2
+          : 0.4;
+      if (_rand.nextDouble() < turn) return setState(() => _smile = !_smile);
     }
     // まばたきは、ふつうの顔のときだけ（よろこび・眠そうな顔に開いた目の絵をはさまない）
     final closed = _closedFace;
@@ -629,10 +649,10 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final state = _mind;
     final face = _blink
         ? _closedFace
-        : _merry(state)
-        ? (_smile || _whimX != null ? state : PetExpression.normal)
-        // ふつうの機嫌でも、走りまわっている間は楽しそうに（ふとした困り顔のまま走らない）
-        : widget.expression == PetExpression.normal && widget.actor!.running
+        // 走りまわっている間は、楽しそうに（ふとした困り顔のまま走らない）
+        : widget.actor!.running &&
+              (widget.expression == PetExpression.normal ||
+                  _merry(widget.expression))
         ? PetExpression.happy
         : state;
     // 目を閉じた絵がない形（眠い顔で歩くなど）では、いまの顔のまま

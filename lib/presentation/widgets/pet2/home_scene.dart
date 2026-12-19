@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -104,6 +105,38 @@ class HomeBackground extends ConsumerWidget {
         final h = w / scene.aspect;
         final feet = feetY ?? box.maxHeight * 0.5;
         final top = feet - h * scene.ground;
+        final from = (top / box.maxHeight).clamp(0.0, 1.0);
+        final to = ((top + h) / box.maxHeight).clamp(0.0, 1.0);
+        // 絵の上から [v]（0〜1）のところの、うしろの色
+        Color behind(double v) => Color.lerp(
+          scene.top,
+          scene.bottom,
+          (((top + h * v) / box.maxHeight - from) / math.max(1e-6, to - from))
+              .clamp(0.0, 1.0),
+        )!;
+        // 絵の端に、うしろの色を重ねてぼかす（絵を切り抜く方法は、毎コマの描画が重い）
+        Widget fade(double a, double b, {required bool up}) => Positioned(
+          left: (box.maxWidth - w) / 2,
+          // 端の 1 画素まで覆う（高さに端数があると、絵の端が線に見える）
+          top: top + h * a - (up ? 1 : 0),
+          width: w,
+          height: h * (b - a) + 1,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  behind(a).withValues(alpha: up ? 1 : 0),
+                  behind(b).withValues(alpha: up ? 0 : 1),
+                ],
+                stops: up
+                    ? [1 / (h * (b - a) + 1), 1]
+                    : [0, 1 - 1 / (h * (b - a) + 1)],
+              ),
+            ),
+          ),
+        );
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -114,12 +147,7 @@ class HomeBackground extends ConsumerWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [scene.top, scene.top, scene.bottom, scene.bottom],
-                  stops: [
-                    0,
-                    (top / box.maxHeight).clamp(0.0, 1.0),
-                    ((top + h) / box.maxHeight).clamp(0.0, 1.0),
-                    1,
-                  ],
+                  stops: [0, from, to, 1],
                 ),
               ),
             ),
@@ -128,29 +156,17 @@ class HomeBackground extends ConsumerWidget {
               top: top,
               width: w,
               height: h,
-              // 上下の端は、なじむように少しぼかす
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (r) => const LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Colors.transparent,
-                    Colors.white,
-                    Colors.white,
-                    Colors.transparent,
-                  ],
-                  stops: [0, 0.1, 0.94, 1],
-                ).createShader(r),
-                child: Image.asset(
-                  scene.path,
-                  fit: BoxFit.fill,
-                  gaplessPlayback: true,
-                  filterQuality: FilterQuality.medium,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
+              child: Image.asset(
+                scene.path,
+                fit: BoxFit.fill,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.medium,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
               ),
             ),
+            // 上下の端は、なじむように少しぼかす
+            fade(0, 0.1, up: true),
+            fade(0.94, 1, up: false),
             if (_tint(phase) case final c?) ColoredBox(color: c),
           ],
         );

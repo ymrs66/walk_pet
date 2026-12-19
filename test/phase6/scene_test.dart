@@ -710,7 +710,7 @@ void main() {
       }
       c.read(moodOverrideProvider.notifier).state = PetMood.stuffed;
       await run(t, 14);
-      expect(stage(t).expression, PetExpression.satisfied);
+      expect(stage(t).expression, PetExpression.smile);
       await close(t);
     });
 
