@@ -171,6 +171,7 @@ class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
         debugShowCheckedModeBanner: false,
         home: RecoveryScreen(
           onRetry: _retry,
+          hasLegacyData: _startup.hasLegacyData,
           onRestartFromLegacy: _startup.canRestartFromLegacy
               ? _restartFromLegacy
               : null,

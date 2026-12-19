@@ -168,7 +168,7 @@ class LegacyMigrator {
 
   Future<MigrationOutcome> migrate() async {
     if (await db.isMigrated()) {
-      await _writeAuxFlag();
+      await markMigrated(prefs);
       return MigrationOutcome.alreadyDone;
     }
     // 時刻は 1 回だけ取る（旧データの読み取りと移行で「今日」がずれないように）
@@ -291,11 +291,12 @@ class LegacyMigrator {
     });
 
     // 9. 補助の印（DB を読めないときに、移行が成功したことがあるかの判断材料にする）
-    await _writeAuxFlag();
+    await markMigrated(prefs);
     return MigrationOutcome.migrated;
   }
 
-  Future<void> _writeAuxFlag() async {
+  /// 移行が成功した印（補助）。付いていれば何もしない
+  static Future<void> markMigrated(SharedPreferences prefs) async {
     if (prefs.getInt(LegacyKeys.schemaVersion) != 2) {
       await prefs.setInt(LegacyKeys.schemaVersion, 2);
       await prefs.setString(

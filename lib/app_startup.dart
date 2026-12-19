@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 
+import 'data/db/legacy_archive.dart';
 import 'data/db/legacy_migrator.dart';
 import 'data/db/storage_bootstrap.dart';
 import 'data/db/storage_locations.dart';
@@ -15,6 +16,7 @@ class StartupResult {
     this.store,
     this.locations,
     this.reason = '',
+    this.hasLegacyData = false,
     this.elapsed = Duration.zero,
   });
 
@@ -26,6 +28,9 @@ class StartupResult {
   /// DB の置き場所（決められなかったときは null）
   final StorageLocations? locations;
   final String reason;
+
+  /// [StorageMode.recovery] のとき、移行した時点の旧データが残っているか
+  final bool hasLegacyData;
 
   /// 準備にかかった時間（起動時間の計測用）
   final Duration elapsed;
@@ -39,7 +44,8 @@ class StartupResult {
 /// 1. 健康データ用のフォルダ（バックアップの対象外）を用意する。用意できなければ DB を使わない：
 ///    まだ移行していなければ旧データで動き、移行済みなら復旧の画面（次回の起動・再試行で）。
 /// 2. DB を開き、未移行なら旧データから移行する（[StorageBootstrap]）。
-/// 3. DB で動く場合、画面用の状態を読めたことを確かめてから、旧データの健康データのキーを消す（H2）。
+/// 3. DB で動く場合、画面用の状態を読めたことを確かめてから、旧データの健康データのキーを消し（H2）、
+///    残りの旧データを、バックアップの対象外の控えへ移す（[LegacyArchive]、報告書 140）。
 class AppStartup {
   static Future<StartupResult> run({
     required SharedPreferences prefs,
@@ -70,6 +76,7 @@ class AppStartup {
         mode: boot.mode,
         locations: locations,
         reason: boot.reason,
+        hasLegacyData: await LegacyArchive.at(locations).hasData(prefs),
         elapsed: sw.elapsed,
       );
     }
@@ -78,6 +85,14 @@ class AppStartup {
       final store = await DbGameStore.open(boot.db!);
       // 移行済みの DB を正常に読めた → 旧データに残る健康データ（累計・スナップショット・その控え）を消す
       await LegacyHealthKeys.erase(prefs);
+      try {
+        // 旧データを移す前に、移行ずみの印を必ず付ける（印がないまま DB を失うと、
+        // 次の起動で「はじめて」と見なされ、黙って新しいゲームになるため）
+        await LegacyMigrator.markMigrated(prefs);
+        await LegacyArchive.at(locations).moveFrom(prefs);
+      } catch (e) {
+        debugPrint('[AppStartup] 旧データの控えを移せない（次の起動でやり直す）: $e');
+      }
       return StartupResult(
         mode: StorageMode.database,
         store: store,
@@ -92,6 +107,7 @@ class AppStartup {
         mode: StorageMode.recovery,
         locations: locations,
         reason: 'DB の内容を読めない: $e',
+        hasLegacyData: await LegacyArchive.at(locations).hasData(prefs),
         elapsed: sw.elapsed,
       );
     }

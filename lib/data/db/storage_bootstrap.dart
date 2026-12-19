@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import '../../core/clock.dart';
 import '../datasources/local_datasource.dart';
 import 'game_database.dart';
+import 'legacy_archive.dart';
 import 'legacy_migrator.dart';
 import 'storage_locations.dart';
 import 'transfer_file.dart';
@@ -178,11 +179,13 @@ class StorageBootstrap {
   /// 復旧の画面の「移行した時点のデータで再開する」（報告書63 M1。利用者が確認した場合だけ）。
   ///
   /// 今の DB のファイル（2 つとも・補助ファイルも）は**消さずに別名で残し**、移行の印を外す。
-  /// 次に [start] を呼ぶと、旧データ（SharedPreferences）から移行し直す。
+  /// 次に [start] を呼ぶと、旧データから移行し直す。旧データの控え（[LegacyArchive]）は、
+  /// **最初に** SharedPreferences へ戻す（途中で終了しても、復旧の画面からやり直せる）。
   static Future<void> restartFromLegacy({
     required StorageLocations locations,
     required SharedPreferences prefs,
   }) async {
+    await LegacyArchive.at(locations).restoreTo(prefs);
     final stamp = DateTime.now().millisecondsSinceEpoch;
     for (final base in [locations.gameDbPath, locations.healthDbPath]) {
       for (final suffix in ['', ...StorageLocations.sidecarSuffixes]) {

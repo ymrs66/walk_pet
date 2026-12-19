@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/db/game_database.dart';
 import 'package:walk_pet/app_startup.dart';
 import 'package:walk_pet/data/models/pet.dart';
+import 'package:walk_pet/data/db/legacy_archive.dart';
 import 'package:walk_pet/data/db/legacy_migrator.dart';
 import 'package:walk_pet/data/db/storage_bootstrap.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
@@ -82,9 +83,11 @@ void main() {
         expect(prefs.containsKey(k), isFalse, reason: k);
         expect(prefs.containsKey('backup_v1_$k'), isFalse, reason: k);
       }
-      // ゲームデータのキー・控えは残す（M1 の「移行した時点のデータで再開」に使う）
-      expect(prefs.getString('pet_data'), isNotNull);
-      expect(prefs.getString('backup_v1_pet_data'), 'old');
+      // ゲームデータ・控えは、バックアップの対象外へ移して残す（M1 の「移行した時点のデータで再開」に使う）
+      expect(prefs.containsKey('pet_data'), isFalse);
+      final kept = await LegacyArchive.at(loc).read();
+      expect(kept!['pet_data'], isNotNull);
+      expect(kept['backup_v1_pet_data'], 'old');
       expect(prefs.getInt(LegacyKeys.schemaVersion), 2);
     });
 

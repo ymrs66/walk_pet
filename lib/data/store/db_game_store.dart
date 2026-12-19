@@ -19,6 +19,7 @@ import '../../domain/services/ad_policy.dart';
 import '../../domain/services/walk_streak.dart';
 import '../db/db_schema.dart';
 import '../db/game_database.dart';
+import '../db/legacy_archive.dart';
 import '../db/game_db_reader.dart';
 import '../models/daily_reward_state.dart';
 import '../models/food.dart';
@@ -776,6 +777,8 @@ class DbGameStore extends GameStore {
     await _discoverExistingPets();
     // 歩数の記録もリセットする：健康データ用 DB の古い控えも残さない
     await GameDatabase.deleteOldHealthCopies(db.locations);
+    // 公開版のころの控えも、初期化のあとに残さない
+    await LegacyArchive.at(db.locations).delete();
     await reload();
   }
 
