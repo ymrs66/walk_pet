@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:walk_pet/data/db/dev_sandbox.dart';
+import 'package:walk_pet/data/models/streak_state.dart';
 import 'package:walk_pet/data/store/game_store.dart';
 import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
@@ -240,6 +241,28 @@ void main() {
     test('初期の種族は、これまでどおり最初から迎えられる', () async {
       expect(await store().adoptEgg('ashipo', 'てくた'), isNotNull);
     });
+  });
+
+  test('撮影用に印をかくすと、開発用データでも公開する種族だけで目標を数える（表示だけ）', () {
+    DevSandbox.active.value = true;
+    addTearDown(() => DevSandbox.active.value = false);
+    final c = ProviderContainer(
+      overrides: [
+        discoveriesProvider.overrideWithValue(const {}),
+        petsProvider.overrideWithValue(const []),
+        islandProvider.overrideWithValue(const IslandState()),
+        achievementsProvider.overrideWithValue(const []),
+        streakProvider.overrideWithValue(StreakState()),
+      ],
+    );
+    addTearDown(c.dispose);
+    final released = {for (final s in SpeciesCatalog.released) s.id};
+    expect(
+      c.read(achievementFactsProvider).speciesPool.length,
+      greaterThan(released.length),
+    );
+    c.read(hideDevMarksProvider.notifier).state = true;
+    expect(c.read(achievementFactsProvider).speciesPool, released);
   });
 
   testWidgets('たまご選び：まだのエリアの種族は ？ だけ（名前・たまごの名前は出さない）', (tester) async {

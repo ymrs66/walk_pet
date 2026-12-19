@@ -24,7 +24,8 @@ class ZukanScreen extends ConsumerWidget {
     final reveal = ref.watch(revealAllProvider);
     // 公開する種族だけ（SpeciesDef.released）。開発中の確認では 11 種族すべて
     final list = SpeciesCatalog.available(
-      includeCandidates: DevTools.showCandidates,
+      includeCandidates:
+          DevTools.showCandidates && !ref.watch(hideDevMarksProvider),
     );
     final foundCount = list
         .where((s) => found.contains(DiscoveryKey.species(s.id)))
@@ -34,7 +35,9 @@ class ZukanScreen extends ConsumerWidget {
         title: Text('図鑑  $foundCount / ${list.length}'),
         actions: [
           // 開発用データだけ（本番ビルドでは、この部品ごと取り除かれる）
-          if (BuildFlags.devTools && DevSandbox.active.value)
+          if (BuildFlags.devTools &&
+              DevSandbox.active.value &&
+              !ref.watch(hideDevMarksProvider))
             Row(
               children: [
                 const Text('全部見る', style: TextStyle(fontSize: 12)),

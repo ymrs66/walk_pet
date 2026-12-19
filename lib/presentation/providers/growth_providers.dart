@@ -79,7 +79,10 @@ final achievementFactsProvider = Provider<AchievementFacts>(
     speciesPool: {
       // DB の認定（DbGameStore.devData）と同じ決め方：公開前の種族は開発用データだけ
       for (final s in SpeciesCatalog.available(
-        includeCandidates: BuildFlags.devTools && DevSandbox.active.value,
+        includeCandidates:
+            BuildFlags.devTools &&
+            DevSandbox.active.value &&
+            !ref.watch(hideDevMarksProvider),
       ))
         s.id,
     },
@@ -120,7 +123,8 @@ final revealAllProvider = Provider<bool>(
       ref.watch(revealSwitchProvider),
 );
 
-/// 開発用：ストアの画面を撮る間、ホームの「開発メニュー」と「開発用データ」の印をかくす。
+/// 開発用：ストアの画面を撮る間、ホームの「開発メニュー」と「開発用データ」の印をかくし、
+/// 目標と図鑑の数も、公開する種族だけの数にする（表示だけ）。
 /// 保存しない（アプリを終わらせて開き直すと、また出る）。本番ビルドには、もともと印がない
 final hideDevMarksProvider = StateProvider<bool>((ref) => false);
 

@@ -246,7 +246,10 @@ void main() {
     final at = t.getTopLeft(find.byKey(const Key('home-guest')));
     await run(t, 3);
     expect(t.getTopLeft(find.byKey(const Key('home-guest'))), at);
-    await run(t, 10);
+    // 帰ったことを見たら終わる（帰ったあと、くじで次の訪問がすぐ始まることがまれにある）
+    for (var i = 0; i < 100 && stage.guestId != null; i++) {
+      await run(t, 0.1);
+    }
     expect(stage.guestId, isNull);
     await close(t);
   });

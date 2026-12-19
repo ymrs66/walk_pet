@@ -349,7 +349,7 @@ class DevMenuScreen extends ConsumerWidget {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('撮影用に、ホームの開発の印をかくす'),
-                subtitle: const Text('アプリを終わらせて開き直すと、また出ます'),
+                subtitle: const Text('目標と図鑑の数も、正式版と同じにします。アプリを終わらせて開き直すと戻ります'),
                 value: ref.watch(hideDevMarksProvider),
                 onChanged: (v) {
                   ref.read(hideDevMarksProvider.notifier).state = v;
