@@ -34,7 +34,7 @@ Flutter で開発しており、まずは TestFlight で自己運用しながら
 | FVM | 4.x |
 | Java（Android ビルド） | 17 |
 | Android | minSdk 26 / compileSdk・targetSdk は Flutter の既定値 |
-| iOS | 13.0 以上（iPhone のみ） |
+| iOS | 15.0 以上（iPhone のみ） |
 
 > `flutter` コマンドは **必ず `fvm flutter ...`** で実行してください。
 > PATH 上の別バージョンの Flutter を直接使うと、`pubspec.lock` などが書き換わることがあります。
