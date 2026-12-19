@@ -573,6 +573,30 @@ void main() {
       }
     });
 
+    testWidgets('距離のある子が来ている間は、ごきげんでも笑わない。帰ったら笑顔にもどる', (t) async {
+      await show(t, expression: PetExpression.happy, made: true);
+      await dev(t, VisitPlay.keepDistance);
+      // お客さんが声をかけるところまで
+      var spoke = false;
+      final got = <PetExpression>{};
+      for (var i = 0; i < 60 * 25 && stage.guestId != null; i++) {
+        await t.pump(const Duration(milliseconds: 40));
+        spoke |= find
+            .textContaining(RegExp('こんにちは|とおりかかった'))
+            .evaluate()
+            .isNotEmpty;
+        if (spoke && stage.guestId != null) got.add(face(t));
+      }
+      expect(spoke, isTrue);
+      expect(stage.guestId, isNull);
+      expect(got.where((x) => x.name.contains('happy')), isEmpty);
+      await t.pump(const Duration(milliseconds: 200));
+      stage.halt();
+      await seen(t, 1);
+      expect(face(t), PetExpression.happy);
+      await close(t);
+    });
+
     testWidgets('裏・広告（active が false）：座っていても、舞台のコマ送りが止まる', (t) async {
       await show(t);
       await dev(t, HomeMove.sit);

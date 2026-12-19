@@ -70,6 +70,9 @@ class _Guest {
   final actor = HomeActor();
   final control = LivelyPetController();
   String? line;
+
+  /// 距離のある子との、ぎこちない時間に入ったか
+  bool tense = false;
 }
 
 /// ホームの舞台（Phase 6-6）：パートナーが歩きまわり、生き物や仲間が来る場所。
@@ -693,9 +696,9 @@ class _HomeStageState extends ConsumerState<HomeStage>
   /// ひとことずつ。パートナーが先、少しおいてお客さん
   void _speak(_Guest g) {
     if (_guest != g) return;
+    if (g.plan.play == VisitPlay.keepDistance) setState(() => g.tense = true);
     if (g.plan.hostLine.isNotEmpty && widget.canAct() && !widget.sleeping) {
       widget.onSay(g.plan.hostLine);
-      if (g.plan.play == VisitPlay.keepDistance) _tense();
     }
     _after(2, () {
       if (_guest != g) return;
@@ -706,15 +709,16 @@ class _HomeStageState extends ConsumerState<HomeStage>
     });
   }
 
-  /// 距離のある子といるとき：ごきげんでも、笑った顔のまま「きんちょうする」と言わない
-  void _tense() {
-    if (_hostAwake && widget.canAct()) {
-      widget.petControl.showExpression(
-        PetExpression.normal,
-        hold: const Duration(milliseconds: 4600),
-      );
-    }
-  }
+  /// いまの状態の顔。距離のある子といる間は、ごきげんでも笑わない
+  /// （笑った顔で「きんちょうする」と言わない。帰るまで続ける）
+  PetExpression get _face =>
+      _guest?.tense == true &&
+          const {
+            PetExpression.happy,
+            PetExpression.satisfied,
+          }.contains(widget.expression)
+      ? PetExpression.normal
+      : widget.expression;
 
   /// 2 匹が同じ長さの動きをする（片方がユーザーに呼ばれたら、もう片方はそのまま続ける）
   void _playWith(_Guest g, double out) {
@@ -835,7 +839,6 @@ class _HomeStageState extends ConsumerState<HomeStage>
           const Gesture(PetGesture.nod),
         ];
         a = [
-          Do(_tense),
           WalkTo(-side, depth: 0.5, speed: 1.2),
           Do(() {
             if (_hostAwake && widget.canAct()) host.emote('💦', water, n: 1);
@@ -1014,7 +1017,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
                   LivelyPet(
                     key: ValueKey(widget.pet.id),
                     pet: widget.pet,
-                    expression: widget.expression,
+                    expression: _face,
                     size: widget.size,
                     sleeping: widget.sleeping,
                     onTap: widget.onPat,
