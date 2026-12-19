@@ -44,6 +44,8 @@ const _closed = {
   PetExpression.walk2blink,
   PetExpression.troubledblink,
   PetExpression.sittroubledblink,
+  PetExpression.sulkyblink,
+  PetExpression.sitsulkyblink,
 };
 const _walks = {
   PetExpression.walk,
@@ -56,6 +58,12 @@ const _walks = {
   PetExpression.walk2sleepy,
   PetExpression.walktroubled,
   PetExpression.walk2troubled,
+  PetExpression.walksmile,
+  PetExpression.walk2smile,
+  PetExpression.walksulky,
+  PetExpression.walk2sulky,
+  PetExpression.walkangry,
+  PetExpression.walk2angry,
 };
 
 /// 届いた顔と、それを歩き・座りに合わせた絵（段階3）
@@ -67,6 +75,24 @@ const _faces3 = {
   PetExpression.troubledblink,
   PetExpression.sittroubledblink,
 };
+
+/// 笑顔・不満・怒りの絵（報告書130）
+const _faces4 = {
+  PetExpression.smile,
+  PetExpression.delighted,
+  PetExpression.sulky,
+  PetExpression.angry,
+  PetExpression.sitsmile,
+  PetExpression.sitdelighted,
+  PetExpression.sitsulky,
+  PetExpression.sulkyblink,
+  PetExpression.sitsulkyblink,
+  PetExpression.sitangry,
+};
+
+/// 不満・怒り（機嫌のよいときは出さない）
+bool _cross(PetExpression x) =>
+    x.name.contains('sulky') || x.name.contains('angry');
 
 /// 口が笑った、ふつうの顔（元気のない状態では出さない）
 const _plain = {
@@ -83,14 +109,20 @@ const _smiles = {
   PetExpression.walkhappy,
   PetExpression.walk2happy,
   PetExpression.sithappy,
+  PetExpression.smile,
+  PetExpression.walksmile,
+  PetExpression.walk2smile,
+  PetExpression.sitsmile,
+  PetExpression.delighted,
+  PetExpression.sitdelighted,
 };
 
-/// 元気のない状態の顔（わかどりは、すねても怒らず困り顔）
+/// 元気のない状態の、ふだんの顔（怒り顔は、ときどきだけ）
 const _faceOf = {
   PetMood.hungry: PetExpression.troubled,
-  PetMood.grumpy: PetExpression.troubled,
-  PetMood.crabby: PetExpression.troubled,
-  PetMood.sulking: PetExpression.troubled,
+  PetMood.grumpy: PetExpression.sulky,
+  PetMood.crabby: PetExpression.sulky,
+  PetMood.sulking: PetExpression.sulky,
   PetMood.sleepy: PetExpression.sleepy,
   PetMood.waking: PetExpression.sleepy,
 };
@@ -255,18 +287,22 @@ void main() {
       );
     });
 
-    test('すねた顔：怒らない性格は困り顔。怒る性格は怒った顔', () {
-      expect(
-        SceneRules.face(PetMood.sulking, Personality.friendly),
-        PetExpression.troubled,
-      );
-      expect(
-        SceneRules.face(PetMood.sulking, Personality.easygoing),
-        PetExpression.angry,
-      );
-      for (final m in _moods.where((m) => m != PetMood.sulking)) {
-        expect(SceneRules.face(m, Personality.wary), m.expression);
+    test('すねた顔・不機嫌な顔は「不満」。怒り顔を出しつづけない', () {
+      for (final m in [PetMood.sulking, PetMood.crabby, PetMood.grumpy]) {
+        expect(m.expression, PetExpression.sulky);
       }
+      for (final m in _moods) {
+        expect(m.expression, isNot(PetExpression.angry), reason: m.name);
+        expect(SceneCheck.faceConflict(m, m.expression), isNull);
+      }
+      expect(
+        SceneCheck.faceConflict(PetMood.good, PetExpression.angry),
+        isNotNull,
+      );
+      expect(
+        SceneCheck.faceConflict(PetMood.hungry, PetExpression.smile),
+        isNotNull,
+      );
     });
 
     test('仲間の訪問：はしゃげない機嫌では、はねない・追いかけない。すねていれば何も言わない', () {
@@ -406,6 +442,7 @@ void main() {
         PetExpression.sitblink,
         PetExpression.sityawn,
         ..._faces3,
+        ..._faces4,
       })
         PetAssetEntry(
           file: 'x/${x.name}.webp',
@@ -564,6 +601,9 @@ void main() {
           if (_smiles.contains(x) && SceneCheck.sense(l) == LineSense.cross) {
             bad.add('笑って「$l」');
           }
+          if (_cross(x) && MoodManner.of(m).warm) {
+            bad.add('${m.name}なのに怒っている：${x.name}');
+          }
           // 空腹・不機嫌・眠い・すねている：いつもの顔にもどらない
           if (_faceOf[m] != null && _plain.contains(x)) {
             bad.add('${m.name}なのに ふつうの顔：${x.name}');
@@ -572,7 +612,7 @@ void main() {
           talk = l.isNotEmpty && l == before ? talk + 0.1 : 0;
           before = l;
           longest = max(longest, talk);
-          final want = SceneRules.face(m, Personality.friendly);
+          final want = m.expression;
           final shown = catalog
               .resolve('sanpodori', GrowthStage.child, null, want)
               .path!;

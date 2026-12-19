@@ -72,6 +72,20 @@ const _moody = [
   PetExpression.troubledblink,
   PetExpression.sittroubledblink,
 ];
+
+/// 笑顔・不満・怒りの歩き・座り（報告書130）
+const _more = [
+  PetExpression.walksmile,
+  PetExpression.walk2smile,
+  PetExpression.sitsmile,
+  PetExpression.sitdelighted,
+  PetExpression.walksulky,
+  PetExpression.walk2sulky,
+  PetExpression.sitsulky,
+  PetExpression.walkangry,
+  PetExpression.walk2angry,
+  PetExpression.sitangry,
+];
 const _moving = {PetExpression.walk, PetExpression.walk2, PetExpression.sit};
 
 void main() {
@@ -191,18 +205,28 @@ void main() {
       );
       for (final x in p) {
         expect(x.wearing(PetExpression.normal, all), x.plain);
-        // 空腹・怒りは、困り顔の絵で
+        // 空腹は、困り顔の絵で
+        for (final f in [PetExpression.troubled, PetExpression.hungry]) {
+          expect(x.wearing(f, all)!.name, '${x.name}troubled');
+        }
         for (final f in [
-          PetExpression.troubled,
-          PetExpression.hungry,
+          PetExpression.smile,
+          PetExpression.sulky,
           PetExpression.angry,
         ]) {
-          expect(x.wearing(f, all)!.name, '${x.name}troubled');
+          expect(x.wearing(f, all)!.name, '${x.name}${f.name}');
+          // 合わせた絵がまだない子：笑顔は喜び、不満・怒りは困り顔で
+          bool old(PetExpression f) => !_more.contains(f);
+          expect(
+            x.wearing(f, old)!.name,
+            '${x.name}${f == PetExpression.smile ? 'happy' : 'troubled'}',
+          );
         }
         expect(x.wearing(PetExpression.sleepy, all)!.name, '${x.name}sleepy');
         // 合う絵がない気持ちは、うその顔をせず「ない」と答える
         expect(x.wearing(PetExpression.eat, all), isNull, reason: '$x');
-        bool before(PetExpression f) => !_moody.contains(f);
+        bool before(PetExpression f) =>
+            !_moody.contains(f) && !_more.contains(f);
         expect(x.wearing(PetExpression.sleepy, before), isNull);
         expect(x.wearing(PetExpression.hungry, before), isNull);
       }
@@ -218,7 +242,7 @@ void main() {
     });
     test('絵の一覧にないときの代わりは、同じ体の形', () {
       for (final x in PetPose.values) {
-        for (final f in [..._made, ..._moody]) {
+        for (final f in [..._made, ..._moody, ..._more]) {
           if (!f.name.startsWith(x.name)) continue;
           if (x == PetPose.walk && f.name.startsWith('walk2')) continue;
           expect(f.fallbacks, [x.plain], reason: f.name);
@@ -305,6 +329,8 @@ void main() {
                       phase: DayPhase.day,
                       active: active,
                       canAct: () => true,
+                      // ふとした表情は face_whim_test.dart で確かめる
+                      quiet: () => false,
                       onPat: () {},
                       onCall: () {},
                       onSay: (_) {},

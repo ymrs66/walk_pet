@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/island/island.dart';
+import '../../../domain/pets/face_whim.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/home_life.dart';
 import '../../../domain/pets/mood.dart';
@@ -28,7 +29,7 @@ class HomeLifeDevRequest {
   const HomeLifeDevRequest(this.seq, this.what);
   final int seq;
 
-  /// [HomeMove]・[PetGesture]・[Critter]・[VisitPlay]・`'cloud'`・`'visit'`（おまかせ）
+  /// [HomeMove]・[PetGesture]・[FaceWhim]・[Critter]・[VisitPlay]・`'cloud'`・`'visit'`（おまかせ）
   final Object what;
 }
 
@@ -103,6 +104,7 @@ class HomeStage extends ConsumerStatefulWidget {
     required this.onSay,
     this.mood = PetMood.normal,
     this.busy,
+    this.quiet,
   });
 
   final HomeStageController controller;
@@ -122,6 +124,9 @@ class HomeStage extends ConsumerStatefulWidget {
 
   /// 食べている最中など、呼ばれてもその場を離れないとき
   final bool Function()? busy;
+
+  /// ひとこと・反応が出ていないか（出ている間は、ふとした表情をはさまない）
+  final bool Function()? quiet;
 
   /// ペットをなでた
   final VoidCallback onPat;
@@ -160,6 +165,13 @@ class _HomeStageState extends ConsumerState<HomeStage>
     onBeat: () => _startCritter(),
     gap: () => _gap(HomeLife.critterMin, HomeLife.critterMax),
     retry: () => const Duration(seconds: 5),
+  );
+  late final _whims = IdleScheduler(
+    canRun: () =>
+        _calm && !widget.sleeping && !_napping && !_egg && _guest == null,
+    onBeat: _whimBeat,
+    gap: () => _gap(FaceWhims.gapMin, FaceWhims.gapMax),
+    retry: () => const Duration(seconds: 3),
   );
   late final _visit = IdleScheduler(
     canRun: () =>
@@ -211,6 +223,20 @@ class _HomeStageState extends ConsumerState<HomeStage>
       _guest == null &&
       !_actor.acting;
 
+  /// ふとした表情を見せてよいか（走りまわっている間は、その顔のまま）
+  bool get _calm =>
+      widget.canAct() &&
+      (widget.quiet?.call() ?? true) &&
+      !_actor.running &&
+      // 出している最中に、つなげて長くしない
+      widget.petControl.whimFace == null;
+
+  FaceWhim? _lastWhim;
+  int _stays = 0;
+
+  /// 機嫌がなおったばかり（つぎは、にこっとする）
+  bool _better = false;
+
   PetGesture? _lastGesture;
   HomeMove? _lastMove;
   CritterFlight? _flight;
@@ -250,10 +276,18 @@ class _HomeStageState extends ConsumerState<HomeStage>
       // パートナーが変わった：前の子の場所・お客さんを持ち越さない
       _removeGuest();
       _toCenter();
+      _lastWhim = null;
+      _stays = 0;
     }
     if (!old.sleeping && widget.sleeping) _halt();
     // はしゃいでいる途中で、はしゃげない状態になった
     if (old.mood != widget.mood && _actor.running && !_manner.playful) _halt();
+    if (old.mood != widget.mood) {
+      _better = FaceWhims.recovered(old.mood, widget.mood);
+      _lastWhim = null;
+      // 反応・ひとことが終わってから
+      if (_better) _whims.soon(const Duration(seconds: 1));
+    }
     if (old.active != widget.active) _sync();
   }
 
@@ -294,7 +328,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
       false;
 
   void _sync() {
-    final all = [_gesture, _move, _critter];
+    final all = [_gesture, _move, _critter, _whims];
     for (final s in all) {
       widget.active && !_reduced ? s.start() : s.stop();
     }
@@ -363,6 +397,35 @@ class _HomeStageState extends ConsumerState<HomeStage>
     _actor.run(steps);
     _run();
   }
+
+  // ---- ふとした表情（Phase 6-8） ----
+
+  void _whimBeat() {
+    final w = _better
+        ? FaceWhim.smile
+        : FaceWhims.pick(
+            _rand,
+            mood: widget.mood,
+            personality: _who,
+            closeness: _close,
+            time: IdleTime.values[widget.phase.index],
+            last: _lastWhim,
+            stays: _stays,
+          );
+    _better = false;
+    if (w == FaceWhim.stay) {
+      _stays++;
+      return;
+    }
+    _stays = 0;
+    _lastWhim = w;
+    _show(w);
+  }
+
+  void _show(FaceWhim w) => widget.petControl.whim(
+    w.face!,
+    HomeLife.gapFor(_rand, FaceWhims.holdMin, FaceWhims.holdMax),
+  );
 
   // ---- しぐさ・移動 ----
 
@@ -439,6 +502,12 @@ class _HomeStageState extends ConsumerState<HomeStage>
             Do(() {
               if (widget.canAct()) {
                 widget.petControl.emote('♥', Colors.pinkAccent);
+                // 甘える：そばへ来て、にっこり
+                final w = FaceWhims.onArrive(widget.mood, _close);
+                if (w != null && _calm) {
+                  _show(w);
+                  _whims.restart(); // つづけて変えない
+                }
               }
             }),
           Gesture(
@@ -641,6 +710,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
       mood: widget.mood,
     );
     _lastGuest = pet.id;
+    widget.petControl.dropWhim();
     final side = _actor.u > 0 ? -1.0 : 1.0;
     final g = _Guest(pet, plan, side);
     g.actor.onGesture = g.control.gesture;
@@ -903,6 +973,8 @@ class _HomeStageState extends ConsumerState<HomeStage>
         _act(_script(m));
       case final PetGesture g:
         _act([Gesture(g)]);
+      case final FaceWhim w:
+        if (w != FaceWhim.stay) _show(w);
       case final Critter c:
         _flight = null;
         _startCritter(c);
@@ -923,7 +995,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
     _actor
       ..onGesture = null
       ..halt();
-    for (final s in [_gesture, _move, _critter, _visit]) {
+    for (final s in [_gesture, _move, _critter, _whims, _visit]) {
       s.stop();
     }
     for (final t in _visitTimers) {

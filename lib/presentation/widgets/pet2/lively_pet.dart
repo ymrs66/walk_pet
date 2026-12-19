@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/pets/face_whim.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/home_life.dart';
 import '../../../domain/pets/idle_talk.dart';
@@ -95,6 +96,14 @@ class LivelyPetController {
   /// 自発的なふるまい（Phase 4g）。1 回だけ動く（ずっと動き続けるものはない）
   void idle(IdleMotion m, {Duration? hold}) => _state?._idleMotion(m, hold);
 
+  /// ふとした表情（Phase 6-8。[FaceWhims]）。いまの状態の顔の代わりに [d] のあいだ出す。
+  /// 歩く・座る・まばたきは そのまま。反応・ひとことが始まったら、すぐやめる
+  void whim(PetExpression x, Duration d) => _state?._whim(x, d);
+  void dropWhim() => _state?._dropWhim();
+
+  /// いま出している、ふとした表情（確認用）
+  PetExpression? get whimFace => _state?._whimX;
+
   /// 小さなしぐさ（Phase 6-6）。1 回だけ
   void gesture(PetGesture g) => _state?._gesture(g);
 
@@ -150,6 +159,28 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   /// しばらく出す表情（なでたときの反応）
   PetExpression? _moodX;
   Timer? _moodEnd;
+
+  /// ふとした表情（いまの状態の顔と入れ替える。一時的な反応より弱い）
+  PetExpression? _whimX;
+  Timer? _whimEnd;
+
+  /// いまの顔のもとになる気持ち
+  PetExpression get _mind => _whimX ?? widget.expression;
+
+  void _whim(PetExpression x, Duration d) {
+    if (!mounted || _asleep || _moodX != null || _happyBoost) return;
+    // 絵も、近い気持ちの絵もないすがたでは、何もしない
+    if (!_has(x) && !x.fallbacks.any(_has)) return;
+    _whimEnd?.cancel();
+    setState(() => _whimX = x);
+    _whimEnd = Timer(d, _dropWhim);
+  }
+
+  void _dropWhim() {
+    _whimEnd?.cancel();
+    if (_whimX == null || !mounted) return;
+    setState(() => _whimX = null);
+  }
 
   /// 食べおわったあとの反応（ほかの反応が始まったら取りやめる）
   Timer? _eatEnd;
@@ -207,6 +238,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   void _reset() {
     for (final t in [
       _moodEnd,
+      _whimEnd,
       _eatEnd,
       _yawnEnd,
       _boostEnd,
@@ -219,7 +251,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       c.value = 0;
     }
     _particles.clear();
-    _moodX = null;
+    _moodX = _whimX = null;
     _pendingJumps = 0;
     _happyBoost = _glow = _blink = _napping = false;
     _smile = true;
@@ -229,6 +261,12 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   void didUpdateWidget(LivelyPet old) {
     super.didUpdateWidget(old);
     if (old.pet.id != widget.pet.id) _reset();
+    // 状態が変わったら、前の状態のときの表情を残さない
+    if (old.expression != widget.expression ||
+        old.sleeping != widget.sleeping) {
+      _whimEnd?.cancel();
+      _whimX = null;
+    }
     widget.controller?._state = this;
     if (old.sleeping != widget.sleeping) _syncMotion();
   }
@@ -259,7 +297,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final r = _rand.nextDouble();
     final p = widget.pet;
     final pose = _poseNow;
-    if (pose != null && _merry(widget.expression)) {
+    if (pose != null && _whimX == null && _merry(widget.expression)) {
       // ごきげんで歩く・座る：笑った顔と、ふつうの顔を行き来する（2.8 秒より短くは変えない）
       if (_rand.nextBool()) return setState(() => _smile = !_smile);
     }
@@ -326,7 +364,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _eatEnd?.cancel();
     _yawnEnd?.cancel();
     _moodEnd?.cancel();
-    _moodX = null;
+    _whimEnd?.cancel();
+    _moodX = _whimX = null;
   }
 
   void _settle() {
@@ -504,6 +543,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   void _nap(Duration d) {
     if (!mounted) return;
     _wake();
+    _dropWhim();
     setState(() => _napping = true);
     _napEnd?.cancel();
     _napEnd = Timer(d, () {
@@ -513,6 +553,12 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
 
   void _gesture(PetGesture g) {
     if (!mounted || _reduced || _asleep) return;
+    // 困った顔のまま、はねない
+    if ((g == PetGesture.hop || g == PetGesture.sway) &&
+        _whimX != null &&
+        !_merry(_whimX!)) {
+      _dropWhim();
+    }
     _pose = g;
     _poseDir = _rand.nextBool() ? 1 : -1;
     _poseC
@@ -524,7 +570,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   /// 出しているときも同じ）。まばたきは、このときだけ
   bool get _plain {
     if (_asleep || _moodX != null || _happyBoost) return false;
-    final x = widget.expression;
+    final x = _mind;
     return x == PetExpression.normal ||
         !_has(x) && !x.fallbacks.any(_has) && _has(PetExpression.normal);
   }
@@ -532,9 +578,12 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   /// いまの状態の顔のまま、目を閉じた顔（まばたき・うとうと）。
   /// 眠い顔・困り顔のときに、ふつうの顔のまばたきをはさまない
   PetExpression get _closedFace {
-    final x = widget.expression;
+    final x = _mind;
     if (x == PetExpression.sleepy && _has(PetExpression.sleepy)) {
       return PetExpression.sleep;
+    }
+    if (x == PetExpression.sulky && _has(PetExpression.sulkyblink)) {
+      return PetExpression.sulkyblink;
     }
     final worried =
         x == PetExpression.troubled ||
@@ -548,10 +597,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   /// いまの状態の顔（ごきげん・満腹の笑顔など）のときは使う：笑った立ち絵のまま横へすべらせない
   bool get _posable => !_asleep && _moodX == null && !_happyBoost;
 
-  static bool _merry(PetExpression x) =>
-      x == PetExpression.happy ||
-      x == PetExpression.satisfied ||
-      x == PetExpression.delighted;
+  static bool _merry(PetExpression x) => FaceWhims.isMerry(x);
 
   /// いまの体の形（歩き・座り）。その絵がない・立っているときは null
   PetPose? get _poseNow {
@@ -580,13 +626,13 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final pose = _poseNow;
     if (pose == null) return _expression;
     if (!_posable) return pose.wearing(_expression, _has) ?? _expression;
-    final state = widget.expression;
+    final state = _mind;
     final face = _blink
         ? _closedFace
         : _merry(state)
-        ? (_smile ? state : PetExpression.normal)
-        // ふつうの機嫌でも、走りまわっている間は楽しそうに
-        : state == PetExpression.normal && widget.actor!.running
+        ? (_smile || _whimX != null ? state : PetExpression.normal)
+        // ふつうの機嫌でも、走りまわっている間は楽しそうに（ふとした困り顔のまま走らない）
+        : widget.expression == PetExpression.normal && widget.actor!.running
         ? PetExpression.happy
         : state;
     // 目を閉じた絵がない形（眠い顔で歩くなど）では、いまの顔のまま
@@ -626,6 +672,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _ambient?.cancel();
     _boostEnd?.cancel();
     _moodEnd?.cancel();
+    _whimEnd?.cancel();
     _eatEnd?.cancel();
     _yawnEnd?.cancel();
     _napEnd?.cancel();
@@ -644,8 +691,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (_asleep) return PetExpression.sleep;
     if (_moodX != null) return _moodX!;
     if (_happyBoost) return PetExpression.happy;
-    if (_blink) return _has(_closedFace) ? _closedFace : widget.expression;
-    return widget.expression;
+    if (_blink) return _has(_closedFace) ? _closedFace : _mind;
+    return _mind;
   }
 
   /// 先読みしたすがた（同じすがたでは、くり返さない）

@@ -503,7 +503,12 @@ class IdleTalk {
         final f = c.favoriteFood;
         if (f == null) return const [];
         return [
-          for (final l in IdleLines.forContext(c, t)) l.replaceAll('{food}', f),
+          for (final l in IdleLines.forContext(c, t))
+            // 元気のないときは、はしゃいだ言い方にしない
+            (MoodManner.of(c.mood).lively || c.mood == PetMood.stuffed
+                    ? l
+                    : l.replaceAll('、だいすき！ また ', '、また '))
+                .replaceAll('{food}', f),
         ];
       case IdleTopic.resident:
         return [

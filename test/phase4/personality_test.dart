@@ -255,6 +255,8 @@ void main() {
         PetExpression.troubled,
         PetExpression.angry,
         PetExpression.shy,
+        PetExpression.smile,
+        PetExpression.sulky,
       ]) {
         expect(
           PetAssetCatalog.fileName('sanpodori', GrowthStage.baby, null, x),
@@ -266,6 +268,13 @@ void main() {
       // 怒り顔の絵がない子は、ふつうの顔（笑った口）ではなく困り顔
       expect(PetExpression.angry.fallbacks.first, PetExpression.troubled);
       expect(PetExpression.hungry.fallbacks, [PetExpression.troubled]);
+      expect(PetExpression.smile.fallbacks, [PetExpression.happy]);
+      // 不満の絵がなければ困り顔。怒り顔（より強い気持ち）にはしない
+      expect(PetExpression.sulky.fallbacks.first, PetExpression.troubled);
+      expect(
+        PetExpression.sulky.fallbacks,
+        isNot(contains(PetExpression.angry)),
+      );
       expect(PatReaction.reluctant.expression, PetExpression.troubled);
       expect(PatReaction.angry.expression, PetExpression.angry);
       expect(PatReaction.troubled.expression, PetExpression.troubled);

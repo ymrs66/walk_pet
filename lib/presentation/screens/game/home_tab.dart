@@ -25,7 +25,6 @@ import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/mood.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../../domain/pets/pet_care.dart';
-import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/satiety.dart';
 import '../../../domain/pets/scene.dart';
 import '../../../domain/pets/pet_lines.dart';
@@ -464,6 +463,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       // 読み上げを使っているときは、セリフを長めに
       slow: MediaQuery.of(context).accessibleNavigation,
     );
+    // ふとした表情は、ひとこと・反応にゆずる
+    if (ok) _pet.dropWhim();
     if (ok && scene.line.isNotEmpty) _holdIdle(const Duration(seconds: 6));
     return ok;
   }
@@ -726,11 +727,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         (emotion == PetEmotion.happy &&
                 (mood == PetMood.good || mood == PetMood.normal)
             ? PetExpression.happy
-            : SceneRules.face(
-                mood,
-                ref.watch(devPersonalityActiveProvider) ??
-                    Personalities.of(g.speciesId),
-              ));
+            : mood.expression);
     // 大よろこび（食材・おみやげをもらった。ホームが前面のときに 1 回）
     final joy = ref.watch(petJoyProvider);
     // 広告・ダイアログ・進化の間と、食べている最中は待つ（見えない所で終わらせない）
@@ -980,6 +977,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                                         phase: phase,
                                         active: alive,
                                         canAct: _canAct,
+                                        // ひとこと・反応の間は、ふとした表情をはさまない
+                                        quiet: () => _scene.now == null,
                                         mood: mood,
                                         busy: () =>
                                             _scene.rank == SceneRank.eating,

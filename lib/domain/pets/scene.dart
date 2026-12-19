@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 
+import 'face_whim.dart';
 import 'home_life.dart';
 import 'idle_talk.dart';
 import 'mood.dart';
-import 'personality.dart';
 import 'pet_assets.dart';
 import 'pet_lines.dart';
 
@@ -84,12 +84,6 @@ class SceneRules {
   /// [now] の途中に [next] を始めてよいか。同じ強さなら新しいほう。食べている最中だけは待つ
   static bool canReplace(SceneRank? now, SceneRank next) =>
       now == null || now != SceneRank.eating && next.index <= now.index;
-
-  /// いまの状態の表情。怒らない性格の子は、すねても困り顔（怒った顔にしない）
-  static PetExpression face(PetMood m, Personality p) =>
-      m == PetMood.sulking && Personalities.profile(p).angerMargin == null
-      ? PetExpression.troubled
-      : m.expression;
 
   /// 状態のひとことに添える記号（顔の絵がまだなくても、気持ちが伝わるように）
   static String? symbol(PetMood m) => switch (m) {
@@ -334,6 +328,16 @@ class SceneCheck {
     if (mood == PetMood.stuffed && s == LineSense.hungry) return '満腹なのに食べたがる';
     if (mood != PetMood.stuffed && s == LineSense.full) return '満腹でないのに満腹のことば';
     if (mood == PetMood.hungry && s == LineSense.full) return '空腹なのに満腹のことば';
+    return null;
+  }
+
+  /// 機嫌と顔の矛盾（なければ null）。[face]：歩き・座りの絵は、もとの顔にもどして渡す
+  static String? faceConflict(PetMood mood, PetExpression face) {
+    final warm = MoodManner.of(mood).warm;
+    if (!warm && FaceWhims.isMerry(face)) return '$moodなのに笑っている';
+    if (warm && (face == PetExpression.sulky || face == PetExpression.angry)) {
+      return '$moodなのに怒っている';
+    }
     return null;
   }
 

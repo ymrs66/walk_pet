@@ -295,6 +295,50 @@ class PetArt(unittest.TestCase):
         self.run_("faces")
         self.assertEqual((a.problems(), len(self.files())), ([], 11))
 
+    def test_smile_and_sulky(self):
+        """笑顔・不満・怒り（報告書 130）：歩き・座りにも移る。体・輪郭・ほおは変わらない"""
+        import numpy as np
+
+        n = "sanpodori__child__base__"
+        front, side = [(225, 228), (250, 205), (275, 228)], [(296, 228), (308, 212), (326, 228)]
+        low = [(225, 308), (250, 285), (275, 308)]
+        opened = [(202, 214, 14, 15), (297, 214, 14, 15)]
+        walk = [(274, 216, 15, 15), (346, 210, 7, 12)]
+        dark = (60, 40, 30, 255)
+        arts = {
+            "normal": self.face_art(front, opened),
+            "smile": self.face_art(front, [(202, 210, 19, 5), (297, 210, 19, 5)]),
+            "sulky": self.face_art(front, [(202, 219, 14, 10), (297, 219, 14, 10)]),
+            "angry": self.face_art(front, opened),
+            "sleep": self.face_art(front, [(202, 214, 18, 4), (297, 214, 18, 4)]),
+            "walk": self.face_art(side, walk, edge=362),
+            "walk2": self.face_art(side, walk, edge=362),
+            "sit": self.face_art(low, [(200, 295, 15, 16), (299, 295, 15, 16)]),
+        }
+        arts["walk2"].putpixel((250, 420), (1, 2, 3, 255))
+        for x in (202, 297):
+            ImageDraw.Draw(arts["sulky"]).line((x - 20, 194, x + 20, 194), fill=dark, width=4)  # 目からはなれた まゆ
+            s = 1 if x < 250 else -1
+            ImageDraw.Draw(arts["angry"]).line((x - 16 * s, 188, x + 16 * s, 198), fill=dark, width=5)
+        for x, im in arts.items():
+            im.save(self.src / f"{n}{x}.png")
+        code, out = self.run_("import", self.src)
+        made = {p.stem.split("__")[-1] for p in a.FINAL.glob("*.webp")} - set(arts)
+        self.assertEqual(code, 0, out)
+        for pose in ("walk", "walk2", "sit"):
+            self.assertLessEqual({pose + x for x in ("smile", "sulky", "angry")}, made)
+        self.assertLessEqual({"sulkyblink", "sitsulkyblink"}, made)
+        self.assertNotIn("sitdelighted", made, "もとの絵がない物は作らない")
+        self.assertEqual(a.problems(), [])
+        px = lambda x: np.array(Image.open(a.FINAL / f"{n}{x}.webp").convert("RGBA")).astype(int)
+        for x in ("smile", "sulky", "angry", "sulkyblink"):
+            self.assertTrue((px("normal")[..., 3] == px(x)[..., 3]).all(), "輪郭は変わらない")
+            self.assertEqual(np.abs(px("normal") - px(x))[270:].max(), 0, "体は変わらない")
+        self.assertGreater(px("walksmile")[222, 274, :3].sum(), 450, "もとの目は消えている")
+        blink = px("sulkyblink")
+        self.assertLess(blink[194, 202, :3].sum(), 300, "まばたきしても、まゆは残る")
+        self.assertGreater(blink[226, 202, :3].sum(), 450, "開いた目は消えている")
+
     def test_blink_needs_normal(self):
         self.figure(eye="closed").resize((512, 512)).save(self.src / "sanpodori__child__base__blink.png")
         code, text = self.run_("import", self.src)

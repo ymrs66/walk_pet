@@ -13,7 +13,12 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 CANVAS = 512
-FACE_ONLY = ("sleepy", "troubled", "angry")  # 顔だけをもらう絵（transplant）
+FACE_ONLY = ("sleepy", "troubled", "angry", "smile", "delighted", "sulky")  # 顔だけをもらう絵（transplant）
+LINES = ("smile",)  # 目が線だけの顔は、線だけを移す（色の差では移さない）
+# 歩き・座りへ移すときの、目のまわりの範囲：(くちばし側の幅, まゆと目の境め)。境めが None なら、まゆも目と一緒に移す
+MARKS = {"sulky": (25, -13), "angry": (25, None), "delighted": (20, -26)}
+TALL_BEAK = {"delighted": 10}  # 下へ長いくちばし（画素）
+DEEPER = {"delighted": 22}  # 口を大きくあけた顔は、あごの下までもらう（下へ広げる画素）
 
 
 @dataclass(frozen=True)
@@ -93,6 +98,9 @@ def eye_hole(a, cx, cy, rx, ry):
     if not inside:
         raise ValueError(f"目が見つからない（{cx}, {cy}）")
     eye = np.isin(n, inside)
+    if not eye.any(axis=1)[slice(*(np.where(eye.any(axis=1))[0][[0, -1]]))].all():
+        # はなれた まゆ（不満顔）は残して、目だけにする
+        eye = np.isin(n, [k for k in inside if yy[n == k].max() > cy])
     ys, xs = np.where(eye)
     # 目の中の白い光も消す（いちばん外の線の内側をうめる）
     solid = np.zeros_like(eye)
@@ -136,12 +144,12 @@ def _put_eye(a, line, k, cx, cy, kx, ky):
     a[..., :3] = a[..., :3] * (1 - m) + line * m
 
 
-def _put_marks(a, marks, ex, ey, cx, cy, kx, ky, left, rows):
+def _put_marks(a, marks, ex, ey, cx, cy, kx, ky, left, rows, inner=20):
     """目・まぶた・まゆ（色が何色もある部品）を重ねる。[marks]：顔の部品を消した絵との差"""
     h, w = a.shape[:2]
     yy, xx = np.mgrid[:h, :w]
     side = (ex - xx) if left else (xx - ex)
-    mine = (side < 30) & (side > -20) & (yy >= ey + rows[0]) & (yy < ey + rows[1])  # くちばしの側はせまく
+    mine = (side < 30) & (side > -inner) & (yy >= ey + rows[0]) & (yy < ey + rows[1])  # くちばしの側はせまく
     back = (1 / kx, 0, ex - cx / kx, 0, 1 / ky, ey - cy / ky)
     d = np.stack(
         [
@@ -184,20 +192,26 @@ def compose(recipe, arts, name):
     before = a.copy()
     rx, ry = recipe.eye
     src = _arr(arts[eyes])
-    skin = _arr(arts["normal"]) if eyes in FACE_ONLY else None
+    skin = _arr(arts["normal"]) if eyes in FACE_ONLY and eyes not in LINES else None
     for ex, ey in recipe.eyes if skin is not None else ():
         skin = _fill(skin, eye_hole(skin, ex, ey, rx, ry))
     if skin is not None and beak and pose.beak:
-        _put_beak(a, _arr(arts[beak]), recipe.beak, *pose.beak)  # 先に口。となりの目のふちを、ぼかさない
+        x0, y0, x1, y1 = recipe.beak
+        more = TALL_BEAK.get(beak, 0)
+        bx, by, k = pose.beak
+        _put_beak(a, _arr(arts[beak]), (x0, y0, x1, y1 + more), bx, by + more / 2 * k, k)  # 先に口。となりの目のふちを、ぼかさない
     for (ex, ey), (cx, cy, kx, ky) in zip(recipe.eyes, pose.eyes):
         a = _fill(a, eye_hole(a, cx, cy, round(rx * kx) + 2, round(ry * ky) + 2))
         at = cx + (pose.shift if kx < 1 else 0)
         if skin is not None:
             left = ex < CANVAS / 2
-            _put_marks(a, src - skin, ex, ey, at, cy, kx, ky, left, (-20, 24))
+            inner, brow = MARKS.get(eyes, (20, -20))
+            _put_marks(a, src - skin, ex, ey, at, cy, kx, ky, left, (-48 if brow is None else brow, 24), inner)
+            if brow is None:
+                continue
             # 横顔の奥のまゆは、輪郭にかからないように少し内側・下へ
             in_, low = (3, 3) if kx < 1 else (0, 0)
-            _put_marks(a, src - skin, ex, ey, at - in_, cy + low, kx, ky, left, (-48, -20))
+            _put_marks(a, src - skin, ex, ey, at - in_, cy + low, kx, ky, left, (-48, brow), inner)
         else:
             _put_eye(a, *eye_lines(src, ex, ey, rx, ry), at, cy, kx, ky)
     if skin is None and beak and pose.beak:
@@ -208,7 +222,7 @@ def compose(recipe, arts, name):
 
 
 def needs(recipe, name):
-    more = ("normal",) if recipe.make[name][1] in FACE_ONLY else ()  # 顔の部品だけを取り出すのに使う
+    more = ("normal",) if recipe.make[name][1] in FACE_ONLY and recipe.make[name][1] not in LINES else ()  # 顔の部品だけを取り出すのに使う
     return [x for x in dict.fromkeys(recipe.make[name] + more) if x]
 
 
@@ -221,7 +235,8 @@ def area(recipe, base):
     if pose.beak:
         x0, y0, x1, y1 = recipe.beak
         cx, cy, k = pose.beak
-        ys += [cy + (y1 - y0) / 2 * k + 3]
+        more = max((TALL_BEAK.get(m[2], 0) for m in recipe.make.values() if m[0] == base), default=0)
+        ys += [cy + ((y1 - y0) / 2 + more) * k + 3]
     return round(min(xs)), round(min(ys)), round(max(xs)), round(max(ys))
 
 
@@ -237,6 +252,8 @@ RECIPES = {
             "sittroubled": Pose(((200.5, 295, _SIT, _SIT), (299.5, 295, _SIT, _SIT))),
             "walk": Pose(((274, 216, 1, 1), (346, 210.5, 0.55, 1)), (317, 229, 0.88), shift=-1.5),
             "walk2": Pose(((274, 216, 1, 1), (346, 210.5, 0.55, 1)), (317, 229, 0.88), shift=-1.5),
+            "sulky": Pose(((202.5, 214.5, 1, 1), (297.5, 214.5, 1, 1))),
+            "sitsulky": Pose(((200.5, 295, _SIT, _SIT), (299.5, 295, _SIT, _SIT))),
             "sit": Pose(((200.5, 295, _SIT, _SIT), (299.5, 295, _SIT, _SIT)), (250, 310, _SIT)),
         },
         make={
@@ -256,6 +273,18 @@ RECIPES = {
             "sittroubled": ("sit", "troubled", "troubled"),
             "troubledblink": ("troubled", "sleep", None),
             "sittroubledblink": ("sittroubled", "sleep", None),
+            "walksmile": ("walk", "smile", None),
+            "walk2smile": ("walk2", "smile", None),
+            "sitsmile": ("sit", "smile", None),
+            "walksulky": ("walk", "sulky", "sulky"),
+            "walk2sulky": ("walk2", "sulky", "sulky"),
+            "sitsulky": ("sit", "sulky", "sulky"),
+            "walkangry": ("walk", "angry", "angry"),
+            "walk2angry": ("walk2", "angry", "angry"),
+            "sitangry": ("sit", "angry", "angry"),
+            "sitdelighted": ("sit", "delighted", "delighted"),
+            "sulkyblink": ("sulky", "sleep", None),
+            "sitsulkyblink": ("sitsulky", "sleep", None),
         },
     )
 }
@@ -330,9 +359,9 @@ def soften(look, art):
     return Image.fromarray(np.clip(out.round(), 0, 255).astype(np.uint8))
 
 
-def face_box(look):
+def face_box(look, expression=None):
     l, r, y, up, down = FACES[look]
-    return l - 34, y - up, r + 34, y + down
+    return l - 34, y - up, r + 34, y + down + DEEPER.get(expression, 0)
 
 
 def _blur(v, r):
@@ -343,14 +372,26 @@ def _blur(v, r):
     return v
 
 
-def transplant(look, normal, art):
+# 肉ひげのある すがた：大きくあけた くちばしだけをもらう（まん中からの幅・下の端・ここより下だけ）
+WATTLE = {"sanpodori/adult/genki": (25, 221, 198)}
+BILL_SAME = 260  # くちばしの色のちがいが、この画素数までなら「閉じたまま」
+
+
+def _solid(mask):
+    """囲まれた穴（開いた口の中など）をうめる"""
+    ids = _parts(~mask)
+    rim = np.unique(np.concatenate([ids[0], ids[-1], ids[:, 0], ids[:, -1]]))
+    return mask | (ids > 0) & ~np.isin(ids, rim)
+
+
+def transplant(look, normal, art, expression=None):
     """[art]（同じすがたの、ほかの表情の絵）の目・まゆ・口だけを [normal] に移す。
     生成した絵は体の線や色がわずかにちがうので、顔の部品のほかは normal をそのまま使う"""
     n, e = _arr(normal), _arr(art)
     if n.shape != e.shape:
         raise ValueError("大きさがちがう")
     h, w = n.shape[:2]
-    x0, y0, x1, y1 = face_box(look)
+    x0, y0, x1, y1 = face_box(look, expression)
     box = np.zeros((h, w), bool)
     box[y0:y1, x0:x1] = True
     parts = np.zeros((h, w), bool)
@@ -363,6 +404,9 @@ def transplant(look, normal, art):
     # まぶたの色・くちばし：線ではないが、はっきり変わった所。細い線のずれは数えない
     # 目の中の白い光もふくめる
     parts = np.array(Image.fromarray((parts * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(13)).filter(ImageFilter.MinFilter(13))) > 0
+    later = expression in ("smile", "delighted", "sulky", "angry")  # 報告書 130 で足した分の細かい決まり
+    if later:
+        parts = _solid(parts & box)
     tint = _tint(n, e, box, parts)
     core = np.abs(tint).max(2) > 22
     core = np.array(Image.fromarray((core * 255).astype(np.uint8)).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(3))) > 0
@@ -373,11 +417,28 @@ def transplant(look, normal, art):
             bill |= (a[..., 0] > 190) & (a[..., 1] > 115) & (a[..., 1] < 192) & (a[..., 2] < 112)
         l, r, y, _, _ = FACES[look]
         bill[:, : (l + r) // 2 - 32] = bill[:, (l + r) // 2 + 32 :] = False
-        if (core & bill).sum() > 150:
+        if later:
+            # ほおは、もとのまま（位置のわずかなずれで、ふちが欠けるのを防ぐ）
+            side = np.ones_like(box)
+            side[:, (l + r) // 2 - 32 : (l + r) // 2 + 32] = False
+            side[: y + 8] = False  # まゆ・まぶたは別
+            for a in (n, e):
+                core &= ~(_grow((a[..., 0] > 225) & (a[..., 0] - a[..., 1] > 28) & (a[..., 2] > 112), 4) & side)
+            # くちばしがほぼ同じなら、触らない（下のふちに、あとを残さない）
+            if (core & bill).sum() <= BILL_SAME:
+                core &= ~_grow(bill, 2)
+                parts &= ~_grow(bill, 2)
+            else:
+                core |= _solid(bill & box)
+        elif (core & bill).sum() > 150:
             core |= bill
     else:
         core[:] = False  # 線のほかに変わる部品はない（帽子の影のふちのずれを拾わない）
     core = (core | parts) & box & ~_grow(outline, 1)
+    if expression == "delighted" and look in WATTLE:
+        wide, low, top = WATTLE[look]
+        yy, xx = np.mgrid[:h, :w]
+        core &= (yy <= top) | (np.abs(xx - (FACES[look][0] + FACES[look][1]) / 2) <= wide - (yy - top)) & (yy <= low)
     if not parts.any():
         raise ValueError("目・口が見つからない")
     mask = _grow(core, 3) & box & ~_grow(outline, 1) & (n[..., 3] == 255) & (e[..., 3] == 255)

@@ -147,7 +147,8 @@ void main() {
       );
       expect(after(5), PetMood.sulking);
       expect(after(61), isNot(PetMood.sulking));
-      expect(PetMood.sulking.expression, PetExpression.angry);
+      // 怒り顔は、すねている間に ときどき（Phase 6-8）
+      expect(PetMood.sulking.expression, PetExpression.sulky);
     });
   });
 

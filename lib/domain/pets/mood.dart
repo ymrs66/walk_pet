@@ -29,12 +29,11 @@ enum PetMood {
   /// 絵がない表情は、近い表情か normal で代わりに出る（[PetExpression.fallbacks]）
   PetExpression get expression => switch (this) {
     great => PetExpression.happy,
-    grumpy => PetExpression.troubled,
     hungry => PetExpression.hungry,
-    sulking => PetExpression.angry,
+    // 怒り顔は、すねている間にときどき（[FaceWhims]）
+    sulking || crabby || grumpy => PetExpression.sulky,
     asleep => PetExpression.sleep,
     sleepy || waking => PetExpression.sleepy,
-    crabby => PetExpression.troubled,
     stuffed => PetExpression.satisfied,
     good || normal || egg => PetExpression.normal,
   };

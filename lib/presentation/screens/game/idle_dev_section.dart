@@ -8,6 +8,7 @@ import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/day_background.dart';
+import '../../../domain/pets/face_whim.dart';
 import '../../../domain/pets/home_life.dart';
 import '../../widgets/pet2/home_stage.dart';
 import 'idle_behavior.dart';
@@ -118,6 +119,8 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
               for (final p in VisitPlay.values) ('来る:${p.name}', p),
               for (final m in HomeMove.values) (m.name, m),
               for (final x in PetGesture.values) (x.name, x),
+              for (final x in FaceWhim.values)
+                if (x != FaceWhim.stay) ('顔:${x.name}', x),
             ])
               ActionChip(
                 key: Key('dev-life-$label'),
@@ -125,9 +128,7 @@ class _IdleDevSectionState extends ConsumerState<IdleDevSection> {
                 label: Text(label, style: const TextStyle(fontSize: 11)),
                 onPressed: () => ref
                     .read(homeLifeDevProvider.notifier)
-                    .update(
-                      (r) => HomeLifeDevRequest((r?.seq ?? 0) + 1, what),
-                    ),
+                    .update((r) => HomeLifeDevRequest((r?.seq ?? 0) + 1, what)),
               ),
           ],
         ),

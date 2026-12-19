@@ -54,7 +54,25 @@ enum PetExpression {
   walk2troubled,
   sittroubled,
   troubledblink,
-  sittroubledblink;
+  sittroubledblink,
+
+  /// 不満・すねる（Phase 6-8・報告書130）
+  sulky,
+
+  /// にこにこ（口を閉じた、おだやかな笑顔）と、歩き・座りに合わせた絵（報告書129・130）
+  smile,
+  walksmile,
+  walk2smile,
+  sitsmile,
+  sitdelighted,
+  walksulky,
+  walk2sulky,
+  sitsulky,
+  sulkyblink,
+  sitsulkyblink,
+  walkangry,
+  walk2angry,
+  sitangry;
 
   /// 画像がないときに代わりに使う表情（近い気持ちの順）
   List<PetExpression> get fallbacks => switch (this) {
@@ -66,17 +84,38 @@ enum PetExpression {
     angry => const [troubled, hungry],
     troubledblink => const [troubled],
     shy => const [happy],
+    smile => const [happy],
+    // 不満の絵がないすがたは、困り顔（怒り顔より、やわらかいほう）
+    sulky => const [troubled, hungry],
+    sulkyblink => const [sulky],
     satisfied => const [happy],
     // 目を閉じているほうが、ぱっちりした目より近い
     yawn => const [sleep],
-    walkhappy || walkblink || walksleepy || walktroubled => const [walk],
-    walk2happy || walk2blink || walk2sleepy || walk2troubled => const [walk2],
+    walkhappy ||
+    walkblink ||
+    walksleepy ||
+    walktroubled ||
+    walksmile ||
+    walksulky ||
+    walkangry => const [walk],
+    walk2happy ||
+    walk2blink ||
+    walk2sleepy ||
+    walk2troubled ||
+    walk2smile ||
+    walk2sulky ||
+    walk2angry => const [walk2],
     sithappy ||
     sitblink ||
     sityawn ||
     sitsleepy ||
     sittroubled ||
-    sittroubledblink => const [sit],
+    sittroubledblink ||
+    sitsmile ||
+    sitdelighted ||
+    sitsulky ||
+    sitsulkyblink ||
+    sitangry => const [sit],
     _ => const [],
   };
 }
@@ -88,12 +127,18 @@ enum PetPose {
     PetExpression.blink: PetExpression.walkblink,
     PetExpression.sleepy: PetExpression.walksleepy,
     PetExpression.troubled: PetExpression.walktroubled,
+    PetExpression.smile: PetExpression.walksmile,
+    PetExpression.sulky: PetExpression.walksulky,
+    PetExpression.angry: PetExpression.walkangry,
   }),
   walk2(PetExpression.walk2, {
     PetExpression.happy: PetExpression.walk2happy,
     PetExpression.blink: PetExpression.walk2blink,
     PetExpression.sleepy: PetExpression.walk2sleepy,
     PetExpression.troubled: PetExpression.walk2troubled,
+    PetExpression.smile: PetExpression.walk2smile,
+    PetExpression.sulky: PetExpression.walk2sulky,
+    PetExpression.angry: PetExpression.walk2angry,
   }),
   sit(PetExpression.sit, {
     PetExpression.happy: PetExpression.sithappy,
@@ -103,6 +148,11 @@ enum PetPose {
     PetExpression.sleepy: PetExpression.sitsleepy,
     PetExpression.troubled: PetExpression.sittroubled,
     PetExpression.troubledblink: PetExpression.sittroubledblink,
+    PetExpression.smile: PetExpression.sitsmile,
+    PetExpression.delighted: PetExpression.sitdelighted,
+    PetExpression.sulky: PetExpression.sitsulky,
+    PetExpression.sulkyblink: PetExpression.sitsulkyblink,
+    PetExpression.angry: PetExpression.sitangry,
   });
 
   const PetPose(this.plain, this._faces);
