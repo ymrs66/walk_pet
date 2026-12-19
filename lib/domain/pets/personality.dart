@@ -102,11 +102,12 @@ enum PatReaction {
 
   /// 表情（素材の表情 ID）
   PetExpression get expression => switch (this) {
-    wary || calm || reluctant => PetExpression.normal,
+    wary || calm => PetExpression.normal,
     shy => PetExpression.shy,
     happy => PetExpression.happy,
     delighted => PetExpression.delighted,
-    troubled => PetExpression.troubled,
+    // 戸惑い・困り：どちらも困り顔（強さは、記号と体の動きで分ける）
+    reluctant || troubled => PetExpression.troubled,
     angry => PetExpression.angry,
     asleep => PetExpression.sleep,
     drowsy => PetExpression.sleepy,

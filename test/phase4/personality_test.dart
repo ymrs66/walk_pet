@@ -47,10 +47,13 @@ void main() {
               sulkedToday: false,
             );
             // Phase 4f：警戒心が強い子は「出会ったばかり」のあいだ、なでても増えない（仕様の追加）
-            final noGain =
-                c.index < Personalities.profile(p).gainFrom.index;
+            final noGain = c.index < Personalities.profile(p).gainFrom.index;
             expect(o.gained, !noGain, reason: '${p.name} ${c.name} #$n');
-            expect(o.reaction.negative, isFalse, reason: '${p.name} ${c.name} #$n');
+            expect(
+              o.reaction.negative,
+              isFalse,
+              reason: '${p.name} ${c.name} #$n',
+            );
           }
         }
       }
@@ -202,7 +205,11 @@ void main() {
         sulkedToday: false,
       );
       expect(o(Personality.wary, 0).gained, isFalse);
-      expect(o(Personality.wary, 0).reaction.negative, isFalse, reason: '嫌がってはいない');
+      expect(
+        o(Personality.wary, 0).reaction.negative,
+        isFalse,
+        reason: '嫌がってはいない',
+      );
       expect(o(Personality.wary, 5).gained, isTrue);
       for (final id in ['sanpodori', 'ashipo', 'arukinoko']) {
         expect(o(Personalities.of(id), 0).gained, isTrue, reason: id);
@@ -256,6 +263,10 @@ void main() {
       }
       expect(PetExpression.delighted.fallbacks, [PetExpression.happy]);
       expect(PetExpression.troubled.fallbacks, [PetExpression.hungry]);
+      // 怒り顔の絵がない子は、ふつうの顔（笑った口）ではなく困り顔
+      expect(PetExpression.angry.fallbacks.first, PetExpression.troubled);
+      expect(PetExpression.hungry.fallbacks, [PetExpression.troubled]);
+      expect(PatReaction.reluctant.expression, PetExpression.troubled);
       expect(PatReaction.angry.expression, PetExpression.angry);
       expect(PatReaction.troubled.expression, PetExpression.troubled);
     });

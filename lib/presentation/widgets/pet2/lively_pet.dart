@@ -264,14 +264,19 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       if (_rand.nextBool()) return setState(() => _smile = !_smile);
     }
     // まばたきは、ふつうの顔のときだけ（よろこび・眠そうな顔に開いた目の絵をはさまない）
+    final closed = _closedFace;
     final blinks = pose == null
-        ? _plain && _has(PetExpression.blink)
-        : _shown == pose.plain &&
-              pose.wearing(PetExpression.blink, _has) != null;
+        ? _posable &&
+              (closed == PetExpression.blink ? _plain : true) &&
+              _has(closed)
+        : pose.wearing(closed, _has) != null &&
+              (closed != PetExpression.blink || _shown == pose.plain);
     // 座ってじっとしているときは、少し多め
     if (r < (pose == PetPose.sit ? 0.65 : 0.45) && blinks) {
       setState(() => _blink = true);
-      Future.delayed(const Duration(milliseconds: 140), () {
+      // 眠いときは、まぶたが落ちるように、ゆっくり閉じる
+      final slow = closed == PetExpression.sleep;
+      Future.delayed(Duration(milliseconds: slow ? 900 : 140), () {
         if (mounted) setState(() => _blink = false);
       });
     } else if (widget.actor != null) {
@@ -412,8 +417,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         _cheer();
         _mood(PetExpression.delighted, long);
       case PatReaction.reluctant:
-        // 軽く嫌がる：すこし身を引く
-        _mood(PetExpression.normal, d);
+        // 軽く嫌がる：困った顔で、すこし身を引く
+        _mood(PetExpression.troubled, d);
         _tiltDir = 1;
         if (!_reduced) _tilt.forward(from: 0);
         _emit('💧', 1, const Color(0xFF6FA8DC));
@@ -524,6 +529,21 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         !_has(x) && !x.fallbacks.any(_has) && _has(PetExpression.normal);
   }
 
+  /// いまの状態の顔のまま、目を閉じた顔（まばたき・うとうと）。
+  /// 眠い顔・困り顔のときに、ふつうの顔のまばたきをはさまない
+  PetExpression get _closedFace {
+    final x = widget.expression;
+    if (x == PetExpression.sleepy && _has(PetExpression.sleepy)) {
+      return PetExpression.sleep;
+    }
+    final worried =
+        x == PetExpression.troubled ||
+        !_has(x) && x.fallbacks.contains(PetExpression.troubled);
+    return worried && _has(PetExpression.troubled)
+        ? PetExpression.troubledblink
+        : PetExpression.blink;
+  }
+
   /// 歩き・座りの絵を使ってよいか。一時的な表情（なでた・食べた・あくび）や、眠っている間は使わない。
   /// いまの状態の顔（ごきげん・満腹の笑顔など）のときは使う：笑った立ち絵のまま横へすべらせない
   bool get _posable => !_asleep && _moodX == null && !_happyBoost;
@@ -562,14 +582,15 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (!_posable) return pose.wearing(_expression, _has) ?? _expression;
     final state = widget.expression;
     final face = _blink
-        ? PetExpression.blink
+        ? _closedFace
         : _merry(state)
         ? (_smile ? state : PetExpression.normal)
         // ふつうの機嫌でも、走りまわっている間は楽しそうに
         : state == PetExpression.normal && widget.actor!.running
         ? PetExpression.happy
         : state;
-    return pose.wearing(face, _has) ?? pose.plain;
+    // 目を閉じた絵がない形（眠い顔で歩くなど）では、いまの顔のまま
+    return pose.wearing(face, _has) ?? pose.wearing(state, _has) ?? pose.plain;
   }
 
   /// このすがたに、その絵があるか（毎コマ調べるので、覚えておく。build のたびに作り直す）
@@ -622,8 +643,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     // 閉じた目の絵がなければ、PetSprite が normal で代わりに出す
     if (_asleep) return PetExpression.sleep;
     if (_moodX != null) return _moodX!;
-    if (_blink) return PetExpression.blink;
     if (_happyBoost) return PetExpression.happy;
+    if (_blink) return _has(_closedFace) ? _closedFace : widget.expression;
     return widget.expression;
   }
 

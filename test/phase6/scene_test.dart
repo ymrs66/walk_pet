@@ -42,6 +42,8 @@ const _closed = {
   PetExpression.sitblink,
   PetExpression.walkblink,
   PetExpression.walk2blink,
+  PetExpression.troubledblink,
+  PetExpression.sittroubledblink,
 };
 const _walks = {
   PetExpression.walk,
@@ -50,12 +52,47 @@ const _walks = {
   PetExpression.walk2happy,
   PetExpression.walkblink,
   PetExpression.walk2blink,
+  PetExpression.walksleepy,
+  PetExpression.walk2sleepy,
+  PetExpression.walktroubled,
+  PetExpression.walk2troubled,
+};
+
+/// 届いた顔と、それを歩き・座りに合わせた絵（段階3）
+const _faces3 = {
+  PetExpression.sleepy,
+  PetExpression.troubled,
+  PetExpression.sitsleepy,
+  PetExpression.sittroubled,
+  PetExpression.troubledblink,
+  PetExpression.sittroubledblink,
+};
+
+/// 口が笑った、ふつうの顔（元気のない状態では出さない）
+const _plain = {
+  PetExpression.normal,
+  PetExpression.walk,
+  PetExpression.walk2,
+  PetExpression.sit,
+  PetExpression.blink,
+  PetExpression.walkblink,
+  PetExpression.walk2blink,
 };
 const _smiles = {
   PetExpression.happy,
   PetExpression.walkhappy,
   PetExpression.walk2happy,
   PetExpression.sithappy,
+};
+
+/// 元気のない状態の顔（わかどりは、すねても怒らず困り顔）
+const _faceOf = {
+  PetMood.hungry: PetExpression.troubled,
+  PetMood.grumpy: PetExpression.troubled,
+  PetMood.crabby: PetExpression.troubled,
+  PetMood.sulking: PetExpression.troubled,
+  PetMood.sleepy: PetExpression.sleepy,
+  PetMood.waking: PetExpression.sleepy,
 };
 
 final _moods = PetMood.values.where((m) => m != PetMood.egg).toList();
@@ -368,6 +405,7 @@ void main() {
         PetExpression.sithappy,
         PetExpression.sitblink,
         PetExpression.sityawn,
+        ..._faces3,
       })
         PetAssetEntry(
           file: 'x/${x.name}.webp',
@@ -487,10 +525,15 @@ void main() {
         c.read(idleFastProvider.notifier).state = true;
         await run(t, 7); // 前の状態の反応が終わる
         final bad = <String>{};
+        final got = <PetExpression>{};
         var talk = 0.0, longest = 0.0, shortage = 0, steps = 0;
         var last = stage(t).controller.actor.u, before = line(t);
-        const n = 1500;
-        for (var i = 0; i < n; i++) {
+        // 150 秒。めったに歩かない状態（満腹・ねおき）は、歩くところを見るまで（長くて 10 分）
+        for (
+          var i = 0;
+          i < 1500 || m != PetMood.asleep && steps <= 20 && i < 6000;
+          i++
+        ) {
           await t.pump(const Duration(milliseconds: 100));
           final a = stage(t).controller.actor;
           final x = face(t);
@@ -521,6 +564,11 @@ void main() {
           if (_smiles.contains(x) && SceneCheck.sense(l) == LineSense.cross) {
             bad.add('笑って「$l」');
           }
+          // 空腹・不機嫌・眠い・すねている：いつもの顔にもどらない
+          if (_faceOf[m] != null && _plain.contains(x)) {
+            bad.add('${m.name}なのに ふつうの顔：${x.name}');
+          }
+          got.add(x);
           talk = l.isNotEmpty && l == before ? talk + 0.1 : 0;
           before = l;
           longest = max(longest, talk);
@@ -538,23 +586,23 @@ void main() {
           }
         }
         expect(bad, isEmpty, reason: m.name);
+        if (_faceOf[m] case final f?) {
+          expect(
+            got,
+            contains(m == PetMood.hungry ? PetExpression.hungry : f),
+            reason: m.name,
+          );
+          expect(
+            got.any((x) => _walks.contains(x) && x.name.endsWith(f.name)),
+            isTrue,
+            reason: '${m.name}：歩いている間も、その顔 $got',
+          );
+        }
         expect(longest, lessThanOrEqualTo(6.2), reason: '古いセリフが残らない');
         m == PetMood.asleep
             ? expect(steps, 0)
             : expect(steps, greaterThan(20), reason: '単調にならない（歩く）');
-        // 見た目の課題（絵が足りない）は、失敗にせず、どの機嫌かだけ決めておく
-        expect(
-          shortage > 0,
-          {
-            PetMood.hungry,
-            PetMood.grumpy,
-            PetMood.sleepy,
-            PetMood.waking,
-            PetMood.crabby,
-            PetMood.sulking,
-          }.contains(m),
-          reason: '絵が届いたら、ここを直す',
-        );
+        expect(shortage, 0, reason: '絵がそろったので、代わりの顔は出ない（段階3）');
         await close(t);
       });
     }

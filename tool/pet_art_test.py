@@ -211,6 +211,41 @@ class PetArt(unittest.TestCase):
             d.ellipse((238, 232, 262, 256), fill=(180, 50, 40, 255))
         return im
 
+    def test_face_only(self):
+        """眠い顔・困り顔・怒り顔：顔の部品だけをもらい、体・輪郭・肌の色は normal のまま"""
+        import numpy as np
+
+        n = "sanpodori__child__base__"
+        front = [(225, 228), (250, 205), (275, 228)]
+        normal = self.face_art(front, [(202, 214, 14, 15), (297, 214, 14, 15)])
+        art = self.face_art([(225, 224), (250, 205), (275, 224), (250, 240)], [(202, 219, 14, 10), (297, 219, 14, 10)])
+        d = ImageDraw.Draw(art)
+        for x in (202, 297):
+            d.line((x - 20, 209, x + 20, 209), fill=(60, 40, 30, 255), width=3)
+        # 生成した絵は、色と輪郭がわずかにちがう
+        px = np.array(art)
+        px[..., 2] = np.clip(px[..., 2].astype(int) + 12 * (px[..., 2] > 100), 0, 255)
+        art = Image.fromarray(np.roll(px, 1, axis=1))
+        art.save(self.src / f"{n}sleepy.png")
+        self.assertIn("同じすがたの normal がない", self.run_("import", self.src)[1])
+        normal.save(self.src / f"{n}normal.png")
+        code, out = self.run_("import", self.src)
+        self.assertEqual((code, len(self.files())), (0, 2), out)
+        self.assertEqual(a.problems(), [])
+        p = {x: np.array(Image.open(a.FINAL / f"{n}{x}.webp").convert("RGBA")).astype(int) for x in ("normal", "sleepy")}
+        self.assertTrue((p["normal"][..., 3] == p["sleepy"][..., 3]).all(), "輪郭は変わらない")
+        diff = np.abs(p["normal"] - p["sleepy"]).max(2)
+        self.assertEqual(diff[270:].max(), 0, "体は 1 画素も変わらない")
+        self.assertGreater(p["sleepy"][202, 202, :3].sum(), 450, "もとの目の上半分は消えている")
+        self.assertLess(p["sleepy"][220, 202, :3].sum(), 250, "新しい目がある")
+        self.assertLess(diff[190:194, 240:260].max(), 6, "肌の色は normal に合わせる")
+        # 体まで変わった絵を、こっそり入れても見つける
+        bad = Image.open(a.FINAL / f"{n}sleepy.webp").convert("RGBA")
+        bad.putpixel((250, 400), (1, 2, 3, 255))
+        data = a.encode(bad, lossless=True)
+        (a.FINAL / f"{n}sleepy.webp").write_bytes(data)
+        self.assertTrue(any("顔のほかが normal とちがう" in x for x in a.problems()))
+
     def test_faces(self):
         import numpy as np
 

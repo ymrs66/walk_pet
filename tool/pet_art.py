@@ -49,7 +49,7 @@ FOOT, MAX_W, MAX_H, FOOT_TOL, SIZE_TOL, ALPHA_MIN = 0.12, 0.86, 0.80, 0.03, 0.02
 QUALITY = 90
 EXPRESSIONS = "normal happy delighted eat sleep sleepy angry troubled shy hungry satisfied surprised".split()
 MOTION = ["walk", "walk2", "sit"]  # 体の形が変わる絵（Phase 6-6d。報告書 124）。足もとを 1 枚ずつ normal にそろえる
-MADE = "yawn walkhappy walk2happy walkblink walk2blink sithappy sitblink sityawn".split()  # 取り込みのときに合成する（描かない）
+MADE = "yawn walkhappy walk2happy walkblink walk2blink sithappy sitblink sityawn walksleepy walk2sleepy sitsleepy walktroubled walk2troubled sittroubled troubledblink sittroubledblink".split()  # 取り込みのときに合成する（描かない）
 OPTIONAL = ["blink", *MOTION, *MADE]
 FORMS = ["fairy", "werewolf", "dwarf"]  # ゆめのすがた
 FIRST = ["sanpodori", "ashipo", "arukinoko"]  # 公開までに正式素材にする種族
@@ -455,6 +455,18 @@ def take(folder, write, replace):
                 bad += 1
                 print(f"  NG    {p.name}：{e}")
                 continue
+        elif face_only(s):
+            # 顔の部品だけを、アプリに入っている normal（変換ずみ）に移す。体・輪郭は normal と 1 画素も変わらない
+            n = fresh.get(s.look) or ((FINAL / f"{stem_of(s, 'normal')}.webp").read_bytes() if (FINAL / f"{stem_of(s, 'normal')}.webp").exists() else None)
+            try:
+                if n is None:
+                    raise ValueError("同じすがたの normal がない")
+                art = pet_face.soften(s.look, look.image) if s.expression == "sleepy" else look.image
+                out = encode(pet_face.transplant(s.look, Image.open(io.BytesIO(n)).convert("RGBA"), art), lossless=True)
+            except ValueError as e:
+                bad += 1
+                print(f"  NG    {p.name}：{e}")
+                continue
         else:
             out = encode(look.image)
         if s.expression == "normal":
@@ -483,6 +495,11 @@ def take(folder, write, replace):
         if "normal" not in xs:
             print(f"  注意  {look}：normal がまだないので、アプリではまだ仮素材のまま（届いている：{' '.join(sorted(xs))}）")
     return 1 if bad else 0
+
+
+def face_only(s):
+    """顔だけをもらう絵か（眠い顔・困り顔・怒り顔。顔の場所を登録したすがただけ）"""
+    return s.expression in pet_face.FACE_ONLY and s.look in pet_face.FACES
 
 
 def faces():
@@ -555,6 +572,13 @@ def problems():
             n, b = (np.array(Image.open(q).convert("RGBA")) for q in (FINAL / f"{stem_of(s, 'normal')}.webp", p))
             if n.shape != b.shape or (n[..., 3] != b[..., 3]).any() or (n != b).any(2).mean() > 0.03:
                 out.append(f"{name}：目のほかが normal とちがう（blink を import しなおす）")
+        if s and face_only(s) and p.exists() and (FINAL / f"{stem_of(s, 'normal')}.webp").exists():
+            n, b = (np.array(Image.open(q).convert("RGBA")) for q in (FINAL / f"{stem_of(s, 'normal')}.webp", p))
+            x0, y0, x1, y1 = pet_face.face_box(s.look)
+            differ = (n != b).any(2)
+            differ[y0:y1, x0:x1] = False
+            if differ.any() or (n[..., 3] != b[..., 3]).any():
+                out.append(f"{name}：顔のほかが normal とちがう（{s.expression} を import --replace でやり直す）")
         if s and s.expression in MADE and p.exists():
             out += [f"{name}：{x}" for x in face_problems(s, e)]
         if s and s.expression in ("walk", "walk2"):

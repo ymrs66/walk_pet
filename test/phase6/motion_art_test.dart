@@ -58,6 +58,20 @@ const _made = [
   PetExpression.sitblink,
   PetExpression.sityawn,
 ];
+
+/// 眠い顔・困り顔と、歩き・座りに合わせた絵（段階3）
+const _moody = [
+  PetExpression.sleepy,
+  PetExpression.troubled,
+  PetExpression.walksleepy,
+  PetExpression.walk2sleepy,
+  PetExpression.sitsleepy,
+  PetExpression.walktroubled,
+  PetExpression.walk2troubled,
+  PetExpression.sittroubled,
+  PetExpression.troubledblink,
+  PetExpression.sittroubledblink,
+];
 const _moving = {PetExpression.walk, PetExpression.walk2, PetExpression.sit};
 
 void main() {
@@ -177,16 +191,20 @@ void main() {
       );
       for (final x in p) {
         expect(x.wearing(PetExpression.normal, all), x.plain);
-        // 合う絵がない気持ちは、うその顔をせず「ない」と答える
+        // 空腹・怒りは、困り顔の絵で
         for (final f in [
           PetExpression.troubled,
-          PetExpression.angry,
           PetExpression.hungry,
-          PetExpression.sleepy,
-          PetExpression.eat,
+          PetExpression.angry,
         ]) {
-          expect(x.wearing(f, all), isNull, reason: '$x $f');
+          expect(x.wearing(f, all)!.name, '${x.name}troubled');
         }
+        expect(x.wearing(PetExpression.sleepy, all)!.name, '${x.name}sleepy');
+        // 合う絵がない気持ちは、うその顔をせず「ない」と答える
+        expect(x.wearing(PetExpression.eat, all), isNull, reason: '$x');
+        bool before(PetExpression f) => !_moody.contains(f);
+        expect(x.wearing(PetExpression.sleepy, before), isNull);
+        expect(x.wearing(PetExpression.hungry, before), isNull);
       }
     });
     test('合成した絵がない・体の形の絵がない', () {
@@ -200,7 +218,7 @@ void main() {
     });
     test('絵の一覧にないときの代わりは、同じ体の形', () {
       for (final x in PetPose.values) {
-        for (final f in _made) {
+        for (final f in [..._made, ..._moody]) {
           if (!f.name.startsWith(x.name)) continue;
           if (x == PetPose.walk && f.name.startsWith('walk2')) continue;
           expect(f.fallbacks, [x.plain], reason: f.name);
@@ -233,6 +251,7 @@ void main() {
       bool reduced = false,
       bool motion = true,
       bool made = false,
+      bool moody = false,
     }) async {
       PetAssetEntry e(String s, PetExpression x) => PetAssetEntry(
         file: 'x/${s}__child__base__${x.name}.webp',
@@ -249,6 +268,11 @@ void main() {
           for (final x in _motion) e('sanpodori', x),
         if (made)
           for (final x in _made) e('sanpodori', x),
+        if (moody) ...[
+          for (final x in _moody) e('sanpodori', x),
+          e('ashipo', PetExpression.sleepy),
+          e('ashipo', PetExpression.troubled),
+        ],
       ]);
       final other = partner == 'ashipo' ? 'sanpodori' : 'ashipo';
       final pets = [_pet('1', partner, partner: true), _pet('2', other)];
@@ -487,6 +511,106 @@ void main() {
       }
     });
 
+    testWidgets('空腹・不機嫌・眠い：立つ・歩く・座る・まばたきの、どれも同じ気持ちの顔', (t) async {
+      for (final (x, set) in [
+        (
+          PetExpression.hungry,
+          {
+            PetExpression.hungry, // 絵の係が、困り顔で出す
+            PetExpression.walktroubled,
+            PetExpression.walk2troubled,
+            PetExpression.sittroubled,
+            PetExpression.troubledblink,
+            PetExpression.sittroubledblink,
+          },
+        ),
+        (
+          PetExpression.sleepy,
+          {
+            PetExpression.sleepy,
+            PetExpression.walksleepy,
+            PetExpression.walk2sleepy,
+            PetExpression.sitsleepy,
+            PetExpression.sleep, // ゆっくり閉じる
+            PetExpression.sitblink,
+          },
+        ),
+      ]) {
+        await show(t, expression: x, made: true, moody: true);
+        final got = <PetExpression>{};
+        for (var i = 0; i < 8; i++) {
+          await dev(t, i.isEven ? HomeMove.pace : HomeMove.sit);
+          for (var k = 0; k < 200; k++) {
+            await t.pump(const Duration(milliseconds: 40));
+            // 遊びに来た子と いっしょに喜ぶ間は、数えない
+            if (stage.guestId != null) continue;
+            final f = face(t);
+            got.add(f);
+            // 目を閉じたまま歩かない
+            if (f == PetExpression.sleep || f == PetExpression.sitblink) {
+              expect(stage.actor.stepping, isFalse);
+            }
+          }
+          stage.halt();
+          for (var k = 0; k < 225; k++) {
+            await t.pump(const Duration(milliseconds: 40));
+            if (stage.guestId == null) got.add(face(t));
+          }
+        }
+        expect(got, set, reason: x.name);
+        await close(t);
+      }
+    });
+
+    testWidgets('眠い：ゆっくり目を閉じて、また眠い顔にもどる。すがたに歩きの絵がなくても同じ', (t) async {
+      for (final s in ['sanpodori', 'ashipo']) {
+        await show(
+          t,
+          partner: s,
+          expression: PetExpression.sleepy,
+          moody: true,
+        );
+        stage.halt();
+        var closed = 0, longest = 0;
+        final got = <PetExpression>{};
+        for (var i = 0; i < 60 * 25; i++) {
+          await t.pump(const Duration(milliseconds: 40));
+          final f = face(t, s);
+          got.add(f);
+          closed = f == PetExpression.sleep ? closed + 1 : 0;
+          longest = max(longest, closed);
+        }
+        expect(longest * 40, inInclusiveRange(800, 1000), reason: s);
+        expect(
+          got.where((x) => x == PetExpression.normal || x.name == 'blink'),
+          isEmpty,
+          reason: s,
+        );
+        await close(t);
+      }
+    });
+
+    testWidgets('なでて戸惑う・困る・怒る：困り顔（怒り顔の絵がない子は困り顔）', (t) async {
+      await show(t, partner: 'ashipo', moody: true);
+      for (final r in [
+        PatReaction.reluctant,
+        PatReaction.troubled,
+        PatReaction.crabby,
+        PatReaction.angry,
+      ]) {
+        stage.halt();
+        control.react(r);
+        await t.pump();
+        final shown = box
+            .read(petAssetCatalogProvider)
+            .requireValue
+            .resolve('ashipo', GrowthStage.child, null, face(t, 'ashipo'));
+        expect(shown.path, contains('troubled'), reason: r.name);
+        await t.pump(const Duration(seconds: 4));
+      }
+      await close(t);
+    });
+
     testWidgets('座る：笑顔でくつろぐ・まばたきする。絵は座ったまま', (t) async {
       for (final x in [PetExpression.happy, PetExpression.normal]) {
         await show(t, expression: x, made: true);
@@ -592,8 +716,11 @@ void main() {
       expect(got.where((x) => x.name.contains('happy')), isEmpty);
       await t.pump(const Duration(milliseconds: 200));
       stage.halt();
-      await seen(t, 1);
-      expect(face(t), PetExpression.happy);
+      // そのあと歩きだしても、笑った顔にもどる
+      expect(
+        (await seen(t, 8)).where((x) => x.name.contains('happy')),
+        isNotEmpty,
+      );
       await close(t);
     });
 
@@ -705,6 +832,16 @@ void main() {
         ('sithappy', 'sit', (163, 256, 337, 348)),
         ('sitblink', 'sit', (163, 256, 337, 348)),
         ('sityawn', 'sit', (163, 256, 337, 348)),
+        ('sleepy', 'normal', (166, 166, 334, 266)),
+        ('troubled', 'normal', (166, 166, 334, 266)),
+        ('troubledblink', 'troubled', (166, 160, 334, 266)),
+        ('walksleepy', 'walk', (236, 158, 371, 266)),
+        ('walk2sleepy', 'walk2', (236, 158, 371, 266)),
+        ('walktroubled', 'walk', (236, 158, 371, 266)),
+        ('walk2troubled', 'walk2', (236, 158, 371, 266)),
+        ('sitsleepy', 'sit', (163, 240, 337, 348)),
+        ('sittroubled', 'sit', (163, 240, 337, 348)),
+        ('sittroubledblink', 'sittroubled', (163, 240, 337, 348)),
       ]) {
         if (!File('$dir$made.webp').existsSync()) {
           fail('$made がない（python tool/pet_art.py faces）');

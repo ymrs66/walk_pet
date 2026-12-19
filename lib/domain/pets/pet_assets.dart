@@ -44,20 +44,39 @@ enum PetExpression {
   walk2blink,
   sithappy,
   sitblink,
-  sityawn;
+  sityawn,
+
+  /// 眠い顔・困り顔の歩き・座り、困ったままのまばたき（段階3・報告書128）
+  walksleepy,
+  walk2sleepy,
+  sitsleepy,
+  walktroubled,
+  walk2troubled,
+  sittroubled,
+  troubledblink,
+  sittroubledblink;
 
   /// 画像がないときに代わりに使う表情（近い気持ちの順）
   List<PetExpression> get fallbacks => switch (this) {
     delighted => const [happy],
-    // いまの「おなかすいた」顔は、眉の下がった困り顔
+    // 「おなかすいた」顔は、眉の下がった困り顔と同じ気持ち
     troubled => const [hungry],
+    hungry => const [troubled],
+    // 怒り顔の絵がないすがたは、困り顔（笑った口の ふつうの顔にしない）
+    angry => const [troubled, hungry],
+    troubledblink => const [troubled],
     shy => const [happy],
     satisfied => const [happy],
     // 目を閉じているほうが、ぱっちりした目より近い
     yawn => const [sleep],
-    walkhappy || walkblink => const [walk],
-    walk2happy || walk2blink => const [walk2],
-    sithappy || sitblink || sityawn => const [sit],
+    walkhappy || walkblink || walksleepy || walktroubled => const [walk],
+    walk2happy || walk2blink || walk2sleepy || walk2troubled => const [walk2],
+    sithappy ||
+    sitblink ||
+    sityawn ||
+    sitsleepy ||
+    sittroubled ||
+    sittroubledblink => const [sit],
     _ => const [],
   };
 }
@@ -67,16 +86,23 @@ enum PetPose {
   walk(PetExpression.walk, {
     PetExpression.happy: PetExpression.walkhappy,
     PetExpression.blink: PetExpression.walkblink,
+    PetExpression.sleepy: PetExpression.walksleepy,
+    PetExpression.troubled: PetExpression.walktroubled,
   }),
   walk2(PetExpression.walk2, {
     PetExpression.happy: PetExpression.walk2happy,
     PetExpression.blink: PetExpression.walk2blink,
+    PetExpression.sleepy: PetExpression.walk2sleepy,
+    PetExpression.troubled: PetExpression.walk2troubled,
   }),
   sit(PetExpression.sit, {
     PetExpression.happy: PetExpression.sithappy,
     PetExpression.blink: PetExpression.sitblink,
     PetExpression.sleep: PetExpression.sitblink,
     PetExpression.yawn: PetExpression.sityawn,
+    PetExpression.sleepy: PetExpression.sitsleepy,
+    PetExpression.troubled: PetExpression.sittroubled,
+    PetExpression.troubledblink: PetExpression.sittroubledblink,
   });
 
   const PetPose(this.plain, this._faces);
