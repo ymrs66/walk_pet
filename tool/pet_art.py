@@ -7,6 +7,7 @@
   python tool/pet_art.py status [--csv 一覧.csv]      そろい具合・足りない素材・容量・まちがい
   python tool/pet_art.py sheet  <出力.png> [種族ID]   64・128・200 px で並べた比較画像
   python tool/pet_art.py remove <ファイル名>          取り込んだ画像を外す（仮素材にもどる）
+  python tool/pet_art.py faces                        取り込みずみの絵から、顔をかえた絵（座る＋笑顔など）を作り直す
   python tool/pet_art.py home   <フォルダ>            ホームの背景（<種族ID>_home.png）を WebP にして取り込む
 
 - 取り込み先は assets/pets_final/・assets/home_final/（.gitignore。リポジトリは公開なので、Git に入れない）
@@ -14,6 +15,7 @@
 - 素材を変えたあとは python tool/art_pack.py lock（正しい素材の一覧）も更新する（報告書 117）
 - まばたき（blink）は、取り込むときに「取り込みずみの normal ＋ 閉じた目だけ」に作り直す（目のほかは 1 画素も変わらない）
 - 歩き（walk・walk2）は、prep で上半身を walk にそろえ、脚だけが動くようにする
+- 顔をかえた絵（あくび・歩く笑顔・座る笑顔など）は描かずに、import の最後に合成する（tool/pet_face.py。報告書 127）
 - アプリは、すがた（段階・分岐）ごとに normal が届いたら、仮素材から正式素材に切り替える
 必要な物：Python 3.10 以上と Pillow・numpy
 """
@@ -33,6 +35,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pet_face  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 FINAL = ROOT / "assets/pets_final"
 REL = "assets/pets_final/"
@@ -44,7 +49,8 @@ FOOT, MAX_W, MAX_H, FOOT_TOL, SIZE_TOL, ALPHA_MIN = 0.12, 0.86, 0.80, 0.03, 0.02
 QUALITY = 90
 EXPRESSIONS = "normal happy delighted eat sleep sleepy angry troubled shy hungry satisfied surprised".split()
 MOTION = ["walk", "walk2", "sit"]  # 体の形が変わる絵（Phase 6-6d。報告書 124）。足もとを 1 枚ずつ normal にそろえる
-OPTIONAL = ["blink", *MOTION]
+MADE = "yawn walkhappy walk2happy walkblink walk2blink sithappy sitblink sityawn".split()  # 取り込みのときに合成する（描かない）
+OPTIONAL = ["blink", *MOTION, *MADE]
 FORMS = ["fairy", "werewolf", "dwarf"]  # ゆめのすがた
 FIRST = ["sanpodori", "ashipo", "arukinoko"]  # 公開までに正式素材にする種族
 STAGES = ["egg", "baby", "child", "adult", "light"]
@@ -425,6 +431,10 @@ def take(folder, write, replace):
             bad += 1
             print(f"  NG    {p.name}：{'、'.join(look.errors + look.warnings)}")
             continue
+        if s.expression in MADE:
+            bad += 1
+            print(f"  NG    {p.name}：この絵は、取り込みのときに合成する（描いた絵は使わない）")
+            continue
         old = have.get(s.stem)
         if old and old["source_sha256"] == sha(data):
             skipped += 1
@@ -461,6 +471,9 @@ def take(folder, write, replace):
     if write and done:
         m["images"] = list(have.values())
         save(m)
+    if write:
+        faces()
+        have = {Path(e["file"]).stem: e for e in load()["images"]}
     print(f"\n{'取り込んだ' if write else '取り込める'} {done}　そのまま {skipped}　NG {bad}")
     looks = defaultdict(set)
     for stem in set(have) | {s.stem for _, s, look, _ in rows if s and not look.errors}:
@@ -470,6 +483,48 @@ def take(folder, write, replace):
         if "normal" not in xs:
             print(f"  注意  {look}：normal がまだないので、アプリではまだ仮素材のまま（届いている：{' '.join(sorted(xs))}）")
     return 1 if bad else 0
+
+
+def faces():
+    """取り込みずみの絵から、顔をかえた絵を作る。材料がそろった物だけ。材料が変わっていなければ何もしない。
+    顔のほかが土台と 1 画素も変わらないように、可逆で保存する。返り値：作った枚数"""
+    m = load()
+    have = {Path(e["file"]).stem: e for e in m["images"]}
+    done = 0
+    for look, recipe in pet_face.RECIPES.items():
+        sid, stage, branch = look.split("/")
+        stem = f"{sid}__{stage}__{branch}__"
+        for x in recipe.make:
+            parts = {p: have.get(stem + p) for p in pet_face.needs(recipe, x)}
+            if not all(parts.values()):
+                if stem + x in have:  # 材料を外したら、できた絵も外す
+                    del have[stem + x]
+                    (FINAL / f"{stem}{x}.webp").unlink(missing_ok=True)
+                    done += 1
+                continue
+            made = made_from(recipe, x, parts)
+            old = have.get(stem + x)
+            if old and old["source_sha256"] == made and (FINAL / f"{stem}{x}.webp").exists():
+                continue
+            arts = {p: Image.open(FINAL / f"{stem}{p}.webp").convert("RGBA") for p in parts}
+            out = encode(pet_face.compose(recipe, arts, x), lossless=True)
+            (FINAL / f"{stem}{x}.webp").write_bytes(out)
+            have[stem + x] = {
+                "species": sid, "stage": stage, "branch": branch, "expression": x, "file": f"{REL}{stem}{x}.webp", "status": "final",
+                "source": "合成：" + "＋".join(parts), "source_sha256": made, "sha256": sha(out), "size_bytes": len(out),
+            }
+            done += 1
+            print(f"  合成  {stem}{x}（{'＋'.join(parts)}）{len(out) / 1024:.0f}KB")
+    if done:
+        m["images"] = list(have.values())
+        save(m)
+    return done
+
+
+def made_from(recipe, x, parts):
+    """材料の絵・位置の数値・作り方のどれかが変わったら、別の値になる"""
+    how = (Path(pet_face.__file__).read_text(encoding="utf-8"), recipe.make[x], [parts[p]["sha256"] for p in parts])
+    return sha(repr(how).encode())
 
 
 def problems():
@@ -500,6 +555,8 @@ def problems():
             n, b = (np.array(Image.open(q).convert("RGBA")) for q in (FINAL / f"{stem_of(s, 'normal')}.webp", p))
             if n.shape != b.shape or (n[..., 3] != b[..., 3]).any() or (n != b).any(2).mean() > 0.03:
                 out.append(f"{name}：目のほかが normal とちがう（blink を import しなおす）")
+        if s and s.expression in MADE and p.exists():
+            out += [f"{name}：{x}" for x in face_problems(s, e)]
         if s and s.expression in ("walk", "walk2"):
             pair = stem_of(s, "walk2" if s.expression == "walk" else "walk")
             if not (FINAL / f"{pair}.webp").exists():
@@ -511,6 +568,26 @@ def problems():
     r = subprocess.run(["git", "ls-files", REL], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     out += [f"{f}：Git に登録されている（公開される。git rm --cached で外す）" for f in r.stdout.split() if not f.endswith(".gitkeep")]
     return out
+
+
+def face_problems(s, e):
+    recipe = pet_face.RECIPES.get(s.look)
+    if recipe is None or s.expression not in recipe.make:
+        return ["合成の決まりがない"]
+    have = {Path(i["file"]).stem: i for i in load()["images"]}
+    parts = {p: have.get(stem_of(s, p)) for p in pet_face.needs(recipe, s.expression)}
+    if not all(parts.values()):
+        return ["合成のもとの絵がない（faces で作り直す）"]
+    if e["source_sha256"] != made_from(recipe, s.expression, parts):
+        return ["もとの絵が変わっている（faces で作り直す）"]
+    base = recipe.make[s.expression][0]
+    if not (FINAL / f"{stem_of(s, base)}.webp").exists():
+        return []
+    a, b = (np.array(Image.open(FINAL / f"{stem_of(s, x)}.webp").convert("RGBA")) for x in (base, s.expression))
+    x0, y0, x1, y1 = pet_face.area(recipe, base)
+    differ = (a != b).any(2) & ((a[..., 3] > 0) | (b[..., 3] > 0))
+    differ[y0:y1, x0:x1] = False
+    return ["顔のほかが、もとの絵とちがう"] if differ.any() else []
 
 
 def progress():
@@ -694,10 +771,16 @@ def main(argv=None):
     q.add_argument("out")
     q.add_argument("species", nargs="?")
     sub.add_parser("remove").add_argument("name")
+    sub.add_parser("faces")
     sub.add_parser("home").add_argument("folder", type=Path)
     a = p.parse_args(argv)
     if a.cmd == "home":
         return home(a.folder)
+    if a.cmd == "faces":
+        print(f"合成した {faces()}")
+        bad = problems()
+        print("\n".join(f"  NG    {x}" for x in bad) or "まちがい：なし")
+        return 1 if bad else 0
     if a.cmd == "prep":
         prep(a.src, a.out, a.scale)
         return 0

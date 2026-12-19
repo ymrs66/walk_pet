@@ -44,6 +44,10 @@ class HomeStageController {
   /// 操作があった：いまの移動をやめて、その場で反応できるようにする
   void halt() => _state?._halt();
 
+  /// 座っていれば、[d] のあいだ座ったままでいる（あくび・おひるねで、わざわざ立ち上がらない）。
+  /// 座っていなければ何もせず false
+  bool stayDown(Duration d) => _state?._stayDown(d) ?? false;
+
   /// 遊びに来ている子（確認用）
   String? get guestId => _state?._guest?.pet.id;
   VisitPlay? get play => _state?._guest?.plan.play;
@@ -339,6 +343,16 @@ class _HomeStageState extends ConsumerState<HomeStage>
   void _halt() {
     _actor.halt();
     _run();
+  }
+
+  bool _stayDown(Duration d) {
+    if (!_actor.resting || !_has(widget.pet, PetExpression.sit)) return false;
+    _act([
+      Sit(d.inMilliseconds / 1000 + 0.6),
+      const Pause(0.6),
+      const Gesture(PetGesture.stretch),
+    ]);
+    return true;
   }
 
   void _act(List<ActStep> steps) {
@@ -681,6 +695,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
     if (_guest != g) return;
     if (g.plan.hostLine.isNotEmpty && widget.canAct() && !widget.sleeping) {
       widget.onSay(g.plan.hostLine);
+      if (g.plan.play == VisitPlay.keepDistance) _tense();
     }
     _after(2, () {
       if (_guest != g) return;
@@ -689,6 +704,16 @@ class _HomeStageState extends ConsumerState<HomeStage>
         if (_guest == g) setState(() => g.line = null);
       });
     });
+  }
+
+  /// 距離のある子といるとき：ごきげんでも、笑った顔のまま「きんちょうする」と言わない
+  void _tense() {
+    if (_hostAwake && widget.canAct()) {
+      widget.petControl.showExpression(
+        PetExpression.normal,
+        hold: const Duration(milliseconds: 4600),
+      );
+    }
   }
 
   /// 2 匹が同じ長さの動きをする（片方がユーザーに呼ばれたら、もう片方はそのまま続ける）
@@ -810,6 +835,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
           const Gesture(PetGesture.nod),
         ];
         a = [
+          Do(_tense),
           WalkTo(-side, depth: 0.5, speed: 1.2),
           Do(() {
             if (_hostAwake && widget.canAct()) host.emote('💦', water, n: 1);

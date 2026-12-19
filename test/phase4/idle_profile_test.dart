@@ -9,8 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/domain/pets/idle_talk.dart';
+import 'package:walk_pet/domain/pets/mood.dart';
 import 'package:walk_pet/domain/pets/personality.dart';
 import 'package:walk_pet/domain/pets/pet_assets.dart';
+import 'package:walk_pet/domain/pets/pet_lines.dart';
 import 'package:walk_pet/domain/pets/profile.dart';
 import 'package:walk_pet/domain/pets/species.dart';
 import 'package:walk_pet/presentation/providers/ad_providers.dart';
@@ -217,6 +219,58 @@ void main() {
       }
     });
 
+    test('同じセリフは短い間にくり返さない。言えることばがなければ、だまって動く', () {
+      for (final m in PetMood.values) {
+        final c = IdleContext(
+          personality: Personality.friendly,
+          closeness: Closeness.friend,
+          time: IdleTime.evening,
+          mood: m,
+          sleeping: m == PetMood.asleep,
+          egg: m == PetMood.egg,
+        );
+        final r = Random(11);
+        final said = <String>[], recent = <String>[];
+        IdleTopic? last;
+        for (var i = 0; i < 400; i++) {
+          final b = IdleTalk.pick(c, r, recent: recent, lastTopic: last);
+          final before = said.reversed.take(IdleRules.sameAgain);
+          if (b.line.isNotEmpty) {
+            expect(before, isNot(contains(b.line)), reason: '$m');
+          }
+          said.add(b.line);
+          recent.add(b.line);
+          if (recent.length > IdleRules.memory) recent.removeAt(0);
+          last = b.topic;
+        }
+        expect(
+          said.where((l) => l.isNotEmpty).length,
+          greaterThan(200),
+          reason: '$m：だまりこまない',
+        );
+      }
+    });
+
+    test('ことばで責めない・さみしがらせすぎない', () {
+      final all = [
+        ...IdleLines.longAway,
+        for (final v in [
+          ...IdleLines.voices.values,
+          ...IdleLines.bySpecies.values,
+        ])
+          ...v.lines.values.expand((l) => l),
+        for (final m in PetMood.values) ...?PetLines.forMood(m),
+      ];
+      expect(
+        all.where(
+          (l) => RegExp(
+            'さみしかった|おそかった|いかないで|まってたんだから|わすれ|ひどい|きらい(?!じゃない)|なんで',
+          ).hasMatch(l),
+        ),
+        isEmpty,
+      );
+    });
+
     test('性格・時間帯・なかよし度でセリフが変わる', () {
       List<String> musing(Personality p, Closeness c) => IdleTalk.lines(
         IdleContext(personality: p, closeness: c, time: IdleTime.day),
@@ -254,11 +308,11 @@ void main() {
       expect(morning.toSet().intersection(night.toSet()), isEmpty);
     });
 
-    test('間隔は 30〜90 秒・おでむかえは 8 時間以上あいたとき・3 日以上は「ひさしぶり」', () {
+    test('間隔は 20〜60 秒・おでむかえは 8 時間以上あいたとき・3 日以上は「ひさしぶり」', () {
       final r = Random(3);
       for (var i = 0; i < 200; i++) {
         final d = IdleRules.nextGap(r);
-        expect(d.inSeconds, inInclusiveRange(30, 90));
+        expect(d.inSeconds, inInclusiveRange(20, 60));
       }
       expect(IdleRules.shouldGreet(null), isFalse);
       expect(IdleRules.shouldGreet(const Duration(hours: 7)), isFalse);
@@ -447,11 +501,11 @@ void main() {
       await close(tester);
     });
 
-    testWidgets('ふつうの間隔：30 秒より前は何もしない・90 秒までに 1 回', (tester) async {
+    testWidgets('ふつうの間隔：20 秒より前は何もしない・60 秒までに 1 回', (tester) async {
       final c = await pumpHome(tester);
-      await tester.pump(const Duration(seconds: 29));
+      await tester.pump(const Duration(seconds: 19));
       expect(c.read(idleLastBeatProvider), isNull);
-      await tester.pump(const Duration(seconds: 62));
+      await tester.pump(const Duration(seconds: 42));
       expect(c.read(idleLastBeatProvider), isNotNull);
       await close(tester);
     });

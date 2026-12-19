@@ -197,6 +197,69 @@ class PetArt(unittest.TestCase):
         self.run_("remove", f"{n}walk2.webp")
         self.assertTrue(any("2 枚がそろっていない" in x for x in a.problems()))
 
+    def face_art(self, body, eyes, *, mouth=False, edge=None):
+        """512 の絵。eyes：[(中心x, 中心y, 横, 縦)]。mouth：開いた口。edge：奥の目のすぐ横の輪郭線"""
+        im = Image.new("RGBA", (512, 512))
+        d = ImageDraw.Draw(im)
+        d.ellipse((120, 100, 400, 450), fill=(250, 215, 120, 255), outline=(110, 60, 20, 255), width=8)
+        if edge:
+            d.line((edge, 150, edge, 300), fill=(110, 60, 20, 255), width=6)
+        for x, y, w, h in eyes:
+            d.ellipse((x - w, y - h, x + w, y + h), fill=(60, 40, 30, 255))
+        d.polygon(body, fill=(250, 150, 50, 255))
+        if mouth:
+            d.ellipse((238, 232, 262, 256), fill=(180, 50, 40, 255))
+        return im
+
+    def test_faces(self):
+        import numpy as np
+
+        n = "sanpodori__child__base__"
+        front, side = [(225, 228), (250, 205), (275, 228)], [(296, 228), (308, 212), (326, 228)]
+        low = [(225, 308), (250, 285), (275, 308)]
+        opened, closed = [(202, 214, 14, 15), (297, 214, 14, 15)], [(202, 214, 18, 4), (297, 214, 18, 4)]
+        walk = [(274, 216, 15, 15), (346, 210, 7, 12)]
+        arts = {
+            "normal": self.face_art(front, opened),
+            "happy": self.face_art(front, [(202, 210, 19, 5), (297, 210, 19, 5)], mouth=True),
+            "sleep": self.face_art(front, closed),
+            "eat": self.face_art(front, opened, mouth=True),
+            "walk": self.face_art(side, walk, edge=362),
+            "walk2": self.face_art(side, walk, edge=362),
+            "sit": self.face_art(low, [(200, 295, 15, 16), (299, 295, 15, 16)]),
+        }
+        arts["walk2"].putpixel((250, 420), (1, 2, 3, 255))  # walk と同じ絵にしない
+        for x in ("normal", "walk", "walk2"):
+            arts[x].save(self.src / f"{n}{x}.png")
+        code, out = self.run_("import", self.src)
+        self.assertEqual((code, len(self.files())), (0, 3), out)  # 材料がないうちは作らない
+        for x, im in arts.items():
+            im.save(self.src / f"{n}{x}.png")
+        code, out = self.run_("import", self.src)
+        self.assertEqual((code, len(self.files()), out.count("  合成  ")), (0, 15, 8), out)
+        self.assertEqual(a.problems(), [])
+        px = lambda x: np.array(Image.open(a.FINAL / f"{n}{x}.webp").convert("RGBA")).astype(int)
+        w, h = px("walk"), px("walkhappy")
+        self.assertTrue((w[..., 3] == h[..., 3]).all(), "輪郭は変わらない")
+        self.assertLess(np.abs(w[150:300, 359:365] - h[150:300, 359:365]).max(), 1, "奥の目の横の輪郭線を欠かさない")
+        self.assertGreater(h[222, 274, :3].sum(), 450, "もとの目は消えている")
+        # 2 回目は何もしない
+        self.assertIn("合成した 0", self.run_("faces")[1])
+        # 描いた絵では取り込まない
+        arts["normal"].save(self.src / f"{n}yawn.png")
+        self.assertIn("取り込みのときに合成する", self.run_("check", self.src)[1])
+        (self.src / f"{n}yawn.png").unlink()
+        # 材料を入れ替えたら、作り直す（忘れない）
+        before = (a.FINAL / f"{n}sithappy.webp").read_bytes()
+        self.face_art(low, [(200, 295, 15, 16), (299, 295, 15, 16)], mouth=True).save(self.src / f"{n}sit.png")
+        self.assertEqual(self.run_("import", self.src, "--replace")[1].count("  合成  "), 3)
+        self.assertNotEqual((a.FINAL / f"{n}sithappy.webp").read_bytes(), before)
+        # 材料を外すと、まちがいに出る → faces で片づく
+        self.run_("remove", f"{n}sit.webp")
+        self.assertEqual(sum("もとの絵がない" in x for x in a.problems()), 3)
+        self.run_("faces")
+        self.assertEqual((a.problems(), len(self.files())), ([], 11))
+
     def test_blink_needs_normal(self):
         self.figure(eye="closed").resize((512, 512)).save(self.src / "sanpodori__child__base__blink.png")
         code, text = self.run_("import", self.src)

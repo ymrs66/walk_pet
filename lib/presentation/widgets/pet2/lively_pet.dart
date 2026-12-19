@@ -157,6 +157,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   final _rand = math.Random();
   Timer? _ambient;
   bool _blink = false;
+
+  /// ごきげんで歩く・座るとき、いま笑っているか（ときどき ふつうの顔にもどる。固まった笑顔にしない）
+  bool _smile = true;
   bool _happyBoost = false;
 
   /// 大よろこびの光（[_fx] の進み具合で消える）
@@ -202,7 +205,14 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
 
   /// 前のペットの表情・動き・記号を持ち越さない
   void _reset() {
-    for (final t in [_moodEnd, _eatEnd, _boostEnd, _napEnd, _lookNext]) {
+    for (final t in [
+      _moodEnd,
+      _eatEnd,
+      _yawnEnd,
+      _boostEnd,
+      _napEnd,
+      _lookNext,
+    ]) {
       t?.cancel();
     }
     for (final c in [_jumpC, _fx, _tilt, _shake, _poseC]) {
@@ -212,6 +222,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _moodX = null;
     _pendingJumps = 0;
     _happyBoost = _glow = _blink = _napping = false;
+    _smile = true;
   }
 
   @override
@@ -247,8 +258,18 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (!mounted || _asleep) return;
     final r = _rand.nextDouble();
     final p = widget.pet;
+    final pose = _poseNow;
+    if (pose != null && _merry(widget.expression)) {
+      // ごきげんで歩く・座る：笑った顔と、ふつうの顔を行き来する（2.8 秒より短くは変えない）
+      if (_rand.nextBool()) return setState(() => _smile = !_smile);
+    }
     // まばたきは、ふつうの顔のときだけ（よろこび・眠そうな顔に開いた目の絵をはさまない）
-    if (r < 0.45 && _plain && _has(PetExpression.blink)) {
+    final blinks = pose == null
+        ? _plain && _has(PetExpression.blink)
+        : _shown == pose.plain &&
+              pose.wearing(PetExpression.blink, _has) != null;
+    // 座ってじっとしているときは、少し多め
+    if (r < (pose == PetPose.sit ? 0.65 : 0.45) && blinks) {
       setState(() => _blink = true);
       Future.delayed(const Duration(milliseconds: 140), () {
         if (mounted) setState(() => _blink = false);
@@ -282,9 +303,23 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     });
   }
 
+  /// あくび：大きく口をあけて → 目を閉じたまま（または ねむい顔で）セリフの終わりまで
+  Timer? _yawnEnd;
+  void _yawn(Duration d) {
+    if (!_has(PetExpression.yawn)) return _mood(_drowsyFace, d);
+    _mood(PetExpression.yawn, d);
+    if (d <= _yawnFor) return;
+    _yawnEnd = Timer(_yawnFor, () {
+      if (mounted && _moodX != null) setState(() => _moodX = _drowsyFace);
+    });
+  }
+
+  static const _yawnFor = Duration(milliseconds: 1900);
+
   /// 前の反応（困り顔など）を終わらせて、新しい反応に場所をゆずる
   void _clearMood() {
     _eatEnd?.cancel();
+    _yawnEnd?.cancel();
     _moodEnd?.cancel();
     _moodX = null;
   }
@@ -397,12 +432,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         if (!_reduced) _tilt.forward(from: 0);
       case PatReaction.drowsy:
         // ねむい顔の絵がなければ、目を閉じて あくび → いつもの顔（ぱっちりした目のままにしない）
-        _mood(
-          _drowsyFace,
-          _has(PetExpression.sleepy)
-              ? long
-              : const Duration(milliseconds: 1600),
-        );
+        _has(PetExpression.sleepy)
+            ? _mood(PetExpression.sleepy, long)
+            : _yawn(const Duration(milliseconds: 1900));
         _emit('〜', 2, const Color(0xFF8A9BC8));
         _tiltDir = -1;
         if (!_reduced) _tilt.forward(from: 0);
@@ -433,8 +465,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       case IdleMotion.none:
         break;
       case IdleMotion.yawn:
-        // あくび：ねむい顔（なければ ふつう）で、ゆっくり かたむく
-        _mood(_drowsyFace, hold ?? const Duration(milliseconds: 1600));
+        // あくびの顔（なければ、ねむい顔・閉じた目）で、ゆっくり かたむく
+        _yawn(hold ?? const Duration(milliseconds: 1600));
         _emit('〜', 1, const Color(0xFF8A9BC8));
         _tiltDir = -1;
         if (!_reduced) _tilt.forward(from: 0);
@@ -496,7 +528,55 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   /// いまの状態の顔（ごきげん・満腹の笑顔など）のときは使う：笑った立ち絵のまま横へすべらせない
   bool get _posable => !_asleep && _moodX == null && !_happyBoost;
 
-  bool _has(PetExpression x) {
+  static bool _merry(PetExpression x) =>
+      x == PetExpression.happy ||
+      x == PetExpression.satisfied ||
+      x == PetExpression.delighted;
+
+  /// いまの体の形（歩き・座り）。その絵がない・立っているときは null
+  PetPose? get _poseNow {
+    final a = widget.actor;
+    if (a == null || widget.pet.stage == GrowthStage.egg) return null;
+    final temporary = !_posable;
+    if (a.sitting >= 0.5) {
+      // 操作があって立ち上がるとちゅうは、もう立った絵で反応する
+      return _has(PetExpression.sit) && (!temporary || a.resting)
+          ? PetPose.sit
+          : null;
+    }
+    // 操作があって止まる瞬間は、もう正面の絵で反応する
+    if (temporary && !a.walking) return null;
+    if (!a.stepping ||
+        !_has(PetExpression.walk) ||
+        !_has(PetExpression.walk2)) {
+      return null;
+    }
+    return a.otherFoot ? PetPose.walk2 : PetPose.walk;
+  }
+
+  /// いま出す絵。体の形と、顔の気持ちから 1 枚を選ぶ。
+  /// 合う絵がなければ、状態の顔は「その形のふつうの顔」、一時的な顔は「正面の、その顔」で出す
+  PetExpression get _shown {
+    final pose = _poseNow;
+    if (pose == null) return _expression;
+    if (!_posable) return pose.wearing(_expression, _has) ?? _expression;
+    final state = widget.expression;
+    final face = _blink
+        ? PetExpression.blink
+        : _merry(state)
+        ? (_smile ? state : PetExpression.normal)
+        // ふつうの機嫌でも、走りまわっている間は楽しそうに
+        : state == PetExpression.normal && widget.actor!.running
+        ? PetExpression.happy
+        : state;
+    return pose.wearing(face, _has) ?? pose.plain;
+  }
+
+  /// このすがたに、その絵があるか（毎コマ調べるので、覚えておく。build のたびに作り直す）
+  final _known = <PetExpression, bool>{};
+  bool _has(PetExpression x) => _known[x] ??= _find(x);
+
+  bool _find(PetExpression x) {
     final catalog = ref.read(petAssetCatalogProvider).valueOrNull;
     final p = widget.pet;
     return catalog?.has(p.speciesId, p.stage, p.branch, x, form: p.form) ??
@@ -526,6 +606,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _boostEnd?.cancel();
     _moodEnd?.cancel();
     _eatEnd?.cancel();
+    _yawnEnd?.cancel();
     _napEnd?.cancel();
     _lookNext?.cancel();
     _shake.dispose();
@@ -574,11 +655,14 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
   @override
   Widget build(BuildContext context) {
     final catalog = ref.watch(petAssetCatalogProvider).valueOrNull;
+    _known.clear();
     if (catalog != null) _warm(catalog);
     final p = widget.pet;
     final style = SpeciesCatalog.byId(p.speciesId).idle;
     final size = widget.size;
-    PetSprite art(PetExpression x) => PetSprite(
+    // 同じ絵は、同じ部品を使いまわす（毎コマ作り直さない）
+    final made = <PetExpression, PetSprite>{};
+    PetSprite art(PetExpression x) => made[x] ??= PetSprite(
       speciesId: p.speciesId,
       stage: p.stage,
       branch: p.branch,
@@ -587,16 +671,6 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       size: size,
       animate: true,
     );
-    final sprite = art(_expression);
-    final plain = widget.actor != null && _posable;
-    final walks = _has(PetExpression.walk) && _has(PetExpression.walk2);
-    final sits = _has(PetExpression.sit);
-    final body = (
-      walk: plain && walks ? art(PetExpression.walk) : null,
-      walk2: plain && walks ? art(PetExpression.walk2) : null,
-      sit: plain && sits ? art(PetExpression.sit) : null,
-      walks: walks,
-    );
     void tap() {
       _wake();
       if (widget.tapHearts) _jump(hearts: true);
@@ -604,7 +678,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     }
 
     final actor = widget.actor;
-    final moving = _animated(p, style, size, sprite, actor, body);
+    final moving = _animated(p, style, size, art, actor);
     if (actor == null) {
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -645,9 +719,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     PetGrowth p,
     IdleStyle style,
     double size,
-    Widget sprite,
+    Widget Function(PetExpression) art,
     HomeActor? actor,
-    ({Widget? walk, Widget? walk2, Widget? sit, bool walks}) body,
   ) => AnimatedBuilder(
     animation: Listenable.merge([
       _idle,
@@ -683,9 +756,14 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       }
       final breathe = 1 + math.sin(t * (_asleep ? 1 : 2)) * 0.015;
       var flip = 1.0;
-      final walk = actor?.pose(style, size, drawn: body.walks);
-      var picture = sprite;
-      var seated = false;
+      final walk = actor?.pose(
+        style,
+        size,
+        drawn: _has(PetExpression.walk) && _has(PetExpression.walk2),
+      );
+      // 体の形（座る・歩く・立つ）と顔から、出す絵を 1 枚に決める
+      final seated = _poseNow == PetPose.sit;
+      final picture = art(_shown);
       if (actor != null && p.stage != GrowthStage.egg) {
         // 歩きまわるとき：立ち止まっている間は、呼吸と小さな揺れだけ
         // （はずむ種族も地面から浮かせない）
@@ -726,16 +804,9 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         // 向きを変える：少し細くなったところで左右を返す（紙のように薄く見せない）
         final f = actor.facing * g.face;
         flip = (f < 0 ? -1 : 1) * (0.72 + 0.28 * f.abs());
-        // 体の形：座る → 歩く → いつもの絵 の順に、使える物を出す
-        if (body.sit != null && actor.sitting >= 0.5) {
-          picture = body.sit!;
-          seated = true;
-        } else if (actor.stepping) {
-          picture = (actor.otherFoot ? body.walk2 : body.walk) ?? sprite;
-        }
         // 座った絵を出せないのに座りつづけている間は、立った絵をつぶさない
         // （立ち上がるとちゅうの伸び縮みだけ使う）
-        if (seated || body.sit != null || !actor.resting) {
+        if (seated || _posable && _has(PetExpression.sit) || !actor.resting) {
           final s = actor.sitPose(seated: seated);
           sx *= s.sx;
           sy *= s.sy;

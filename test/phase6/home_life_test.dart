@@ -40,7 +40,7 @@ PetGrowth pet(
 );
 
 void main() {
-  test('間隔：しぐさ 5〜15 秒・移動 10〜30 秒。どの性格でも範囲を超えない。ひとことは 30〜90 秒のまま', () {
+  test('間隔：しぐさ 5〜15 秒・移動 10〜30 秒。どの性格でも範囲を超えない。ひとことは 20〜60 秒', () {
     final r = Random(3);
     for (final p in Personality.values) {
       final g = HomeLife.temper(p).gap;
@@ -61,7 +61,7 @@ void main() {
         expect(b.inMilliseconds, inInclusiveRange(10000, 30000));
       }
     }
-    expect((IdleRules.minGap.inSeconds, IdleRules.maxGap.inSeconds), (30, 90));
+    expect((IdleRules.minGap.inSeconds, IdleRules.maxGap.inSeconds), (20, 60));
   });
 
   test('性格：全員ぶんの決まりがあり、行動の出かたがちがう。同じことは続けない', () {

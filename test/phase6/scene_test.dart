@@ -35,6 +35,29 @@ import '../helpers/fake_health_repository.dart';
 import '../helpers/test_harness.dart';
 import '../phase4/audio_service_test.dart' show FakeAudioBackend;
 
+/// 目を閉じている絵・まばたき・歩きの絵
+const _closed = {
+  PetExpression.sleep,
+  PetExpression.blink,
+  PetExpression.sitblink,
+  PetExpression.walkblink,
+  PetExpression.walk2blink,
+};
+const _walks = {
+  PetExpression.walk,
+  PetExpression.walk2,
+  PetExpression.walkhappy,
+  PetExpression.walk2happy,
+  PetExpression.walkblink,
+  PetExpression.walk2blink,
+};
+const _smiles = {
+  PetExpression.happy,
+  PetExpression.walkhappy,
+  PetExpression.walk2happy,
+  PetExpression.sithappy,
+};
+
 final _moods = PetMood.values.where((m) => m != PetMood.egg).toList();
 
 IdleContext _ctx(PetMood m, Personality p, Closeness c, {String? species}) =>
@@ -331,7 +354,7 @@ void main() {
 
     /// 正式素材がない環境でも同じ結果になるように、わかどりの絵の一覧を作る
     final catalog = PetAssetCatalog([
-      for (final x in [
+      for (final x in {
         PetExpression.normal,
         PetExpression.happy,
         PetExpression.eat,
@@ -340,7 +363,12 @@ void main() {
         PetExpression.walk,
         PetExpression.walk2,
         PetExpression.sit,
-      ])
+        PetExpression.yawn,
+        ..._walks,
+        PetExpression.sithappy,
+        PetExpression.sitblink,
+        PetExpression.sityawn,
+      })
         PetAssetEntry(
           file: 'x/${x.name}.webp',
           expression: x.name,
@@ -473,18 +501,25 @@ void main() {
           final why = SceneCheck.conflict(
             mood: m,
             line: l,
-            eyesClosed: x == PetExpression.sleep || x == PetExpression.blink,
+            eyesClosed: _closed.contains(x),
             // まばたきの一瞬は、目を閉じたうちに入れない
-            moving: moving && x != PetExpression.blink,
+            moving:
+                moving &&
+                (x == PetExpression.sleep || x == PetExpression.sitblink),
             running: a.running,
             eating: x == PetExpression.eat,
           );
           if (why != null) bad.add('$why「$l」${x.name}');
           // 絵がある子は、進んでいる間は必ず歩きの絵（一瞬のまばたきも入らない）
-          if (a.stepping &&
-              x != PetExpression.walk &&
-              x != PetExpression.walk2) {
+          if (a.stepping && !_walks.contains(x)) {
             bad.add('歩きの絵でないのに、すべっている：${x.name}');
+          }
+          // 笑った顔は、うれしくしてよい状態だけ。すねて・おなかがすいて笑わない
+          if (_smiles.contains(x) && !MoodManner.of(m).warm) {
+            bad.add('${m.name}なのに笑っている：${x.name}');
+          }
+          if (_smiles.contains(x) && SceneCheck.sense(l) == LineSense.cross) {
+            bad.add('笑って「$l」');
           }
           talk = l.isNotEmpty && l == before ? talk + 0.1 : 0;
           before = l;

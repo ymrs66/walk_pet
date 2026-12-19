@@ -189,9 +189,9 @@ class IdleVoice {
 
 /// 間隔などの決まり（値は暫定。調整はここだけ）
 class IdleRules {
-  /// 自発的なふるまいの間隔（暫定：30〜90 秒）
-  static const minGap = Duration(seconds: 30);
-  static const maxGap = Duration(seconds: 90);
+  /// 自発的なふるまいの間隔（暫定：20〜60 秒。報告書127 で 30〜90 秒から変更）
+  static const minGap = Duration(seconds: 20);
+  static const maxGap = Duration(seconds: 60);
 
   /// なでる・ごはんなど、ユーザーの操作のあとはこの間なにもしない（操作への反応を優先）
   static const quietAfterUser = Duration(seconds: 12);
@@ -209,8 +209,12 @@ class IdleRules {
   /// これ以上あいていたら「ひさしぶり」
   static const longAway = Duration(days: 3);
 
-  /// 同じセリフをくり返さないために覚えておく数
-  static const memory = 8;
+  /// 同じセリフをくり返さないために覚えておく回数（だまっていた回も数える）。7 分ほど
+  static const memory = 10;
+
+  /// ことばの少ない状態（眠っている・たまごなど）でも、この回数は同じセリフを言わない。
+  /// 言えることばがなければ、動きだけにする
+  static const sameAgain = 5;
 
   /// つぎまでの間隔（[min]〜[max] のあいだでばらつかせる）
   static Duration nextGap(
@@ -249,7 +253,7 @@ class IdleLines {
   static const egg = ['……（ことこと）', '……（ぴくっ）', '……（あったかい）', '……（なにか きこえる？）'];
 
   /// しばらく会っていなかったとき（[IdleRules.longAway] 以上）
-  static const longAway = <String>['ひさしぶり！ あいたかったよ', 'ずっと まってたんだから〜'];
+  static const longAway = <String>['ひさしぶり！ あいたかったよ', 'また あえて うれしいな'];
 
   /// 時間帯のひとこと
   static const time = <IdleTime, List<String>>{
@@ -282,7 +286,7 @@ class IdleLines {
         IdleTopic.hearts: ['すき すき〜', 'えへへ、ここに いてくれて うれしい'],
         IdleTopic.food: ['{food}、いっしょに たべたいな', '{food}……あーんして ほしいな'],
         IdleTopic.resident: ['{name}も いいけど、きみが いちばん', '{name}と なかよく できるかな'],
-        IdleTopic.greet: ['さみしかったよ〜！', 'おかえり！ もう どこにも いかないで〜'],
+        IdleTopic.greet: ['あいたかったよ〜！', 'おかえり！ ぎゅーって して〜'],
       },
     ),
     // マイペース（あるきのこ）：あくび・おひるねが多い
@@ -313,7 +317,7 @@ class IdleLines {
         IdleTopic.musing: ['……ふん', '……（あたりを うかがっている）'],
         IdleTopic.lookAround: ['……なにか いる？', '……きをつけて'],
         IdleTopic.hearts: ['……べつに、きらいじゃない', '……きみは、まあ いいよ'],
-        IdleTopic.greet: ['……きたの', '……おそかったね'],
+        IdleTopic.greet: ['……きたの', '……ん、おかえり'],
       },
     ),
     Personality.cool: IdleVoice(
@@ -542,7 +546,8 @@ class IdleTalk {
 
   /// つぎのふるまいを選ぶ。
   ///
-  /// - [recent]：最近言ったセリフ（できるだけくり返さない）
+  /// - [recent]：最近言ったセリフ（古い順。だまっていた回は空）。くり返さない。
+  ///   言えることばが残っていなければ、動きだけにする
   /// - [lastTopic]：前の話題（同じ話題を続けない）
   /// - [force]：開発メニューから話題を決める（できない話題ならふつうに選ぶ）
   static IdleBeat pick(
@@ -553,15 +558,21 @@ class IdleTalk {
     IdleTopic? force,
   }) {
     final available = topics(c);
+    final heard = recent.toList();
+    final recentSet = heard.toSet();
+    bool hasNew(IdleTopic t) => lines(c, t).any((l) => !recentSet.contains(l));
     IdleTopic topic;
     if (force != null &&
         (available.contains(force) ||
             (force == IdleTopic.greet && !c.egg && !c.sleeping))) {
       topic = force;
     } else {
-      final pool = available.length > 1
+      final others = available.length > 1
           ? available.where((t) => t != lastTopic).toList()
           : available;
+      // まだ言っていないことばがある話題から選ぶ
+      final fresh = others.where(hasNew).toList();
+      final pool = fresh.isEmpty ? others : fresh;
       final favored = {
         ...?IdleLines.voices[c.personality]?.favored,
         ...?IdleLines.bySpecies[c.speciesId]?.favored,
@@ -584,9 +595,14 @@ class IdleTalk {
       topic = weighted[r.nextInt(weighted.length)];
     }
     final all = lines(c, topic);
-    final recentSet = recent.toSet();
     final fresh = all.where((l) => !recentSet.contains(l)).toList();
-    final from = fresh.isNotEmpty ? fresh : all;
+    // 全部言ったあとは、しばらくたった物だけ（開発メニューからは、いつでも）
+    final just = heard.reversed.take(IdleRules.sameAgain).toSet();
+    final from = fresh.isNotEmpty
+        ? fresh
+        : force != null
+        ? all
+        : all.where((l) => !just.contains(l)).toList();
     final line = from.isEmpty ? '' : from[r.nextInt(from.length)];
     final motion = c.egg
         ? IdleMotion.lookAround

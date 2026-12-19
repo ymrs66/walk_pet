@@ -33,7 +33,18 @@ enum PetExpression {
   /// 気持ちではなく体の形。画像があるすがただけが使う（なければ、これまでの動きのまま）
   walk,
   walk2,
-  sit;
+  sit,
+
+  /// 取り込みのときに、ほかの絵の顔を移して作る絵（Phase 6-7 段階2・報告書127）。
+  /// 体の形 × 顔。使う所は [PetPose.wearing] で選ぶ
+  yawn,
+  walkhappy,
+  walk2happy,
+  walkblink,
+  walk2blink,
+  sithappy,
+  sitblink,
+  sityawn;
 
   /// 画像がないときに代わりに使う表情（近い気持ちの順）
   List<PetExpression> get fallbacks => switch (this) {
@@ -42,8 +53,49 @@ enum PetExpression {
     troubled => const [hungry],
     shy => const [happy],
     satisfied => const [happy],
+    // 目を閉じているほうが、ぱっちりした目より近い
+    yawn => const [sleep],
+    walkhappy || walkblink => const [walk],
+    walk2happy || walk2blink => const [walk2],
+    sithappy || sitblink || sityawn => const [sit],
     _ => const [],
   };
+}
+
+/// 体の形（歩き・座り）。顔とは別に決める
+enum PetPose {
+  walk(PetExpression.walk, {
+    PetExpression.happy: PetExpression.walkhappy,
+    PetExpression.blink: PetExpression.walkblink,
+  }),
+  walk2(PetExpression.walk2, {
+    PetExpression.happy: PetExpression.walk2happy,
+    PetExpression.blink: PetExpression.walk2blink,
+  }),
+  sit(PetExpression.sit, {
+    PetExpression.happy: PetExpression.sithappy,
+    PetExpression.blink: PetExpression.sitblink,
+    PetExpression.sleep: PetExpression.sitblink,
+    PetExpression.yawn: PetExpression.sityawn,
+  });
+
+  const PetPose(this.plain, this._faces);
+
+  /// ふつうの顔の絵
+  final PetExpression plain;
+  final Map<PetExpression, PetExpression> _faces;
+
+  /// この形で [face] の気持ちを出す絵。[has]：その絵があるか。
+  /// ぴったりの絵がなければ近い気持ち（[PetExpression.fallbacks]）の絵。それもなければ null
+  PetExpression? wearing(PetExpression face, bool Function(PetExpression) has) {
+    if (!has(plain)) return null;
+    if (face == PetExpression.normal) return plain;
+    for (final f in [face, ...face.fallbacks]) {
+      final x = _faces[f];
+      if (x != null && has(x)) return x;
+    }
+    return null;
+  }
 }
 
 /// 画像がどのくらい合っているか

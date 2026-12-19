@@ -382,10 +382,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     _devTopic = null;
     _greetPending = false;
     _lastTopic = beat.topic;
-    if (beat.line.isNotEmpty) {
-      _recentLines.add(beat.line);
-      if (_recentLines.length > IdleRules.memory) _recentLines.removeAt(0);
-    }
+    _remember(beat.line);
     // 眠る・あくび・大きなジャンプのときは、歩くのをやめて
     final still = !const {
       IdleMotion.none,
@@ -405,13 +402,22 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         },
       ),
       (d) {
-        if (still) _stage.halt();
+        // 座ってくつろいでいたら、あくび・おひるねは座ったまま
+        final calm =
+            beat.motion == IdleMotion.yawn || beat.motion == IdleMotion.nap;
+        if (still && !(calm && _stage.stayDown(d))) _stage.halt();
         _pet.idle(beat.motion, hold: d);
       },
     );
     if (DevTools.enabled) {
       ref.read(idleLastBeatProvider.notifier).state = beat;
     }
+  }
+
+  /// 言ったことばを覚える（同じことばを、短い間にくり返さない。だまっていた回は空で数える）
+  void _remember(String line) {
+    _recentLines.add(line);
+    if (_recentLines.length > IdleRules.memory) _recentLines.removeAt(0);
   }
 
   /// 眠そうか（しぐさ・行動が、ゆっくりになる）
@@ -501,17 +507,20 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       return;
     }
     final drowsy = mood == PetMood.sleepy || mood == PetMood.waking;
+    String say() => PetLines.forPet(
+      g,
+      mood: mood,
+      branchPending: g.branchPending,
+      hasSouvenir: widget.hasSouvenirs,
+      random: _rand,
+    );
+    // さっき言ったことばは、できるだけ選ばない
+    var line = say();
+    for (var i = 0; i < 8 && _recentLines.contains(line); i++) {
+      line = say();
+    }
     final said = _perform(
-      PetScene(
-        SceneRank.state,
-        line: PetLines.forPet(
-          g,
-          mood: mood,
-          branchPending: g.branchPending,
-          hasSouvenir: widget.hasSouvenirs,
-        ),
-        still: drowsy && !news,
-      ),
+      PetScene(SceneRank.state, line: line, still: drowsy && !news),
       (d) {
         if (news) return;
         if (drowsy) {
@@ -522,7 +531,10 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         }
       },
     );
-    if (said) _stateKey = key;
+    if (said) {
+      _stateKey = key;
+      _remember(line);
+    }
   }
 
   /// [d] のあいだ、自発的なふるまいを待たせる（長いほうを残す）
