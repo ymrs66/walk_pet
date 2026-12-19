@@ -501,6 +501,16 @@ void main() {
       await close(tester);
     });
 
+    testWidgets('撮影用：ホームの開発メニューの印をかくせる（設定のボタンは残る）', (tester) async {
+      final c = await pumpHome(tester);
+      expect(find.byTooltip('開発メニュー'), findsOneWidget);
+      c.read(hideDevMarksProvider.notifier).state = true;
+      await tester.pump();
+      expect(find.byTooltip('開発メニュー'), findsNothing);
+      expect(find.byTooltip('設定'), findsOneWidget);
+      await close(tester);
+    });
+
     testWidgets('ふつうの間隔：20 秒より前は何もしない・60 秒までに 1 回', (tester) async {
       final c = await pumpHome(tester);
       await tester.pump(const Duration(seconds: 19));

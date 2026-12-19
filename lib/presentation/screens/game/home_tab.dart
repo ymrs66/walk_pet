@@ -920,7 +920,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                         onRequestPermission: widget.onRequestPermission,
                         dark: dark,
                       ),
-                      if (DevSandbox.active.value)
+                      if (DevSandbox.active.value &&
+                          !ref.watch(hideDevMarksProvider))
                         const Padding(
                           padding: EdgeInsets.only(top: 4),
                           child: PreparingBadge(label: '開発用データで動いています'),
@@ -1242,7 +1243,7 @@ class _TopBar extends ConsumerWidget {
                 icon: const Icon(Icons.settings),
                 onPressed: () => showSettingsDialog(context, ref),
               ),
-              if (DevTools.enabled)
+              if (DevTools.enabled && !ref.watch(hideDevMarksProvider))
                 IconButton(
                   tooltip: '開発メニュー',
                   color: dark ? Colors.white : null,

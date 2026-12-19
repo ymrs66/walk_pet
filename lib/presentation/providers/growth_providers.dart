@@ -120,6 +120,10 @@ final revealAllProvider = Provider<bool>(
       ref.watch(revealSwitchProvider),
 );
 
+/// 開発用：ストアの画面を撮る間、ホームの「開発メニュー」と「開発用データ」の印をかくす。
+/// 保存しない（アプリを終わらせて開き直すと、また出る）。本番ビルドには、もともと印がない
+final hideDevMarksProvider = StateProvider<bool>((ref) => false);
+
 /// 開発用：旧ホームで表示する（比較用。デバッグビルドだけ）
 final useOldHomeProvider = StateProvider<bool>((ref) => false);
 

@@ -348,6 +348,16 @@ class DevMenuScreen extends ConsumerWidget {
               _Section('画面'),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
+                title: const Text('撮影用に、ホームの開発の印をかくす'),
+                subtitle: const Text('アプリを終わらせて開き直すと、また出ます'),
+                value: ref.watch(hideDevMarksProvider),
+                onChanged: (v) {
+                  ref.read(hideDevMarksProvider.notifier).state = v;
+                  Navigator.of(context).pop();
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
                 title: const Text('旧ホームで表示する（比較用）'),
                 subtitle: const Text('データ・ルールは同じ。表示だけ旧ホームに戻す'),
                 value: ref.watch(useOldHomeProvider),
