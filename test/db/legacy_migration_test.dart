@@ -128,6 +128,38 @@ void main() {
       expect(prefs.getInt(LegacyKeys.schemaVersion), 2);
     });
 
+    test('公開中の iPhone 版（1.1）から：変身の項目がない保存データも、すべて引き継ぐ', () async {
+      final data = v103()
+        ..['pet_data'] = jsonEncode({
+          'id': 'pet_001',
+          'name': 'もちこ',
+          'exp': 14,
+          'stage': 2,
+        });
+      SharedPreferences.setMockInitialValues(data);
+      final prefs = await SharedPreferences.getInstance();
+      final db = await open();
+      expect(
+        await LegacyMigrator(db, prefs).migrate(),
+        MigrationOutcome.migrated,
+      );
+      final pet = (await GameDbReader.readPet(db.reader))!;
+      expect(
+        (pet.id, pet.name, pet.exp, pet.stage, pet.form, pet.formUntilDate),
+        ('pet_001', 'もちこ', 14, PetStage.stage3, PetForm.normal, null),
+      );
+      expect(await GameDbReader.readInventory(db.reader), {
+        'kinomi': 2,
+        'ninjin': 1,
+      });
+      expect(await GameDbReader.readRewardClaims(db.reader, today), {
+        'kinomi',
+        'ninjin',
+      });
+      expect((await GameDbReader.readStreak(db.reader)).currentStreak, 4);
+      expect(await GameDbReader.readCumulativeSteps(db.reader), 53000);
+    });
+
     test('Phase 1a から：広告の回数も引き継ぐ（移行した日に回数が戻らない）・控えは残る', () async {
       final prefs = await preparePrefs(phase1a());
       final db = await open();

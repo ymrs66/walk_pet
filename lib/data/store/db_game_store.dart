@@ -894,10 +894,13 @@ class DbGameStore extends GameStore {
       (await db.read((t) async {
         final from =
             (await GameDbReader.readMeta(t))['daily_rule_from'] as String?;
-        final start =
-            (await GameDbReader.readHealthMeta(t))['ledger_start_date']
-                as String?;
-        return from != null && start != null && start.compareTo(from) < 0;
+        final health = await GameDbReader.readHealthMeta(t);
+        final start = health['ledger_start_date'] as String?;
+        if (from == null || start == null) return false;
+        // 公開版（1.x）から直接更新した人は、歩数の記録が更新した日から始まるので、
+        // 引き継いだ合計歩数があるかで見分ける（報告書 134）
+        return start.compareTo(from) < 0 ||
+            (health['legacy_lifetime_steps'] as int) > 0;
       })).value;
 
   @override

@@ -280,6 +280,13 @@ void main() {
       await open();
       expect(await store().playedBeforeDailyRule(), isFalse);
     });
+
+    test('お知らせ：公開版（1.x）から直接更新した人にも出す', () async {
+      prefs = await preparePrefs();
+      await prefs.setInt('lifetime_steps_total', 52340);
+      await open();
+      expect(await store().playedBeforeDailyRule(), isTrue);
+    });
   });
 
   group('画面', () {

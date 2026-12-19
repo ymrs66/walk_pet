@@ -38,6 +38,7 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true, // 大きい文字でも、最後まで読める
         title: const Text('移行した時点のデータで再開しますか？'),
         content: const Text(
           'このバージョンに更新したときのデータ（ペット・もちもの・連続記録）で再開します。\n'

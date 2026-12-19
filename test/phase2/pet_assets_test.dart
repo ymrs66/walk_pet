@@ -85,13 +85,24 @@ void main() {
     );
   });
 
-  test('一時変身（ゆめのすがた）の画像', () {
+  test('一時変身（ゆめのすがた）：どの表情でも、別の人物の絵に入れ替わらない', () {
     for (final f in DreamForm.all) {
-      expect(c.resolveForm(f.id, PetExpression.happy).match, PetImageMatch.exact);
-      expect(
-        c.resolveForm(f.id, PetExpression.angry).match,
-        PetImageMatch.otherExpression,
-      );
+      final normal = c.resolveForm(f.id, PetExpression.normal);
+      expect(normal.match, PetImageMatch.exact);
+      for (final x in PetExpression.values) {
+        final img = c.resolveForm(f.id, x);
+        // 例外は、ふつうの絵の目を閉じた「眠り」だけ
+        if (x == PetExpression.sleep && img.match == PetImageMatch.exact) {
+          expect(img.path, contains('${f.id}__sleep'));
+        } else {
+          expect(img.path, normal.path, reason: '${f.id} $x');
+        }
+        expect(
+          c.has('sanpodori', GrowthStage.adult, null, x, form: f.id),
+          img.match == PetImageMatch.exact,
+          reason: '${f.id} $x',
+        );
+      }
     }
   });
 }

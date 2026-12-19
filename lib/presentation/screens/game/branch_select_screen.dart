@@ -25,6 +25,7 @@ class _BranchSelectScreenState extends ConsumerState<BranchSelectScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true, // 大きい文字でも、最後まで読める
         title: Text('${b.name}に育てる？'),
         content: const Text('一度えらぶと、あとから変えられません。'),
         actions: [

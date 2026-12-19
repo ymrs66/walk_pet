@@ -215,6 +215,7 @@ Future<bool> confirmPartnerChange(BuildContext context, WidgetRef ref) async {
   final go = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       title: const Text('歩数を読みこめませんでした'),
       content: const Text(
         'いま替えると、まだ読みこめていない歩数は、'

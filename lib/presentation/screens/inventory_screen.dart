@@ -253,6 +253,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true, // 大きい文字でも、最後まで読める
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text('🎉 成長しました！'),
         content: Column(
@@ -288,6 +289,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true, // 大きい文字でも、最後まで読める
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [

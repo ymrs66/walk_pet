@@ -355,7 +355,9 @@ class PetAssetCatalog {
     PetExpression x, {
     String form = 'normal',
   }) {
-    if (form != 'normal') return _forms.containsKey('$form/${x.name}');
+    if (form != 'normal') {
+      return _formFaces.contains(x) && _forms.containsKey('$form/${x.name}');
+    }
     final b = branchKey(stage, branch);
     return _byKey.containsKey(
       '$species/${_artStage(species, stage, b).name}/$b/${x.name}',
@@ -420,13 +422,16 @@ class PetAssetCatalog {
         : _img(best, PetImageMatch.substitute, aura: aura);
   }
 
-  /// 一時変身（ゆめのすがた）の画像
+  /// 変身中に使ってよい絵。うれしい顔・おなかすいた顔の絵は、ふつうの絵と別の人物に
+  /// 見えるため使わない（報告書 134）。sleep は、ふつうの絵の目を閉じたもの。
+  /// 気持ちは、動き・記号・セリフで伝わる
+  static const _formFaces = {PetExpression.normal, PetExpression.sleep};
+
+  /// 一時変身（ゆめのすがた）の画像。表情が変わっても、同じ人物の絵だけを出す
   PetImage resolveForm(String form, PetExpression expression) {
-    final e = _forms['$form/${expression.name}'];
-    if (e != null) return _img(e, PetImageMatch.exact);
-    for (final f in expression.fallbacks) {
-      final x = _forms['$form/${f.name}'];
-      if (x != null) return _img(x, PetImageMatch.otherExpression);
+    if (_formFaces.contains(expression)) {
+      final e = _forms['$form/${expression.name}'];
+      if (e != null) return _img(e, PetImageMatch.exact);
     }
     final n = _forms['$form/normal'];
     if (n != null) return _img(n, PetImageMatch.otherExpression);

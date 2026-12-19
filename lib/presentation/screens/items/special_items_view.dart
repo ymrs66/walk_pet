@@ -210,6 +210,7 @@ Future<void> useSpecialItemFlow(
   final ok = await showDialog<bool>(
     context: context,
     builder: (c) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       title: Text('${item.emoji} ${item.name}を使う？'),
       content: Column(
         mainAxisSize: MainAxisSize.min,
@@ -281,6 +282,7 @@ Future<void> useSpecialItemFlow(
   await showDialog<void>(
     context: context,
     builder: (c) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

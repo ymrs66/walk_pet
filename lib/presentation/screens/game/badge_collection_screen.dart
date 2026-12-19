@@ -161,6 +161,7 @@ class _Badge extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (c) => AlertDialog(
+        scrollable: true, // 大きい文字でも、最後まで読める
         title: Text(
           '${def.shownEmoji(achieved: achieved)} '
           '${def.shownTitle(achieved: achieved)}',

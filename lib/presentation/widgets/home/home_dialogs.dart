@@ -39,12 +39,13 @@ void showIntroIfNeeded(
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
+        scrollable: true, // 大きい文字でも、最後まで読める
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Row(
           children: [
             Text('🥚', style: TextStyle(fontSize: 28)),
             SizedBox(width: 8),
-            Text('はじめまして！'),
+            Expanded(child: Text('はじめまして！')),
           ],
         ),
         content: const Column(
@@ -171,6 +172,7 @@ Future<void> showSouvenirDialog(
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Row(
         children: [
@@ -263,6 +265,7 @@ void showStreakBonusDialog(
   showDialog(
     context: context,
     builder: (_) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Row(
         children: [
@@ -439,6 +442,7 @@ void _showResetConfirmation(BuildContext context, WidgetRef ref) {
   showDialog(
     context: context,
     builder: (_) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: Row(
         children: [
@@ -491,6 +495,7 @@ void _showEraseStepsConfirmation(BuildContext context, WidgetRef ref) {
   showDialog(
     context: context,
     builder: (_) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Text('歩数の記録を削除しますか？'),
       content: const Text(
@@ -572,6 +577,7 @@ class _RenamePetDialogState extends State<_RenamePetDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       title: const Text('なまえをかえる'),
       content: Column(
@@ -622,6 +628,7 @@ Future<void> showFoodRewardDialog(BuildContext context, String foodId) {
   return showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
+      scrollable: true, // 大きい文字でも、最後まで読める
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       content: Column(
         mainAxisSize: MainAxisSize.min,

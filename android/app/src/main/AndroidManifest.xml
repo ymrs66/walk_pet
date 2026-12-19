@@ -32,11 +32,24 @@
             </intent-filter>
         </activity>
 
-        <!-- Health Connect: プライバシーポリシー表示用 activity-alias -->
+        <!-- Health Connect の許可の画面から「プライバシーポリシー」を開く入口（報告書 134）。
+             Android 13 以前は、この intent-filter の宣言がないと、許可を求められない -->
+        <activity
+            android:name=".PermissionsRationaleActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.Alert">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE"/>
+            </intent-filter>
+        </activity>
+
+        <!-- 同じ入口の Android 14 以降用 -->
         <activity-alias
             android:name="ViewPermissionUsageActivity"
             android:exported="true"
-            android:targetActivity=".MainActivity"
+            android:targetActivity=".PermissionsRationaleActivity"
             android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW_PERMISSION_USAGE"/>
