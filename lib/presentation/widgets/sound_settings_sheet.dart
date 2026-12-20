@@ -32,7 +32,7 @@ class SoundSettingsSheet extends ConsumerWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'マナーモード（消音）のときは鳴りません。ほかのアプリの音楽は止めません。',
+              'マナーモード（消音）のときは鳴りません。BGMが なっている あいだは、ほかのアプリの音楽は とまります。',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
             ),
             SwitchListTile(
