@@ -12,6 +12,7 @@ import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/db/transfer_file.dart';
 import 'package:walk_pet/data/models/step_state.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
+import 'package:walk_pet/domain/achievements/achievements.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/domain/pets/species.dart';
 
@@ -240,50 +241,56 @@ void main() {
     expect(await game.readAsBytes(), before);
   });
 
-  test('効きはじめたどうぐは戻さず（くり返し得をしない）、まだ効いていない物だけ 1 個に戻す。未受け取りの島のおみやげも入れる（受け取りずみは入れない）', () async {
-    final s = await playedPhone();
-    final special = Map.of(s.snapshot.specialItems);
-    await s.db.write('p', (w) async {
-      final t = w.txn;
-      // 今日の分は実際の探索と重なるので、昔の日付で入れる
-      for (final (day, claimed) in [('2026-12-01', null), ('2026-12-02', 'x')]) {
-        await t.insert('island_finds', {
-          'local_date': day,
-          'slot': 0,
-          'area_id': 'meadow',
-          'pet_id': 'pet_001',
-          'pet_name': 'もちこ',
-          'species_id': 'x',
-          'material_id': 'find_shell',
-          'count': 3,
-          'gift_item': 'gift_x',
-          'story': 's',
-          'created_at': day,
-          'claimed_at': claimed,
-        });
-      }
-      for (final (item, used, ended) in [
-        ('tool_new', 0, null),
-        ('tool_on', 4321, null),
-        ('tool_done', 4321, 'x'),
-      ]) {
-        await t.insert('item_boosts', {
-          'item_id': item,
-          'effect': item,
-          'start_date': '2026-12-09',
-          'total': 5000,
-          'used': used,
-          'rate': 50,
-          'started_at': 'x',
-          'ended_at': ended,
-        });
-      }
-    });
-    final d = (await s.db.read(TransferFile.build)).value!;
-    expect((d['island_items'] as Map)['find_shell'], 3);
-    expect(d['special_items'], {...special, 'gift_x': 1, 'tool_new': 1});
-    expect(jsonEncode(d), isNot(contains('4321')));
-  });
+  test(
+    '効きはじめたどうぐは戻さず（くり返し得をしない）、まだ効いていない物だけ 1 個に戻す。未受け取りの島のおみやげも入れる（受け取りずみは入れない）',
+    () async {
+      final s = await playedPhone();
+      final special = Map.of(s.snapshot.specialItems);
+      await s.db.write('p', (w) async {
+        final t = w.txn;
+        // 今日の分は実際の探索と重なるので、昔の日付で入れる
+        for (final (day, claimed) in [
+          ('2026-12-01', null),
+          ('2026-12-02', 'x'),
+        ]) {
+          await t.insert('island_finds', {
+            'local_date': day,
+            'slot': 0,
+            'area_id': 'meadow',
+            'pet_id': 'pet_001',
+            'pet_name': 'もちこ',
+            'species_id': 'x',
+            'material_id': 'find_shell',
+            'count': 3,
+            'gift_item': 'gift_x',
+            'story': 's',
+            'created_at': day,
+            'claimed_at': claimed,
+          });
+        }
+        for (final (item, used, ended) in [
+          ('tool_new', 0, null),
+          ('tool_on', 4321, null),
+          ('tool_done', 4321, 'x'),
+        ]) {
+          await t.insert('item_boosts', {
+            'item_id': item,
+            'effect': item,
+            'start_date': '2026-12-09',
+            'total': 5000,
+            'used': used,
+            'rate': 50,
+            'started_at': 'x',
+            'ended_at': ended,
+          });
+        }
+      });
+      final d = (await s.db.read(TransferFile.build)).value!;
+      expect((d['island_items'] as Map)['find_shell'], 3);
+      expect(d['special_items'], {...special, 'gift_x': 1, 'tool_new': 1});
+      expect(jsonEncode(d), isNot(contains('4321')));
+    },
+  );
 
   test('おおまかな値：増えない・段階が下がらない・分岐待ちのまま', () {
     for (final g in [
@@ -302,14 +309,20 @@ void main() {
       }
       // 同じ段階の中では、3,000 歩より細かくは書かない
       for (var v = 0; v < g.adult; v += 100) {
-        written.add(CoarseProgress.energyOf(CoarseProgress.growthLevel(v, g), g));
+        written.add(
+          CoarseProgress.energyOf(CoarseProgress.growthLevel(v, g), g),
+        );
       }
       final marks = {g.baby, g.child, g.adult};
       final list = written.toList()..sort();
       for (var i = 1; i < list.length; i++) {
         if (marks.contains(list[i])) continue;
         // 3,000 ÷ 10 段階の端数の分だけ、わずかに小さくなることがある
-        expect(list[i] - list[i - 1], greaterThanOrEqualTo(2700), reason: '$list');
+        expect(
+          list[i] - list[i - 1],
+          greaterThanOrEqualTo(2700),
+          reason: '$list',
+        );
       }
     }
     for (final v in [0, 49999, 50000, 123456, 999999, 1000000, 5000000]) {
@@ -367,6 +380,198 @@ void main() {
     expect(n.snapshot.island.points, 60000);
   });
 
+  // 前の版（しきい値が全種族 3,000／30,000／120,000／300,000）のファイルを、いまの版で復元する
+  for (final format in [1, 2]) {
+    test('形式 $format の総当たり：退化・すがたの変化・二重の進化やごほうびがない', () async {
+      const old = GrowthConfig.slow;
+      final pets = <Map<String, Object?>>[
+        for (final sp in SpeciesCatalog.released)
+          for (final (stage, branch, energy) in [
+            (GrowthStage.egg, null, 2999),
+            (GrowthStage.baby, null, 3000),
+            (GrowthStage.baby, null, 8400),
+            (GrowthStage.baby, null, 29999),
+            (GrowthStage.child, null, 30000),
+            (GrowthStage.child, null, 119999),
+            (GrowthStage.child, null, 130000), // すがたを選ぶ前
+            for (final b in sp.branches) ...[
+              (GrowthStage.adult, b.id, 120000),
+              (GrowthStage.adult, b.id, 299999),
+              (GrowthStage.light, b.id, 523456),
+            ],
+          ])
+            {
+              'id': '${sp.id}_${stage.name}_${branch}_$energy',
+              'species_id': sp.id,
+              'nickname': 'ぴよ',
+              'growth_stage': stage.name,
+              'branch': branch,
+              'stage_seen': stage.name,
+              'affinity': 42,
+              'form': 'normal',
+              'form_until': null,
+              'last_fed_at': null,
+              'is_partner': 0,
+              'satiety': 80.0,
+              'satiety_at': '2026-12-10T00:00:00.000Z',
+              'free_since': null,
+              'bond_max': 0,
+              if (format == 1) ...{
+                'energy': energy,
+                'created_at': '2026-12-01T09:00:00.000',
+              } else
+                'growth': CoarseProgress.growthLevel(energy, old),
+            },
+      ];
+      pets.first['is_partner'] = 1;
+      final energyIn = {
+        for (final p in pets)
+          p['id'] as String: format == 1
+              ? p['energy'] as int
+              : CoarseProgress.energyOf(p['growth'] as int, old),
+      };
+
+      final s = await playedPhone();
+      await walk(s, 8765);
+      await TransferFile(oldPhone.transferPath!).export(s.db);
+      final d =
+          jsonDecode(await File(oldPhone.transferPath!).readAsString())
+              as Map<String, Object?>;
+      d
+        ..['format'] = format
+        ..['pets'] = pets;
+      if (format == 1) {
+        d
+          ..['island_points'] = 60000
+          ..remove('island');
+      }
+      final to = File(newPhone.transferPath!);
+      await to.parent.create(recursive: true);
+      await to.writeAsString(jsonEncode(d));
+
+      var n = (await start(newPhone)).store! as DbGameStore;
+      final food = {for (final i in n.snapshot.inventory) i.foodId: i.count};
+      expect(n.snapshot.specialItems, d['special_items']);
+      expect(food, d['inventory']);
+
+      Map<String, Object?> state(DbGameStore st) => {
+        for (final p in st.snapshot.pets)
+          p.id: (p.stage, p.branch, p.energy, p.stageSeen, p.affinity),
+      };
+      final first = state(n);
+      expect(first, hasLength(pets.length));
+      for (final src in pets) {
+        final p = n.snapshot.pets.singleWhere((x) => x.id == src['id']);
+        final was = GrowthStage.values.byName(src['growth_stage'] as String);
+        final g = p.growth;
+        expect(p.stage.index, greaterThanOrEqualTo(was.index), reason: p.id);
+        expect(p.branch, src['branch'], reason: 'すがたは変わらない ${p.id}');
+        expect(p.energy, energyIn[p.id], reason: p.id);
+        // 進むのは、いまの条件に足りている子だけ。選ぶ前の子は、こどもで待つ
+        final enough = g.byEnergy(p.energy);
+        final expected = p.branch == null && enough.index > 2
+            ? GrowthStage.child
+            : enough;
+        expect(p.stage, expected, reason: p.id);
+        expect(p.evolutionPending, p.stage != was, reason: p.id);
+        if (was.index >= GrowthStage.adult.index) expect(p.stage, was);
+      }
+
+      // ファイルにある達成は、もう一度もらえない。初めて満たした達成だけ、1 回ずつもらう
+      final had = (d['achievements'] as Map<String, Object?>).keys.toSet();
+      expect(had, isNotEmpty);
+      await walk(n, 9000);
+      final done = n.snapshot.achievements.map((a) => a.id).toSet();
+      final special = Map.of(n.snapshot.specialItems);
+      final want = Map<String, int>.from(d['special_items'] as Map);
+      for (final id in done.difference(had)) {
+        final gift = Achievements.all.singleWhere((a) => a.id == id).reward;
+        if (gift != null) want[gift] = (want[gift] ?? 0) + 1;
+      }
+      expect(special, want);
+
+      // 開き直し・同じ日の同期をくり返しても、もう一度進んだり、もらえたりしない
+      for (var i = 0; i < 2; i++) {
+        await walk(n, 9000);
+        await n.db.close();
+        n = (await start(newPhone)).store! as DbGameStore;
+        expect(state(n), first);
+        expect(n.snapshot.specialItems, special);
+        expect({for (final i in n.snapshot.inventory) i.foodId: i.count}, food);
+        expect(n.snapshot.achievements.map((a) => a.id).toSet(), done);
+      }
+
+      // いまの版（形式 3）で書き直して、もう一度移しても同じ段階
+      final third = await tempLocations();
+      await TransferFile(newPhone.transferPath!).export(n.db);
+      final again = File(third.transferPath!);
+      await again.parent.create(recursive: true);
+      await File(newPhone.transferPath!).copy(again.path);
+      expect(
+        (jsonDecode(await again.readAsString()) as Map)['format'],
+        TransferFile.format,
+      );
+      final m = (await start(third)).store! as DbGameStore;
+      for (final p in m.snapshot.pets) {
+        final q = n.snapshot.pets.singleWhere((x) => x.id == p.id);
+        expect(
+          (p.stage, p.branch, p.stageSeen),
+          (q.stage, q.branch, q.stageSeen),
+        );
+        expect(p.energy, lessThanOrEqualTo(q.energy));
+        expect(p.branchPending, q.branchPending);
+      }
+    });
+  }
+
+  for (final name in ['format1_testflight24', 'format2_f815fd9']) {
+    test('前の版が書いた本物のファイル（$name）を復元する', () async {
+      final to = File(newPhone.transferPath!);
+      await to.parent.create(recursive: true);
+      await File('test/fixtures/transfer/$name.json').copy(to.path);
+      final d = jsonDecode(await to.readAsString()) as Map<String, Object?>;
+      var n = (await start(newPhone)).store! as DbGameStore;
+
+      for (final sp in ['sanpodori', 'ashipo', 'arukinoko']) {
+        final b = SpeciesCatalog.byId(sp).branches;
+        // 元の歩数 → 復元後の段階・すがた・選ぶのを待っているか
+        for (final (was, branch, energy, stage, pending) in [
+          ('egg', null, 2500, null, false),
+          ('baby', null, 4000, GrowthStage.baby, false),
+          ('baby', null, 12000, GrowthStage.child, false),
+          ('child', null, 45000, GrowthStage.child, true),
+          ('child', null, 125000, GrowthStage.child, true),
+          ('adult', b.first.id, 120000, GrowthStage.adult, false),
+          ('adult', b.last.id, 250000, GrowthStage.adult, false),
+          ('light', b.last.id, 410000, GrowthStage.light, false),
+        ]) {
+          final id = '${sp}_${was}_${branch}_$energy';
+          final p = n.snapshot.pets.singleWhere((x) => x.id == id);
+          // 形式 2 はたまごの進みを書かない（たまごのまま）。形式 1 は足りていれば生まれる
+          final want =
+              stage ?? (d['format'] == 1 ? GrowthStage.baby : GrowthStage.egg);
+          expect((p.stage, p.branch), (want, branch), reason: id);
+          expect(p.branchPending, pending, reason: id);
+          expect(p.stageSeen.name, was, reason: id);
+        }
+      }
+
+      // ごほうび・持ち物は、ファイルのとおり。何度開いても、歩いた日を同期しても増えない
+      for (var i = 0; i < 3; i++) {
+        await walk(n, 9000);
+        expect(n.snapshot.specialItems, d['special_items']);
+        expect({
+          for (final x in n.snapshot.inventory) x.foodId: x.count,
+        }, d['inventory']);
+        expect({
+          for (final a in n.snapshot.achievements) a.id,
+        }, (d['achievements'] as Map).keys.toSet());
+        await n.db.close();
+        n = (await start(newPhone)).store! as DbGameStore;
+      }
+    });
+  }
+
   test('ペットが何匹いても、並び順が変わらない', () async {
     final s = await playedPhone();
     await s.db.write('more', (w) async {
@@ -387,16 +592,29 @@ void main() {
     const dir = 'android/app/src/main';
     final include = RegExp(r'<include domain="(\w+)" path="([^"]+)" />');
     List<String> includes(String f) => [
-      for (final m in include.allMatches(File('$dir/res/xml/$f').readAsStringSync()))
+      for (final m in include.allMatches(
+        File('$dir/res/xml/$f').readAsStringSync(),
+      ))
         '${m[1]}:${m[2]}',
     ];
-    expect(includes('data_extraction_rules.xml'), ['file:transfer/', 'file:transfer/']);
+    expect(includes('data_extraction_rules.xml'), [
+      'file:transfer/',
+      'file:transfer/',
+    ]);
     expect(includes('backup_rules.xml'), ['file:transfer/']);
-    final rules = File('$dir/res/xml/data_extraction_rules.xml').readAsStringSync();
-    expect(rules, allOf(contains('<cloud-backup>'), contains('<device-transfer>')));
+    final rules = File(
+      '$dir/res/xml/data_extraction_rules.xml',
+    ).readAsStringSync();
+    expect(
+      rules,
+      allOf(contains('<cloud-backup>'), contains('<device-transfer>')),
+    );
     expect(
       File('$dir/AndroidManifest.xml').readAsStringSync(),
-      allOf(contains('@xml/data_extraction_rules'), contains('@xml/backup_rules')),
+      allOf(
+        contains('@xml/data_extraction_rules'),
+        contains('@xml/backup_rules'),
+      ),
     );
   });
 }

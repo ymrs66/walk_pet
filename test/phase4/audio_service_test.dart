@@ -281,6 +281,53 @@ void main() {
     expect(backend.log.where((l) => l.startsWith('playBgm')), hasLength(2));
   });
 
+  test('広告の間に割り込みが入り、終わりの合図が来なくても、広告を閉じたら 1 回だけ再開する', () async {
+    final a = make();
+    await a.setScene(BgmTrack.home);
+    await a.suspend('ad');
+    backend.interruption!(began: true);
+    await pumpEventQueue();
+    expect(backend.bgmPaused, isTrue, reason: '広告の間は鳴らさない');
+    await a.resume('ad');
+    expect(backend.bgmSounding, isTrue);
+    expect(backend.log.where((l) => l == 'resume'), hasLength(1));
+
+    // 広告の前からの割り込み（通話など）は、広告を閉じても続いている
+    backend.interruption!(began: true);
+    await a.suspend('ad');
+    await a.resume('ad');
+    expect(backend.bgmPaused, isTrue);
+    backend.interruption!(began: false);
+    await pumpEventQueue();
+    expect(backend.bgmSounding, isTrue);
+
+    // 広告の間に裏へ回ったまま閉じた → 戻るまで鳴らさない
+    await a.suspend('ad');
+    await a.suspend('background');
+    backend.interruption!(began: true);
+    await a.resume('ad');
+    expect(backend.bgmPaused, isTrue);
+    await a.resume('background');
+  });
+
+  test('BGM オフ：広告が音の扱いを変えても、次の効果音はほかの音楽と重ねる', () async {
+    var t = DateTime(2026, 12, 20, 10);
+    final a = make(
+      settings: const AudioSettings(bgmOn: false, seOn: true),
+      now: () => t,
+    );
+    await a.setScene(BgmTrack.home);
+    await a.play(SoundEffect.feed);
+    t = t.add(const Duration(seconds: 1));
+    await a.suspend('ad');
+    backend.exclusive = true; // 広告が変えた
+    await a.resume('ad');
+    await a.play(SoundEffect.feed);
+    expect(backend.log.where((l) => l.startsWith('se')), hasLength(2));
+    expect(backend.exclusive, isFalse);
+    expect(backend.bgm, isNull);
+  });
+
   test('裏へ・表へをすばやくくり返しても、最後の状態にそろう', () async {
     final a = make();
     await a.setScene(BgmTrack.home);

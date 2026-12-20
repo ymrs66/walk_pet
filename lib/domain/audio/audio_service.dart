@@ -82,6 +82,9 @@ class AudioService with WidgetsBindingObserver {
   List<String> _prefer = const [];
   final _suspend = <String>{};
 
+  /// いまの割り込みは、全画面広告の間に始まったか
+  bool _interruptedByAd = false;
+
   /// 読み込んでいる BGM のファイル（一時停止中も残る）
   String? _loaded;
   bool _paused = false;
@@ -125,8 +128,16 @@ class AudioService with WidgetsBindingObserver {
   /// 着信・ほかのアプリの再生・イヤホンが外れた。終わりの知らせが来ないこともある
   /// （ほかのアプリの音楽が続いているなど）。そのときは、アプリに戻ったときか、
   /// BGM をオンにし直したときに再開する
-  void _onInterruption({required bool began}) =>
-      began ? suspend('interrupted') : resume('interrupted');
+  void _onInterruption({required bool began}) {
+    if (!began) {
+      resume('interrupted');
+      return;
+    }
+    if (_suspend.contains('ad') && !_suspend.contains('interrupted')) {
+      _interruptedByAd = true;
+    }
+    suspend('interrupted');
+  }
 
   /// 設定を変える（保存は呼ぶ側）
   Future<void> apply(AudioSettings s) {
@@ -159,6 +170,13 @@ class AudioService with WidgetsBindingObserver {
 
   Future<void> resume(String reason) {
     if (!_suspend.remove(reason)) return _queue;
+    if (reason == 'ad') {
+      // 広告の動画の音で入った割り込みは、終わりの知らせが来ないことがある
+      if (_interruptedByAd) _suspend.remove('interrupted');
+      _interruptedByAd = false;
+      // iOS：広告は音の扱いをアプリ全体で変える。次に鳴らす前に、そろえ直す
+      _configured = false;
+    }
     return _sync();
   }
 
