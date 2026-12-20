@@ -96,7 +96,7 @@ void main() {
     await open(
       t,
       seOn: false,
-      prepare: () => store.debugAddEnergy(GrowthConfig.current.baby),
+      prepare: () => store.debugAddEnergy(GrowthConfig.of('sanpodori').baby),
     );
     expect(store.snapshot.growth.stageSeen, GrowthStage.egg);
     await t.pump(const Duration(seconds: 1));
@@ -110,7 +110,7 @@ void main() {
       seOn: false,
       prepare: () async {
         await store.debugSetGrowth(GrowthStage.baby, null);
-        await store.debugAddEnergy(GrowthConfig.current.child);
+        await store.debugAddEnergy(GrowthConfig.of('sanpodori').child);
       },
     );
     await t.pump(const Duration(seconds: 1));

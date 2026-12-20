@@ -25,6 +25,7 @@ class SpeciesDef {
     required this.eggColor,
     required this.eggPattern,
     required this.accent,
+    this.growth = GrowthConfig.slow,
     this.initial = false,
     this.released = false,
     this.unlockArea = 'meadow',
@@ -44,6 +45,9 @@ class SpeciesDef {
   final Color eggColor;
   final Color eggPattern;
   final Color accent;
+
+  /// 成長に必要な育成エネルギー（たまごからの累積。1 歩 = 1）。種族ごとに変えられる
+  final GrowthConfig growth;
 
   /// はじめから迎えられる種族（初期の 3 種族）
   final bool initial;
@@ -97,6 +101,7 @@ class SpeciesCatalog {
       accent: Color(0xFF8CC26B),
       initial: true,
       released: true,
+      growth: GrowthConfig(baby: 1000, child: 5000, adult: 20000),
       idle: IdleStyle.waddle,
       lightName: 'ひかりのとり',
     ),
@@ -115,6 +120,7 @@ class SpeciesCatalog {
       accent: Color(0xFF7FD1B9),
       initial: true,
       released: true,
+      growth: GrowthConfig(baby: 1000, child: 6000, adult: 25000),
       idle: IdleStyle.hop,
       lightName: 'ひかりのあしあと',
     ),
@@ -133,6 +139,7 @@ class SpeciesCatalog {
       accent: Color(0xFF9BCB6B),
       initial: true,
       released: true,
+      growth: GrowthConfig(baby: 1000, child: 7000, adult: 30000),
       idle: IdleStyle.sway,
       lightName: 'ひかりのきのこ',
     ),

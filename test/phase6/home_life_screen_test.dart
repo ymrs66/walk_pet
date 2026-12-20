@@ -29,7 +29,7 @@ PetGrowth pet(
   name: 'なまえ$id',
   stage: stage,
   branch: null,
-  energy: 40000,
+  energy: 10000,
   affinity: affinity,
   stageSeen: stage,
   isPartner: partner,

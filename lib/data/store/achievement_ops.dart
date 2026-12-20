@@ -34,7 +34,10 @@ class AchievementOps {
             stage: GrowthStage.values.byName(r['growth_stage'] as String),
             affinity: r['affinity'] as int,
             isPartner: r['is_partner'] == 1,
-            stars: GrowthRules.stars((r['energy'] as int?) ?? 0),
+            stars: GrowthRules.stars(
+              (r['energy'] as int?) ?? 0,
+              GrowthConfig.of(r['species_id'] as String),
+            ),
           ),
       ],
       unlockedAreas: (await IslandOps.read(t)).unlocked,

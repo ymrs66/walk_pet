@@ -289,7 +289,7 @@ void main() {
         name: 'わか',
         stage: GrowthStage.child,
         branch: null,
-        energy: 40000,
+        energy: 10000,
         affinity: affinity,
         stageSeen: GrowthStage.child,
         isPartner: true,

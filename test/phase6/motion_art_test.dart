@@ -28,7 +28,7 @@ PetGrowth _pet(String id, String species, {bool partner = false}) => PetGrowth(
   name: 'なまえ$id',
   stage: GrowthStage.child,
   branch: null,
-  energy: 40000,
+  energy: 10000,
   affinity: 40,
   stageSeen: GrowthStage.child,
   isPartner: partner,

@@ -137,8 +137,7 @@ class DevMenuScreen extends ConsumerWidget {
                         ? () async {
                             await actions.devSetGrowth(GrowthStage.child, null);
                             await actions.devAddEnergy(
-                              GrowthConfig.current.adult -
-                                  GrowthConfig.current.child,
+                              species.growth.adult - species.growth.child,
                             );
                           }
                         : null,
@@ -604,7 +603,7 @@ class _PatSectionState extends ConsumerState<_PatSection> {
         Text(
           '性格：${p.label}${override == null ? '（種族のまま）' : '（上書き中）'}　'
           '段階：${c.label}　困るまで：${PatRules.tolerance(p, c)} 回\n'
-          'きょう増えた：${g.touchesToday}/${GrowthConfig.current.touchDailyLimit}　'
+          'きょう増えた：${g.touchesToday}/${GrowthConfig.touchDailyLimit}　'
           '続けてなでた：${g.patStreak}　'
           'きょう下がった：${g.sulkedToday ? 'あり' : 'なし'}\n'
           '最後になでた：${g.patAt ?? 'なし'}'

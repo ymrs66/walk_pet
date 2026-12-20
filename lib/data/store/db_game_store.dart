@@ -83,6 +83,16 @@ class DbGameStore extends GameStore {
         (w) => GrowthOps.migratePets(w.txn, AppClock.now().toIso8601String()),
       );
     }
+    // 育てやすくなったアップデート（報告書 150）：もう足りている子を、開いたときに進める
+    final ready = await db.read(
+      (t) => t.query('pets', where: 'growth_stage IS NOT NULL'),
+    );
+    if (ready.value.any(GrowthOps.needsSettle)) {
+      await db.write(
+        'settleStages',
+        (w) => GrowthOps.settleStages(w.txn, AppClock.now().toIso8601String()),
+      );
+    }
     await store._discoverExistingPets();
     // 満腹度（Phase 4m）：アップデートした・作ったばかりのペットに、はじめの値を 1 回だけ入れる
     final hungerless = await db.read(
@@ -893,18 +903,16 @@ class DbGameStore extends GameStore {
   );
 
   @override
-  Future<bool> playedBeforeDailyRule() async =>
-      (await db.read((t) async {
-        final from =
-            (await GameDbReader.readMeta(t))['daily_rule_from'] as String?;
-        final health = await GameDbReader.readHealthMeta(t);
-        final start = health['ledger_start_date'] as String?;
-        if (from == null || start == null) return false;
-        // 公開版（1.x）から直接更新した人は、歩数の記録が更新した日から始まるので、
-        // 引き継いだ合計歩数があるかで見分ける（報告書 134）
-        return start.compareTo(from) < 0 ||
-            (health['legacy_lifetime_steps'] as int) > 0;
-      })).value;
+  Future<bool> playedBeforeDailyRule() async => (await db.read((t) async {
+    final from = (await GameDbReader.readMeta(t))['daily_rule_from'] as String?;
+    final health = await GameDbReader.readHealthMeta(t);
+    final start = health['ledger_start_date'] as String?;
+    if (from == null || start == null) return false;
+    // 公開版（1.x）から直接更新した人は、歩数の記録が更新した日から始まるので、
+    // 引き継いだ合計歩数があるかで見分ける（報告書 134）
+    return start.compareTo(from) < 0 ||
+        (health['legacy_lifetime_steps'] as int) > 0;
+  })).value;
 
   @override
   Future<List<StepDayRecord>> stepDays(String from, String to) async {
@@ -972,12 +980,20 @@ class DbGameStore extends GameStore {
         final id = await GrowthOps.partnerId(w.txn);
         if (id == null) return;
         final adult = stage.index >= GrowthStage.adult.index;
+        final pet = (await w.txn.query(
+          'pets',
+          columns: ['species_id'],
+          where: 'id = ?',
+          whereArgs: [id],
+        )).first;
         await w.txn.update(
           'pets',
           {
             'growth_stage': stage.name,
             'branch': adult ? (branch ?? 'genki') : null,
-            'energy': GrowthConfig.current.threshold(stage),
+            'energy': GrowthConfig.of(
+              pet['species_id'] as String,
+            ).threshold(stage),
             'stage_seen': stage.name,
             'stage': GrowthRules.toLegacyStage(stage),
             'satiety_at': AppClock.now().toUtc().toIso8601String(),
@@ -1190,7 +1206,7 @@ class DbGameStore extends GameStore {
           'growth_stage': GrowthStage.adult.name,
           'stage_seen': GrowthStage.adult.name,
           'branch': species.branches.isEmpty ? null : species.branches.first.id,
-          'energy': GrowthConfig.current.adult,
+          'energy': species.growth.adult,
           'affinity': 0,
         });
         await GrowthOps.discoverExistingPets(w.txn, _nowIso);

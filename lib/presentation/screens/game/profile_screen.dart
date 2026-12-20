@@ -116,8 +116,7 @@ class _StatusSection extends ConsumerWidget {
     final toNext = Affinity.toNext(pet.affinity);
     final bond = BondLevel.of(pet.affinity);
     final lo = Affinity.levels[pet.hearts];
-    final from = pet.previousThreshold();
-    final to = pet.nextThreshold();
+    final to = pet.nextThreshold;
     // その子に使った効果と、島ぜんたいの効果（パートナーのページにだけ出す）
     final boosts = [
       for (final b in ref.watch(boostsProvider))
@@ -184,7 +183,7 @@ class _StatusSection extends ConsumerWidget {
             ),
           StatusGauge(
             label: '🌱 そだち',
-            value: pet.branchPending ? 1 : (pet.energy - from) / (to - from),
+            value: pet.stageProgress,
             text: pet.branchPending
                 ? '進化を待っています'
                 : '${fmtNumber(pet.energy)} / ${fmtNumber(to)}',

@@ -1,18 +1,30 @@
 import 'package:flutter/foundation.dart';
 
+import 'species.dart';
+
 /// 成長段階（Phase 2a）。並び順が成長の順番。
 enum GrowthStage { egg, baby, child, adult, light }
 
-/// 成長のしきい値（数値はここだけ。後から変えられる。報告書72 §4）
+/// 成長のしきい値（**たまごからの累積**の育成エネルギー）。種族ごとに [SpeciesDef.growth] で決める。
+///
+/// 育てやすさを変えるときは、種族の一覧の数値を変えるだけでよい（報告書 150）。
+/// 保存しているのはエネルギーと段階だけなので、数値を変えても、育った分は減らず、
+/// 段階も戻らない（足りていた子は、次に開いたときに進む：`GrowthOps.settleStages`）。
+/// 例外は引き継ぎファイル：10 段階の値で書くので、数値を変えたら形式の番号を上げる。
 class GrowthConfig {
   const GrowthConfig({
-    this.baby = 3000,
-    this.child = 30000,
-    this.adult = 120000,
+    required this.baby,
+    required this.child,
+    required this.adult,
     this.light = 300000,
     this.starEvery = 100000,
-    this.touchDailyLimit = 3,
   });
+
+  /// じっくり育てる種族（Ver.2.0.0 より前の、全種族の値）。まだ公開していない種族の仮の値
+  static const slow = GrowthConfig(baby: 3000, child: 30000, adult: 120000);
+
+  static GrowthConfig of(String speciesId) =>
+      SpeciesCatalog.byId(speciesId).growth;
 
   final int baby;
   final int child;
@@ -23,9 +35,7 @@ class GrowthConfig {
   final int starEvery;
 
   /// ふれあい（タップ）でなかよし度が増える 1 日の回数
-  final int touchDailyLimit;
-
-  static const GrowthConfig current = GrowthConfig();
+  static const touchDailyLimit = 3;
 
   int threshold(GrowthStage s) => switch (s) {
     GrowthStage.egg => 0,
@@ -80,7 +90,7 @@ class GrowthRules {
     required GrowthStage current,
     required int energy,
     required String? branch,
-    GrowthConfig config = GrowthConfig.current,
+    required GrowthConfig config,
   }) {
     var target = config.byEnergy(energy);
     if (target.index >= GrowthStage.adult.index && branch == null) {
@@ -104,7 +114,7 @@ class GrowthRules {
     _ => 'stage3',
   };
 
-  static int stars(int energy, {GrowthConfig config = GrowthConfig.current}) =>
+  static int stars(int energy, GrowthConfig config) =>
       energy < config.light ? 0 : (energy - config.light) ~/ config.starEvery;
 
   /// 分岐を選べる（エネルギーはおとなに届いたが、まだ選んでいない）
@@ -112,7 +122,7 @@ class GrowthRules {
     GrowthStage stage,
     int energy,
     String? branch, {
-    GrowthConfig config = GrowthConfig.current,
+    required GrowthConfig config,
   }) => stage == GrowthStage.child && branch == null && energy >= config.adult;
 }
 
@@ -210,19 +220,35 @@ class PetGrowth {
   bool get isFree => freeSince != null;
 
   bool get evolutionPending => stageSeen != stage;
-  bool get branchPending => GrowthRules.branchPending(stage, energy, branch);
-  int get stars => GrowthRules.stars(energy);
+  GrowthConfig get growth => GrowthConfig.of(speciesId);
+
+  bool get branchPending =>
+      GrowthRules.branchPending(stage, energy, branch, config: growth);
+  int get stars => GrowthRules.stars(energy, growth);
   int get hearts => Affinity.hearts(affinity);
   bool get grownUp => stage.index >= GrowthStage.adult.index;
 
   /// 次の段階のしきい値（最後の段階なら次の ★）
-  int nextThreshold([GrowthConfig c = GrowthConfig.current]) {
+  int get nextThreshold {
+    final c = growth;
     if (stage == GrowthStage.light) return c.light + (stars + 1) * c.starEvery;
     return c.threshold(GrowthStage.values[stage.index + 1]);
   }
 
-  int previousThreshold([GrowthConfig c = GrowthConfig.current]) {
+  int get previousThreshold {
+    final c = growth;
     if (stage == GrowthStage.light) return c.light + stars * c.starEvery;
     return c.threshold(stage);
   }
+
+  /// 次の段階までの進み（0〜1）。分岐を選ぶのを待っているときは 1
+  double get stageProgress => branchPending
+      ? 1
+      : ((energy - previousThreshold) / (nextThreshold - previousThreshold))
+            .clamp(0.0, 1.0);
+
+  /// 次の成長が近い（おとなになるまでの間だけ。おとなの先は長いので「もうすぐ」と言わない）
+  static const nearFrom = 0.8;
+  bool get nearGrowth =>
+      !grownUp && !branchPending && stageProgress >= nearFrom;
 }

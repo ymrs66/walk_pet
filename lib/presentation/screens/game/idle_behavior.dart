@@ -130,10 +130,7 @@ IdleContext idleContextFrom({
     hasUnexplored: island.next != null,
     // つぎのお楽しみ（Phase 6-3e）：もうすぐのときだけ話す。エリアの名前は渡さない
     nearArea: island.next != null && island.points >= island.next!.points * 0.8,
-    nearGrowth:
-        !pet.branchPending &&
-        pet.stage.index < GrowthStage.adult.index &&
-        pet.energy >= pet.nextThreshold() * 0.85,
+    nearGrowth: pet.nearGrowth,
     snack: [
       for (final m in IslandCatalog.materials)
         if (m.use == MaterialUse.food && (islandItems[m.id] ?? 0) > 0) m.name,

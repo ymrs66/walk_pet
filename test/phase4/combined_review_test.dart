@@ -136,7 +136,7 @@ void main() {
       await relaunch();
       await actions().sync(SyncReason.launch);
       expect(pet(a).energy, before + 1500);
-      expect(pet(b).energy, GrowthConfig.current.adult + 1500);
+      expect(pet(b).energy, pet(b).growth.adult + 1500);
     });
 
     test('全種族：公開する種族が増えても、前の発見・達成・ごほうびは変わらない。重ねて渡さない', () async {

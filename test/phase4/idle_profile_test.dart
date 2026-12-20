@@ -42,7 +42,7 @@ PetGrowth pet(
   name: name,
   stage: stage,
   branch: null,
-  energy: 30000,
+  energy: 10000,
   affinity: affinity,
   stageSeen: stage,
   isPartner: partner,

@@ -147,7 +147,7 @@ void main() {
     test('たまごがかえる → 「はじめての ふ化」でシューズ 1 つ。再同期・再起動・次の日でも二重にならない', () async {
       expect(done(), isNot(contains('hatch')));
       expect(item('boost_shoes'), 0);
-      await walk(5000);
+      await walk(2000);
       expect(snap().growth.stage, GrowthStage.baby);
       expect(done(), contains('hatch'));
       expect(item('boost_shoes'), 1);

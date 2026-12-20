@@ -8,9 +8,13 @@ import 'audio_catalog.dart';
 
 /// 音を鳴らす部分（実機は audioplayers。テストでは差し替える）
 abstract class AudioBackend {
-  /// 音の扱いを決める（iOS：消音スイッチに従い、ほかのアプリの音楽と重ねる。
-  /// Android：音声フォーカスを取らない＝ほかのアプリの音楽を止めない）
-  Future<void> configure();
+  /// 音の扱いを決める。[exclusive] なら、ほかのアプリの音楽と重ねない（BGM を鳴らすとき）。
+  /// そうでなければ重ねる（効果音だけのとき）。どちらも iOS の消音スイッチに従う
+  Future<void> configure({required bool exclusive});
+
+  /// 着信・ほかのアプリの再生・イヤホンが外れたことを知らせてもらう
+  /// （began：止める。began でない：OS が「再開してよい」と言った）
+  void listenInterruptions(void Function({required bool began}) onChange);
   Future<void> playBgm(
     String path, {
     required bool loop,
@@ -20,6 +24,9 @@ abstract class AudioBackend {
   Future<void> pauseBgm();
   Future<void> resumeBgm();
   Future<void> stopBgm();
+
+  /// 音の優先権を OS に返す（BGM を止めた後に呼ぶ。ほかのアプリの再生は始めさせない）
+  Future<void> releaseFocus();
   Future<void> playSe(String path, double volume);
   Future<void> stopSe();
   Future<void> dispose();
@@ -28,7 +35,10 @@ abstract class AudioBackend {
 /// BGM・SE の再生（Phase 4c。報告書 85）。
 ///
 /// - BGM は 1 曲だけ。切り替えはフェードアウト → フェードイン。ループする。
-/// - 止める理由（全画面広告・バックグラウンド）が 1 つでもあれば一時停止し、すべてなくなったら再開する。
+/// - 止める理由（全画面広告・バックグラウンド・割り込み）が 1 つでもあれば一時停止し、
+///   すべてなくなったら再開する。
+/// - BGM はほかのアプリの音楽と重ねない。BGM を止めたとき・アプリを離れたときは、
+///   音の優先権を OS に返す（広告の間は、すぐ戻るので持ったまま）。効果音だけなら重ねる。
 /// - 設定（オン・オフ・音量）は [apply] で変える。最初は BGM だけオン。
 /// - 音源がない・再生に失敗した → 鳴らさないだけ（ゲームは止めない）。
 /// - 画面は「いまの曲」を [setScene] で伝えるだけ（曲を直接は鳴らさない）。
@@ -44,7 +54,9 @@ class AudioService with WidgetsBindingObserver {
   }) : _backend = backend,
        _settings = settings,
        _listAssets = listAssets ?? _bundleAssets,
-       _now = now ?? DateTime.now;
+       _now = now ?? DateTime.now {
+    backend.listenInterruptions(_onInterruption);
+  }
 
   final AudioBackend _backend;
   final Future<Iterable<String>> Function() _listAssets;
@@ -61,6 +73,9 @@ class AudioService with WidgetsBindingObserver {
 
   Map<String, String>? _available;
   bool _configured = false;
+
+  /// 音の優先権を OS に返したか
+  bool _released = false;
   BgmTrack? _scene;
 
   /// 場面の曲より先に探す音源（種族のテーマ・好きな曲など。[MusicCatalog.mainSongs]）
@@ -99,16 +114,25 @@ class AudioService with WidgetsBindingObserver {
       case AppLifecycleState.detached:
         suspend('background');
       case AppLifecycleState.resumed:
+        // 割り込みで止まっていた分も、アプリに戻ったら鳴らし直す
+        if (_suspend.contains('background')) _suspend.remove('interrupted');
         resume('background');
       case AppLifecycleState.inactive:
         break;
     }
   }
 
+  /// 着信・ほかのアプリの再生・イヤホンが外れた。終わりの知らせが来ないこともある
+  /// （ほかのアプリの音楽が続いているなど）。そのときは、アプリに戻ったときか、
+  /// BGM をオンにし直したときに再開する
+  void _onInterruption({required bool began}) =>
+      began ? suspend('interrupted') : resume('interrupted');
+
   /// 設定を変える（保存は呼ぶ側）
   Future<void> apply(AudioSettings s) {
     final volumeOnly =
         s.bgmOn == _settings.bgmOn && s.bgmVolume != _settings.bgmVolume;
+    if (s.bgmOn && !_settings.bgmOn) _suspend.remove('interrupted');
     _settings = s;
     if (!s.seOn) _run(_backend.stopSe);
     if (volumeOnly && bgmPlaying) {
@@ -198,7 +222,7 @@ class AudioService with WidgetsBindingObserver {
   Future<void> _ensureConfigured() async {
     if (_configured) return;
     _configured = true;
-    await _run(_backend.configure);
+    await _run(() => _backend.configure(exclusive: false));
   }
 
   /// 失敗しても止めない。順番に 1 つずつ
@@ -235,23 +259,42 @@ class AudioService with WidgetsBindingObserver {
         _paused = false;
         await _fadeOut(gen, was);
         // 途中で別の曲が始まっていたら止めない
-        if (_loaded == null) await _run(_backend.stopBgm);
+        if (_loaded == null) {
+          await _run(() async {
+            await _backend.stopBgm();
+            await _backend.releaseFocus();
+            // 効果音だけ：ほかのアプリの音楽と重ねてよい
+            await _backend.configure(exclusive: false);
+          });
+        }
       }
       return;
     }
     if (suspended) {
-      if (_loaded != null && !_paused) {
-        _paused = true;
-        await _run(_backend.pauseBgm);
-      }
+      if (_loaded == null) return;
+      final pause = !_paused;
+      if (pause) _released = false;
+      _paused = true;
+      final release = !_released && _suspend.contains('background');
+      if (release) _released = true;
+      if (!pause && !release) return;
+      // 止める・返すを続けて行う（間に再開が入ると、鳴っている曲を止めてしまう）
+      await _run(() async {
+        if (pause) await _backend.pauseBgm();
+        if (release) await _backend.releaseFocus();
+      });
       return;
     }
-    await _ensureConfigured();
     if (_loaded == target) {
       if (_paused) {
         _paused = false;
-        await _run(() => _backend.setBgmVolume(0));
-        await _run(_backend.resumeBgm);
+        _configured = true;
+        await _run(() async {
+          // 広告が音の扱いを変えていることがあるので、毎回そろえる
+          await _backend.configure(exclusive: true);
+          await _backend.setBgmVolume(0);
+          await _backend.resumeBgm();
+        });
         await _fadeIn(gen);
       } else {
         // フェードの途中で同じ曲に戻った → 音量を戻す
@@ -263,14 +306,16 @@ class AudioService with WidgetsBindingObserver {
     if (gen != _gen) return;
     _loaded = target;
     _paused = false;
+    _configured = true;
     final path = target;
-    await _run(
-      () => _backend.playBgm(
+    await _run(() async {
+      await _backend.configure(exclusive: true);
+      await _backend.playBgm(
         path,
         loop: loop,
         volume: fade == Duration.zero ? _settings.bgmVolume : 0,
-      ),
-    );
+      );
+    });
     await _fadeIn(gen);
   }
 

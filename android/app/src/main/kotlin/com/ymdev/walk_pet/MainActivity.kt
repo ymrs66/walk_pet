@@ -1,6 +1,10 @@
 package com.ymdev.walk_pet
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Build
 import android.util.Log
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -22,10 +26,24 @@ class MainActivity : FlutterFragmentActivity() {
         private const val HC_PACKAGE = "com.google.android.apps.healthdata"
         // 保存先（Phase 1b：健康データ用 DB をバックアップの対象外に置く）
         private const val STORAGE_CHANNEL = "com.ymdev.walk_pet/storage"
+        // イヤホンが外れたことを Dart に知らせる（音の優先権は audioplayers が扱う）
+        private const val AUDIO_CHANNEL = "com.ymdev.walk_pet/audio"
     }
+
+    private var noisyReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // イヤホンが外れた：スピーカーから急に鳴らさない
+        val audio = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, AUDIO_CHANNEL)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                audio.invokeMethod("interruption", true)
+            }
+        }
+        registerReceiver(receiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        noisyReceiver = receiver
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -57,6 +75,12 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        noisyReceiver?.let { unregisterReceiver(it) }
+        noisyReceiver = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     /**

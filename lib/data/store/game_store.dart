@@ -97,7 +97,7 @@ class GameSnapshot {
       name: pet.name,
       stage: m.stage,
       branch: m.branch,
-      energy: GrowthConfig.current.threshold(m.stage),
+      energy: GrowthConfig.of('sanpodori').threshold(m.stage),
       affinity: pet.exp,
       stageSeen: m.stage,
       isPartner: true,

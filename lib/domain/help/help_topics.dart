@@ -2,6 +2,7 @@ import '../island/island.dart';
 import '../items/special_items.dart';
 import '../pets/pet_care.dart';
 import '../pets/growth.dart';
+import '../pets/species.dart';
 import '../services/rewarded_ad_limiter.dart';
 import '../services/walk_streak.dart';
 
@@ -34,10 +35,8 @@ class HelpTopic {
 /// ネタバレになること（まだ見ていない種族・エリアの名前、分岐の条件など）は書かない。
 class HelpTopics {
   /// 当日に確認する決まりの、いちばん短い説明（ホームの案内・初回の案内・きろくで使う）
-  static const todayOnly =
-      'きょう歩いた分は、今日中にペットに会いに来ることで成長につながるよ！';
+  static const todayOnly = 'きょう歩いた分は、今日中にペットに会いに来ることで成長につながるよ！';
 
-  static const _growth = GrowthConfig.current;
   static const _streak = WalkStreakConfig();
   static const _island = IslandConfig.current;
 
@@ -63,8 +62,11 @@ class HelpTopics {
     title: '成長とすがた',
     lead: 'たまご → ベビー → こども → おとな → ひかり の順に育ちます。',
     points: [
-      'めやすは ベビー ${_n(_growth.baby)}、こども ${_n(_growth.child)}、'
-          'おとな ${_n(_growth.adult)}、ひかり ${_n(_growth.light)} です（育成エネルギー）',
+      'たまごからの育成エネルギーの合計で 育ちます。めやすは たまごによって ちがいます',
+      // 種族の名前は「育ててのおたのしみ」なので、たまごの名前で書く
+      for (final s in SpeciesCatalog.released)
+        '${s.stageNames[0]}：ベビー ${_n(s.growth.baby)}、こども ${_n(s.growth.child)}、'
+            'おとな ${_n(s.growth.adult)}、ひかり ${_n(s.growth.light)}',
       'おとなになるときに、2つのすがたから すきなほうを えらべます。どちらがよい・わるいは ありません',
       'えらぶまでのあいだも、歩いた分は むだになりません',
       '「ゆめのすがた」は、しばらくの間だけの変身です。時間がたつと もとのすがたに もどります',
@@ -77,7 +79,7 @@ class HelpTopics {
     title: 'なかよし度と性格',
     lead: 'なでたり ごはんをあげたりすると、なかよし度（ハート）が上がります。',
     points: [
-      'なでて上がるのは 1日${_growth.touchDailyLimit}回までです',
+      'なでて上がるのは 1日${GrowthConfig.touchDailyLimit}回までです',
       '性格によって、なでたときの反応や 話すことが ちがいます',
       'つづけて何回もなでると、つかれたり おこったりすることがあります。すこし待つと 機嫌がなおります',
       '夜やおひるねの時間は、眠っていることがあります。なでると 目をさますよ。'
@@ -215,8 +217,7 @@ class HelpTopics {
       'ウォッチの歩数は、スマートフォンと同期したあとに とどきます',
       '反映されるのは、その日のうちに アプリを開いて とどいた歩数です。'
           'ウォッチを使っているときは、同期したあとに アプリを開いてみてください',
-      if (isIOS)
-        '読み取りが オフのときも「0歩」と表示されます（アプリからは 見分けられません）',
+      if (isIOS) '読み取りが オフのときも「0歩」と表示されます（アプリからは 見分けられません）',
     ],
   );
 

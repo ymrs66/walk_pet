@@ -10,32 +10,48 @@ import '../../widgets/pet2/pet_sprite.dart';
 final evolutionShowing = ValueNotifier<bool>(false);
 
 /// 進化の演出（光 → 前のすがたが光に包まれる → 新しいすがた）。タップで閉じる。
+/// 一度に 2 段階以上 育ったとき（はじめての日にたくさん歩いたなど）は、1 段階ずつ見せる。
 Future<void> showEvolution(
   BuildContext context, {
   required PetGrowth pet,
   required GrowthStage from,
+  void Function(GrowthStage from)? onStep,
 }) async {
   evolutionShowing.value = true;
   try {
-    await Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        opaque: false,
-        barrierDismissible: false,
-        transitionDuration: const Duration(milliseconds: 250),
-        pageBuilder: (_, _, _) => _EvolutionView(pet: pet, from: from),
-        transitionsBuilder: (_, a, _, child) =>
-            FadeTransition(opacity: a, child: child),
-      ),
-    );
+    for (var i = from.index; i < pet.stage.index; i++) {
+      if (!context.mounted) return;
+      final before = GrowthStage.values[i];
+      onStep?.call(before);
+      await Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          opaque: false,
+          barrierDismissible: false,
+          transitionDuration: const Duration(milliseconds: 250),
+          pageBuilder: (_, _, _) => _EvolutionView(
+            pet: pet,
+            from: before,
+            to: GrowthStage.values[i + 1],
+          ),
+          transitionsBuilder: (_, a, _, child) =>
+              FadeTransition(opacity: a, child: child),
+        ),
+      );
+    }
   } finally {
     evolutionShowing.value = false;
   }
 }
 
 class _EvolutionView extends StatefulWidget {
-  const _EvolutionView({required this.pet, required this.from});
+  const _EvolutionView({
+    required this.pet,
+    required this.from,
+    required this.to,
+  });
   final PetGrowth pet;
   final GrowthStage from;
+  final GrowthStage to;
 
   @override
   State<_EvolutionView> createState() => _EvolutionViewState();
@@ -72,7 +88,7 @@ class _EvolutionViewState extends State<_EvolutionView>
     final p = widget.pet;
     final species = SpeciesCatalog.byId(p.speciesId);
     final before = species.formName(widget.from, p.branch);
-    final after = species.formName(p.stage, p.branch);
+    final after = species.formName(widget.to, p.branch);
     final size = math.min(MediaQuery.of(context).size.width * 0.6, 260.0);
     return GestureDetector(
       onTap: () {
@@ -137,7 +153,7 @@ class _EvolutionViewState extends State<_EvolutionView>
                       ),
                       child: PetSprite(
                         speciesId: p.speciesId,
-                        stage: showNew ? p.stage : widget.from,
+                        stage: showNew ? widget.to : widget.from,
                         branch: p.branch,
                         size: size,
                       ),

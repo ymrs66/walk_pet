@@ -486,7 +486,7 @@ void main() {
                   name: 'あし',
                   stage: GrowthStage.child,
                   branch: null,
-                  energy: 30000,
+                  energy: 10000,
                   affinity: 40,
                   stageSeen: GrowthStage.child,
                   isPartner: false,

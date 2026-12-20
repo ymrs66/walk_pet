@@ -401,6 +401,7 @@ class IdleLines {
   /// もうすぐの楽しみ（急かさない・「歩いて」とたのまない）
   static const nearArea = ['もう少し歩いたら、新しい場所に行けるかも！', 'きりの むこう、うっすら みえてきたよ'];
   static const nearGrowth = ['もうすぐ大きくなれそう！', 'なんだか、からだが むずむずするの'];
+  static const nearHatch = ['……（こつ、こつ……？）', '……（もうすぐ あえるかも）'];
   static const snack = ['この前見つけた{mat}、一緒に食べない？'];
 
   /// 大の仲良しになったら（ハートの話題に足す）
@@ -478,7 +479,7 @@ class IdleTalk {
 
   /// その話題で言えるセリフ（`{…}` を埋めたもの）。開発メニューの一覧・テストでも使う
   static List<String> lines(IdleContext c, IdleTopic t) {
-    if (c.egg) return IdleLines.egg;
+    if (c.egg) return c.nearGrowth ? IdleLines.nearHatch : IdleLines.egg;
     switch (t) {
       case IdleTopic.time:
         return IdleLines.time[c.time]!;

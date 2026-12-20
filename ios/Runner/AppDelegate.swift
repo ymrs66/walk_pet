@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 
@@ -44,6 +45,68 @@ import UIKit
             code: "STORAGE_ERROR", message: error.localizedDescription, details: nil))
         }
       }
+    }
+
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "WalkPetAudio") {
+      setUpAudio(registrar.messenger())
+    }
+  }
+
+  // MARK: - 音の優先権
+
+  /// BGM とほかのアプリの音楽を重ねないための、足りない所だけ（再生は audioplayers）。
+  /// - `release`：BGM を止めたあと、優先権を返したことをほかのアプリに知らせる
+  ///   （再開するかどうかは、そのアプリが決める）
+  /// - `interruption`：着信・ほかのアプリの再生・イヤホンが外れたことを Dart に知らせる
+  private func setUpAudio(_ messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(
+      name: "com.ymdev.walk_pet/audio", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "release" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      do {
+        try AVAudioSession.sharedInstance().setActive(
+          false, options: .notifyOthersOnDeactivation)
+        result(nil)
+      } catch {
+        result(FlutterError(
+          code: "AUDIO_ERROR", message: error.localizedDescription, details: nil))
+      }
+    }
+    let center = NotificationCenter.default
+    center.addObserver(
+      forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+    ) { note in
+      guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+        let type = AVAudioSession.InterruptionType(rawValue: raw)
+      else { return }
+      if type == .began {
+        // 裏で休んでいただけ（戻ったときに届く）なら、割り込みとして扱わない
+        if #available(iOS 14.5, *),
+          let why = note.userInfo?[AVAudioSessionInterruptionReasonKey] as? UInt,
+          why == AVAudioSession.InterruptionReason.appWasSuspended.rawValue
+        {
+          return
+        }
+        channel.invokeMethod("interruption", arguments: true)
+        return
+      }
+      let options = AVAudioSession.InterruptionOptions(
+        rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+      if options.contains(.shouldResume) {
+        channel.invokeMethod("interruption", arguments: false)
+      }
+    }
+    center.addObserver(
+      forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+    ) { note in
+      guard let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+        AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable
+      else { return }
+      // イヤホンが外れた：スピーカーから急に鳴らさない
+      channel.invokeMethod("interruption", arguments: true)
     }
   }
 

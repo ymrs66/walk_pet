@@ -51,7 +51,7 @@ PetGrowth _pet({
   name: 'ＷＷＷＷＷＷＷＷＷＷ',
   stage: stage,
   branch: null,
-  energy: 30000,
+  energy: 10000,
   affinity: affinity,
   stageSeen: stage,
   isPartner: partner,
@@ -303,7 +303,7 @@ void main() {
       await store().debugSetGrowth(GrowthStage.egg, null);
       clock.advance(const Duration(days: 5));
       expect(now(), 80);
-      await store().debugAddEnergy(GrowthConfig.current.baby);
+      await store().debugAddEnergy(GrowthConfig.of('sanpodori').baby);
       expect(store().snapshot.growth.stage, GrowthStage.baby);
       expect(now(), 80, reason: 'たまごだった時間は数えない');
       clock.advance(const Duration(hours: 1));

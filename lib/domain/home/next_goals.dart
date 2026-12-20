@@ -53,12 +53,16 @@ class NextGoals {
     int limit = max,
   }) {
     final waiting = finds.where((f) => f.claimable).length;
-    final aims = _aims([
-      ?_growth(pet),
-      ?_area(island),
-      ?_bond(pet),
-      ?_achievement(achievements, achieved, facts),
-    ], day);
+    final aims = _aims(
+      [
+        ?_growth(pet),
+        ?_area(island),
+        ?_bond(pet),
+        ?_achievement(achievements, achieved, facts),
+      ],
+      day,
+      growthSoon: pet.nearGrowth && !pet.evolutionPending,
+    );
     final tool = _usable(specialItems, boosts, pet);
     final item = tool == null
         ? null
@@ -85,8 +89,14 @@ class NextGoals {
 
   /// 次に目指すことの並び（[all] は決まった順）。偶数の日はいちばん近いもの、
   /// 奇数の日は残りを順番に先頭へ。2 番目からは近い順
-  static List<NextGoal> _aims(List<NextGoal> all, int day) {
+  static List<NextGoal> _aims(
+    List<NextGoal> all,
+    int day, {
+    bool growthSoon = false,
+  }) {
     if (all.length < 2) return all;
+    // もうすぐ成長する日は、いつも先頭に
+    if (growthSoon) return [all.first, ..._aims(all.sublist(1), day)];
     final sorted = [...all]..sort((a, b) => b.progress!.compareTo(a.progress!));
     if (day.isEven) return sorted;
     final rest = [...all]..remove(sorted.first);
@@ -96,8 +106,8 @@ class NextGoals {
 
   static NextGoal? _growth(PetGrowth p) {
     if (p.branchPending || p.evolutionPending) return null; // 進化の案内が別に出る
-    final from = p.previousThreshold();
-    final to = p.nextThreshold();
+    final from = p.previousThreshold;
+    final to = p.nextThreshold;
     final left = to - p.energy;
     if (left <= 0 || to <= from) return null;
     final what = switch (p.stage) {
@@ -108,9 +118,11 @@ class NextGoals {
     return NextGoal(
       id: 'growth',
       emoji: '🌱',
-      text: '$whatまで 育成エネルギー あと ${_n(left)}',
+      text: p.nearGrowth
+          ? 'もうすぐ ${p.stage == GrowthStage.egg ? 'うまれるよ' : '成長するよ'}！ あと ${_n(left)}'
+          : '$whatまで 育成エネルギー あと ${_n(left)}',
       link: NextGoalLink.status,
-      progress: ((p.energy - from) / (to - from)).clamp(0.0, 1.0),
+      progress: p.stageProgress,
     );
   }
 

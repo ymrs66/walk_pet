@@ -31,14 +31,12 @@ class GrowthOps {
 
   /// まだ新しい育成に移していないペット（`growth_stage IS NULL`）を移す。
   /// 1 体ずつ「移したら印が付く」ので、何度呼んでも二重には足さない。
-  static Future<int> migratePets(
-    Transaction t,
-    String nowIso, {
-    GrowthConfig config = GrowthConfig.current,
-  }) async {
+  static Future<int> migratePets(Transaction t, String nowIso) async {
     final rows = await t.query('pets', where: 'growth_stage IS NULL');
     for (final r in rows) {
       final id = r['id'] as String;
+      final species = r['species_id'] as String;
+      final config = GrowthConfig.of(species);
       final mapped = GrowthRules.fromLegacyStage(r['stage'] as String);
       // 1. まだ反映していない記録（旧累計・これまでに歩いた分）を足す
       var energy = (r['energy'] as int) + await _takeUnapplied(t, id, nowIso);
@@ -77,7 +75,6 @@ class GrowthOps {
         where: 'id = ?',
         whereArgs: [id],
       );
-      final species = r['species_id'] as String;
       await discover(t, DiscoveryKey.species(species), nowIso);
       await _discoverPath(t, species, stage, mapped.branch, nowIso);
       final form = r['form'] as String;
@@ -97,11 +94,7 @@ class GrowthOps {
   /// 反映していない記録を、記録に書かれたペットに足し、段階を進める（下がらない）。
   /// 記録のペットがいなければ（リセット前の記録など）パートナーに足す。
   /// 戻り値：段階が進んだペットの ID
-  static Future<List<String>> applyEnergy(
-    Transaction t,
-    String nowIso, {
-    GrowthConfig config = GrowthConfig.current,
-  }) async {
+  static Future<List<String>> applyEnergy(Transaction t, String nowIso) async {
     final pending = await t.rawQuery(
       'SELECT pet_id, SUM(amount) AS n FROM $_h.energy_grants '
       'WHERE applied = 0 GROUP BY pet_id',
@@ -144,7 +137,7 @@ class GrowthOps {
     );
     final advanced = <String>[];
     for (final e in add.entries) {
-      if (await addEnergy(t, e.key, e.value, nowIso, config: config)) {
+      if (await addEnergy(t, e.key, e.value, nowIso)) {
         advanced.add(e.key);
       }
     }
@@ -156,9 +149,8 @@ class GrowthOps {
     Transaction t,
     String petId,
     int amount,
-    String nowIso, {
-    GrowthConfig config = GrowthConfig.current,
-  }) async {
+    String nowIso,
+  ) async {
     final rows = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
     if (rows.isEmpty) return false;
     final r = rows.first;
@@ -169,7 +161,7 @@ class GrowthOps {
       current: current,
       energy: energy,
       branch: branch,
-      config: config,
+      config: GrowthConfig.of(r['species_id'] as String),
     );
     await t.update(
       'pets',
@@ -189,6 +181,31 @@ class GrowthOps {
       await _discoverPath(t, r['species_id'] as String, stage, branch, nowIso);
     }
     return stage != current;
+  }
+
+  /// いまのしきい値に足りているのに、段階が前のままのペットを進める（下がらない）。
+  /// しきい値を小さくしたアップデートの後、次に歩くのを待たずに育つように。
+  /// エネルギーは変えない。何度呼んでも同じ。進んだ数を返す
+  static Future<int> settleStages(Transaction t, String nowIso) async {
+    var n = 0;
+    for (final r in await t.query('pets', where: 'growth_stage IS NOT NULL')) {
+      if (needsSettle(r) && await addEnergy(t, r['id'] as String, 0, nowIso)) {
+        n++;
+      }
+    }
+    return n;
+  }
+
+  /// [settleStages] で段階が進む行か
+  static bool needsSettle(Map<String, Object?> r) {
+    final current = GrowthStage.values.byName(r['growth_stage'] as String);
+    return GrowthRules.advance(
+          current: current,
+          energy: r['energy'] as int,
+          branch: r['branch'] as String?,
+          config: GrowthConfig.of(r['species_id'] as String),
+        ) !=
+        current;
   }
 
   static Future<int> _takeUnapplied(
@@ -218,23 +235,27 @@ class GrowthOps {
     Transaction t,
     String petId,
     String branch,
-    String nowIso, {
-    GrowthConfig config = GrowthConfig.current,
-  }) async {
+    String nowIso,
+  ) async {
     final rows = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
     if (rows.isEmpty) return false;
     final r = rows.first;
     if (r['branch'] != null) return false;
     final stage = GrowthStage.values.byName(r['growth_stage'] as String);
     final energy = r['energy'] as int;
-    if (!GrowthRules.branchPending(stage, energy, null, config: config)) {
+    if (!GrowthRules.branchPending(
+      stage,
+      energy,
+      null,
+      config: GrowthConfig.of(r['species_id'] as String),
+    )) {
       return false;
     }
     final next = GrowthRules.advance(
       current: stage,
       energy: energy,
       branch: branch,
-      config: config,
+      config: GrowthConfig.of(r['species_id'] as String),
     );
     await t.update(
       'pets',
@@ -296,11 +317,8 @@ class GrowthOps {
     Transaction t,
     String petId,
     String today, {
-    GrowthConfig config = GrowthConfig.current,
     DateTime? now,
-  }) async =>
-      (await pat(t, petId, today: today, now: now, config: config))?.gained ??
-      false;
+  }) async => (await pat(t, petId, today: today, now: now))?.gained ?? false;
 
   /// なでる（Phase 4e）。性格・なかよし度・続けてなでた回数で反応を決めて保存する。
   ///
@@ -322,7 +340,6 @@ class GrowthOps {
     bool shownAsleep = false,
     DateTime? clock,
     PetRest? rest,
-    GrowthConfig config = GrowthConfig.current,
   }) async {
     final rows = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
     if (rows.isEmpty) return null;
@@ -376,7 +393,7 @@ class GrowthOps {
       wasReset: streak == 1 && prev > 0,
       touchesToday: count,
       sulkedToday: r['sulk_date'] == today,
-      dailyLimit: config.touchDailyLimit,
+      dailyLimit: GrowthConfig.touchDailyLimit,
       seed: streak + count + petId.hashCode.abs(),
       egg: egg,
     );

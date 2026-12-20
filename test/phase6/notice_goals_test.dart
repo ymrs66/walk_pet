@@ -51,7 +51,7 @@ IslandFindRecord _find({
 
 PetGrowth _pet({
   GrowthStage stage = GrowthStage.child,
-  int energy = 40000,
+  int energy = 10000,
   int affinity = 10,
 }) => PetGrowth(
   id: 'a',
@@ -226,8 +226,31 @@ void main() {
       );
       expect(
         all.firstWhere((g) => g.id == 'growth').text,
-        contains('育成エネルギー あと 80,000'),
+        contains('育成エネルギー あと 10,000'),
       );
+    });
+
+    test('もうすぐ成長（80% から）：いつも先頭に「もうすぐ」。79% までは今までどおり', () {
+      for (final (stage, energy, text) in [
+        (GrowthStage.egg, 799, null),
+        (GrowthStage.egg, 800, 'もうすぐ うまれるよ！ あと 200'),
+        (GrowthStage.baby, 4199, null),
+        (GrowthStage.baby, 4200, 'もうすぐ 成長するよ！ あと 800'),
+        (GrowthStage.child, 16999, null),
+        (GrowthStage.child, 17000, 'もうすぐ 成長するよ！ あと 3,000'),
+        (GrowthStage.adult, 299000, null), // おとなの先は急かさない
+      ]) {
+        final pet = _pet(stage: stage, energy: energy);
+        expect(pet.nearGrowth, text != null, reason: '$stage $energy');
+        for (var day = 0; day < 6; day++) {
+          final g = pick(points: 48000, pet: pet, day: day);
+          expect(g, hasLength(lessThanOrEqualTo(2)));
+          if (text != null) expect(g.first.text, text);
+          expect(g.any((x) => x.text.contains('もうすぐ 成長')), stage != GrowthStage.egg && text != null);
+        }
+      }
+      // 選ぶのを待っている間は、進化の案内だけ
+      expect(_pet(energy: 20000).nearGrowth, isFalse);
     });
 
     test('連続記録・秘密の目標では急かさない。使用中のどうぐは案内しない', () {

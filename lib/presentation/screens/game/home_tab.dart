@@ -572,10 +572,13 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     _stopScene();
     _stage.halt();
     try {
-      ref
-          .read(audioServiceProvider)
-          .jingle(hatch: g.stageSeen == GrowthStage.egg);
-      await showEvolution(context, pet: g, from: g.stageSeen);
+      final audio = ref.read(audioServiceProvider);
+      await showEvolution(
+        context,
+        pet: g,
+        from: g.stageSeen,
+        onStep: (from) => audio.jingle(hatch: from == GrowthStage.egg),
+      );
       await ref.read(gameActionsProvider).markEvolutionSeen(g.id);
       if (mounted) _respond('', (d) => _pet.celebrate(hold: d));
     } finally {
@@ -845,7 +848,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     // 状態のひとこと：状態が変わったら 1 回だけ（合わなくなった自発の演出は、すぐ終わらせる）
     final news = g.branchPending || widget.hasSouvenirs;
     final key =
-        '${g.id}/${g.stage}/${PetLines.forMood(mood) == null ? '' : mood.name}/${g.branchPending}/${widget.hasSouvenirs}';
+        '${g.id}/${g.stage}/${PetLines.forMood(mood) == null ? '' : mood.name}/${g.branchPending}/${g.nearGrowth}/${widget.hasSouvenirs}';
     // ペットを切り替えた：前のペットのひとこと・話題の記憶は持ち越さない
     final switched = _linePetId != null && _linePetId != g.id;
     _linePetId = g.id;
@@ -1478,12 +1481,8 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final lo = pet.previousThreshold();
-    final hi = pet.nextThreshold();
+    final hi = pet.nextThreshold;
     final waiting = pet.branchPending;
-    final progress = waiting
-        ? 1.0
-        : ((pet.energy - lo) / math.max(1, hi - lo)).clamp(0.0, 1.0);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: _Glass(
@@ -1517,7 +1516,10 @@ class _StatusCard extends StatelessWidget {
                       alignment: WrapAlignment.spaceBetween,
                       spacing: 6,
                       children: [
-                        const Text('そだち', style: TextStyle(fontSize: 11)),
+                        Text(
+                          pet.nearGrowth ? 'そだち　もうすぐ！' : 'そだち',
+                          style: const TextStyle(fontSize: 11),
+                        ),
                         Text(
                           waiting
                               ? '進化を待っています'
@@ -1533,7 +1535,7 @@ class _StatusCard extends StatelessWidget {
                   ClipRRect(
                     borderRadius: BorderRadius.circular(4),
                     child: LinearProgressIndicator(
-                      value: progress,
+                      value: pet.stageProgress,
                       minHeight: 8,
                       color: const Color(0xFF8CC26B),
                       backgroundColor: Colors.black12,

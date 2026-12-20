@@ -10,6 +10,7 @@ import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/data/store/game_store.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
+import 'package:walk_pet/domain/pets/species.dart';
 import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 
@@ -20,17 +21,50 @@ import '../helpers/test_harness.dart';
 
 void main() {
   group('成長の決まり（純粋な関数）', () {
-    const c = GrowthConfig.current;
+    final c = GrowthConfig.of('sanpodori');
 
-    test('しきい値：たまご 0・ベビー 3,000・こども 30,000・おとな 120,000・ひかり 300,000', () {
-      expect(c.byEnergy(0), GrowthStage.egg);
-      expect(c.byEnergy(2999), GrowthStage.egg);
-      expect(c.byEnergy(3000), GrowthStage.baby);
-      expect(c.byEnergy(30000), GrowthStage.child);
-      expect(c.byEnergy(120000), GrowthStage.adult);
-      expect(c.byEnergy(300000), GrowthStage.light);
-      expect(GrowthRules.stars(399999), 0);
-      expect(GrowthRules.stars(400000), 1, reason: 'ひかりの後 100,000 ごとに ★');
+    test('しきい値の境目：公開する 3 種族。累積で数える', () {
+      for (final (id, baby, child, adult) in [
+        ('sanpodori', 1000, 5000, 20000),
+        ('ashipo', 1000, 6000, 25000),
+        ('arukinoko', 1000, 7000, 30000),
+      ]) {
+        final c = GrowthConfig.of(id);
+        for (final (energy, stage) in [
+          (0, GrowthStage.egg),
+          (baby - 1, GrowthStage.egg),
+          (baby, GrowthStage.baby),
+          (child - 1, GrowthStage.baby),
+          (child, GrowthStage.child),
+          (adult - 1, GrowthStage.child),
+          (adult, GrowthStage.adult),
+          (299999, GrowthStage.adult),
+          (300000, GrowthStage.light),
+        ]) {
+          expect(c.byEnergy(energy), stage, reason: '$id $energy');
+        }
+        expect(GrowthRules.stars(399999, c), 0);
+        expect(GrowthRules.stars(400000, c), 1, reason: 'ひかりの後 100,000 ごとに ★');
+      }
+    });
+
+    test('種族ごとに変えられる：4 万・6 万・12 万の子も、数値を決めるだけで育つ', () {
+      for (final adult in [40000, 60000, 120000]) {
+        final hard = GrowthConfig(baby: 3000, child: 12000, adult: adult);
+        GrowthStage at(int energy, String? branch) => GrowthRules.advance(
+          current: GrowthStage.egg,
+          energy: energy,
+          branch: branch,
+          config: hard,
+        );
+        expect(at(adult - 1, 'a'), GrowthStage.child);
+        expect(at(adult, 'a'), GrowthStage.adult);
+        expect(at(adult, null), GrowthStage.child, reason: '選ぶまで待つ');
+      }
+      // まだ公開していない種族は、前の値のまま
+      for (final s in SpeciesCatalog.all) {
+        if (!s.released) expect(s.growth.adult, 120000, reason: s.id);
+      }
     });
 
     test('下がらない・分岐を選ぶまではこどもで待つ（エネルギーは失われない）', () {
@@ -39,6 +73,7 @@ void main() {
           current: GrowthStage.adult,
           energy: 10,
           branch: 'genki',
+          config: c,
         ),
         GrowthStage.adult,
       );
@@ -47,15 +82,16 @@ void main() {
           current: GrowthStage.baby,
           energy: 500000,
           branch: null,
+          config: c,
         ),
         GrowthStage.child,
       );
       expect(
-        GrowthRules.branchPending(GrowthStage.child, 120000, null),
+        GrowthRules.branchPending(GrowthStage.child, 20000, null, config: c),
         isTrue,
       );
       expect(
-        GrowthRules.branchPending(GrowthStage.child, 119999, null),
+        GrowthRules.branchPending(GrowthStage.child, 19999, null, config: c),
         isFalse,
       );
       expect(
@@ -63,6 +99,7 @@ void main() {
           current: GrowthStage.child,
           energy: 500000,
           branch: 'tabi',
+          config: c,
         ),
         GrowthStage.light,
       );
@@ -179,16 +216,15 @@ void main() {
       });
       final g = growth();
       expect((g.stage, g.branch), (GrowthStage.adult, 'genki'));
-      expect(g.energy, 120000, reason: '旧累計 50,000 ＋ 補填 70,000');
+      expect(g.energy, 50000, reason: '旧累計のまま（おとなの 20,000 をこえている）');
       expect(g.affinity, 14, reason: '旧 EXP をなかよし度に引き継ぐ');
       expect(g.evolutionPending, isFalse, reason: '旧データで見ていた段階は演出しない');
       expect(await grantSum('legacy'), 50000);
-      expect(await grantSum('compensation'), 70000);
+      expect(await grantSum('compensation'), 0);
       await launch();
       await sync();
       await launch();
-      expect(growth().energy, 120000);
-      expect(await grantSum('compensation'), 70000, reason: '補填は 1 回だけ');
+      expect(growth().energy, 50000, reason: '二重に足さない');
       expect(store().snapshot.pet.stage.name, 'stage3', reason: '旧ホーム用の段階もそろう');
     });
 
@@ -230,9 +266,11 @@ void main() {
 
     test('エネルギーが足りないうちは分岐を選べない', () async {
       await launch({});
-      await store().debugAddEnergy(40000);
+      await store().debugAddEnergy(19999);
       expect(await store().chooseBranch(growth().id, 'genki'), isFalse);
       expect(growth().branch, isNull);
+      await store().debugAddEnergy(1);
+      expect(await store().chooseBranch(growth().id, 'genki'), isTrue);
     });
 
     test('健康データを削除しても（機種変更と同じ）、ペットの成長は残る。取り直しで二重にしない', () async {
@@ -242,7 +280,7 @@ void main() {
       expect(growth().energy, 5000);
       await store().eraseHealthData();
       expect(growth().energy, 5000);
-      expect(growth().stage, GrowthStage.baby);
+      expect(growth().stage, GrowthStage.child);
       await sync();
       expect(
         growth().energy,
@@ -374,19 +412,19 @@ void main() {
       final base = growth().energy;
       await store().debugAddEnergy(300000 - base - 1);
       expect(growth().stage, GrowthStage.adult);
-      expect(growth().nextThreshold(), 300000);
+      expect(growth().nextThreshold, 300000);
       await store().debugAddEnergy(1);
       expect(growth().stage, GrowthStage.light);
       expect(growth().evolutionPending, isTrue, reason: 'ひかりの演出を出す');
       expect(growth().branch, 'genki', reason: '分岐は引き継ぐ');
       await store().markEvolutionSeen(growth().id);
       expect(growth().stars, 0);
-      expect(growth().nextThreshold(), 400000);
+      expect(growth().nextThreshold, 400000);
       await store().debugAddEnergy(100000);
       expect(growth().stars, 1);
       expect(growth().stage, GrowthStage.light);
       expect(growth().evolutionPending, isFalse, reason: '★ は段階ではない');
-      expect(growth().nextThreshold(), 500000);
+      expect(growth().nextThreshold, 500000);
       expect(
         store().snapshot.discoveries,
         contains(DiscoveryKey.stage('sanpodori', GrowthStage.light, 'genki')),
@@ -463,7 +501,7 @@ void main() {
       await launch();
       await sync();
       expect(growth().energy, 2000);
-      expect(growth().stage, GrowthStage.egg);
+      expect(growth().stage, GrowthStage.baby);
     });
   });
 }

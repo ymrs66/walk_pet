@@ -26,7 +26,25 @@ class FakeAudioBackend implements AudioBackend {
   }
 
   @override
-  Future<void> configure() async => log.add('configure');
+  Future<void> configure({required bool exclusive}) async {
+    this.exclusive = exclusive;
+    log.add('configure');
+  }
+
+  /// ほかのアプリの音楽と重ねない設定か・音の優先権を持っているか
+  bool? exclusive;
+  bool focused = false;
+  void Function({required bool began})? interruption;
+
+  @override
+  void listenInterruptions(void Function({required bool began}) onChange) =>
+      interruption = onChange;
+  @override
+  Future<void> releaseFocus() async {
+    log.add(bgmSounding ? '鳴っているのに release' : 'release');
+    focused = false;
+  }
+
   @override
   Future<void> playBgm(
     String path, {
@@ -37,6 +55,7 @@ class FakeAudioBackend implements AudioBackend {
     log.add('playBgm $path loop=$loop');
     bgm = path;
     bgmPaused = false;
+    focused = true;
     this.volume = volume;
   }
 
@@ -52,6 +71,7 @@ class FakeAudioBackend implements AudioBackend {
   Future<void> resumeBgm() async {
     log.add('resume');
     bgmPaused = false;
+    focused = true;
   }
 
   @override
@@ -184,6 +204,99 @@ void main() {
     expect(backend.bgmSounding, isTrue);
   });
 
+  // ---- ほかのアプリの音楽と重ねない（報告書 150） ----
+
+  test('BGM を鳴らすときだけ重ねない設定。効果音だけなら重ねる', () async {
+    final a = make();
+    await a.setScene(BgmTrack.home);
+    expect((backend.exclusive, backend.focused), (true, true));
+    await a.apply(a.settings.copyWith(bgmOn: false));
+    await pumpEventQueue();
+    expect((backend.exclusive, backend.focused), (false, false));
+    await a.play(SoundEffect.feed);
+    expect(backend.exclusive, isFalse);
+
+    backend = FakeAudioBackend();
+    final b = make(settings: const AudioSettings(bgmOn: false, seOn: true));
+    await b.setScene(BgmTrack.home);
+    await b.play(SoundEffect.feed);
+    expect((backend.exclusive, backend.focused), (false, false));
+  });
+
+  test('裏に回ったら優先権を返す。広告の間は返さない。広告のあと、扱いをそろえ直す', () async {
+    final a = make();
+    await a.setScene(BgmTrack.home);
+    await a.suspend('ad');
+    expect(backend.bgmPaused, isTrue);
+    expect(backend.focused, isTrue, reason: '広告の間に、ほかの音楽を始めさせない');
+    backend.exclusive = false; // 広告が変えた
+    await a.resume('ad');
+    expect((backend.exclusive, backend.bgmSounding), (true, true));
+
+    // 広告を見ている途中で、アプリを離れた
+    await a.suspend('ad');
+    await a.suspend('background');
+    expect(backend.focused, isFalse);
+    await a.resume('background');
+    expect((backend.bgmPaused, backend.focused), (true, false));
+    await a.resume('ad');
+    expect((backend.bgmSounding, backend.focused), (true, true));
+    expect(backend.log.where((l) => l == 'release'), hasLength(1));
+    expect(backend.log, isNot(contains('鳴っているのに release')));
+  });
+
+  test('着信・ほかのアプリの再生：止まり、OS の合図かアプリに戻ったときに 1 回だけ再開する', () async {
+    final a = make();
+    await a.setScene(BgmTrack.home);
+    backend.interruption!(began: true);
+    await pumpEventQueue();
+    expect(backend.bgmPaused, isTrue);
+    await a.play(SoundEffect.feed);
+    expect(backend.log.where((l) => l.startsWith('se')), isEmpty);
+    backend.interruption!(began: false);
+    await pumpEventQueue();
+    expect(backend.bgmSounding, isTrue);
+
+    // 終わりの合図が来ない（ほかのアプリの音楽が続いている）→ 戻ったとき
+    backend.interruption!(began: true);
+    a.didChangeAppLifecycleState(AppLifecycleState.inactive);
+    a.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    expect(backend.bgmPaused, isTrue, reason: '離れていないので、勝手に鳴らさない');
+    a.didChangeAppLifecycleState(AppLifecycleState.paused);
+    a.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    expect(backend.bgmSounding, isTrue);
+
+    // 割り込みの間にオフ → 終わっても鳴らない。オンにし直したら鳴る
+    backend.interruption!(began: true);
+    await a.apply(a.settings.copyWith(bgmOn: false));
+    backend.interruption!(began: false);
+    await pumpEventQueue();
+    expect(backend.bgm, isNull);
+    backend.interruption!(began: true);
+    await a.apply(a.settings.copyWith(bgmOn: true));
+    await pumpEventQueue();
+    expect(backend.bgmSounding, isTrue);
+    expect(backend.log.where((l) => l.startsWith('playBgm')), hasLength(2));
+  });
+
+  test('裏へ・表へをすばやくくり返しても、最後の状態にそろう', () async {
+    final a = make();
+    await a.setScene(BgmTrack.home);
+    for (var i = 0; i < 5; i++) {
+      unawaited(a.suspend('background'));
+      unawaited(a.resume('background'));
+    }
+    await pumpEventQueue();
+    expect((backend.bgmSounding, backend.focused), (true, true));
+    unawaited(a.resume('background'));
+    unawaited(a.suspend('background'));
+    await pumpEventQueue();
+    expect((backend.bgmSounding, backend.focused), (false, false));
+    expect(backend.log, isNot(contains('鳴っているのに release')));
+  });
+
   test('BGM をオフにすると止まる・音量は鳴らし直さずに変わる', () async {
     final a = make();
     await a.setScene(BgmTrack.home);
@@ -198,7 +311,10 @@ void main() {
 
   test('効果音：同じ音の連打は 100ms 以内なら 1 回。BGM がオフでも SE だけ鳴らせる', () async {
     var t = DateTime(2026, 12, 11, 10);
-    final a = make(settings: const AudioSettings(bgmOn: false, seOn: true), now: () => t);
+    final a = make(
+      settings: const AudioSettings(bgmOn: false, seOn: true),
+      now: () => t,
+    );
     await a.play(SoundEffect.feed);
     t = t.add(const Duration(milliseconds: 50));
     await a.play(SoundEffect.feed);

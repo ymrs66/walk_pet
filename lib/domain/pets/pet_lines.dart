@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'growth.dart';
+import 'idle_talk.dart';
 import 'mood.dart';
 
 /// 吹き出しのことば（Phase 2a）。なかよし度・状況で変わる。文字は Flutter で出す（画像に入れない）。
@@ -70,10 +71,16 @@ class PetLines {
     required bool hasSouvenir,
     Random? random,
   }) {
-    if (pet.stage == GrowthStage.egg) return pick(_egg, random);
+    if (pet.stage == GrowthStage.egg) {
+      return pick(pet.nearGrowth ? IdleLines.nearHatch : _egg, random);
+    }
     if (mood == PetMood.asleep) return pick(sleepy, random);
     if (branchPending) return pick(branch, random);
     if (hasSouvenir) return pick(souvenir, random);
-    return pick(forMood(mood) ?? _byHearts[pet.hearts], random);
+    return pick(
+      forMood(mood) ??
+          (pet.nearGrowth ? IdleLines.nearGrowth : _byHearts[pet.hearts]),
+      random,
+    );
   }
 }

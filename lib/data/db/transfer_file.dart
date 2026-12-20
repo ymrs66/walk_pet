@@ -15,15 +15,14 @@ import 'game_database.dart';
 ///
 /// いまの段階から次の段階までを 10 に分け、**切り捨てる**（引き継いでも増えない・段階は下がらない）。
 /// ファイルには歩数と同じ単位の値を書かず、**「どの段階の、10 のうちいくつ」だけ**を書く（報告書 140）。
-/// たまごの進み（3,000 歩未満）は、1 日の歩数に近い値になり得るため、書かない。
+/// たまごの進みは、1 日の歩数に近い値になり得るため、書かない。ほかの段階も同じ理由で、
+/// 3,000 歩より細かくは書かない（[minStep]。育てやすい種族は 10 段階でも細かくなるため）。
 class CoarseProgress {
   static const parts = 10;
+  static const minStep = 3000;
 
   /// 育成エネルギー → 段階 × 10 ＋ 進み（0〜9）。ひかりは、★ の数だけ 10 ずつ増える
-  static int growthLevel(
-    int energy, {
-    GrowthConfig config = GrowthConfig.current,
-  }) {
+  static int growthLevel(int energy, GrowthConfig config) {
     if (energy >= config.light) {
       return GrowthStage.light.index * parts +
           (energy - config.light) ~/ (config.starEvery ~/ parts);
@@ -33,10 +32,11 @@ class CoarseProgress {
     final from = config.threshold(s);
     final step =
         (config.threshold(GrowthStage.values[s.index + 1]) - from) ~/ parts;
-    return s.index * parts + (energy - from) ~/ step;
+    final every = (minStep / step).ceil();
+    return s.index * parts + (energy - from) ~/ step ~/ every * every;
   }
 
-  static int energyOf(int level, {GrowthConfig config = GrowthConfig.current}) {
+  static int energyOf(int level, GrowthConfig config) {
     final light = GrowthStage.light.index * parts;
     if (level >= light) {
       return config.light + (level - light) * (config.starEvery ~/ parts);
@@ -89,8 +89,9 @@ class TransferFile {
   static const fileName = 'walkpet_transfer.json';
 
   /// 1：TestFlight 18〜24（歩数と同じ単位の値・ペットを迎えた日時が入っていた）
-  /// 2：段階と進みだけ（報告書 140）。1 も読める
-  static const format = 2;
+  /// 2：段階と進みだけ（報告書 140）。進みの目もりは [GrowthConfig.slow]（全種族）
+  /// 3：進みの目もりが種族ごと（報告書 150）。1・2 も読める。**しきい値を変えたら番号を上げる**
+  static const format = 3;
   static const migratedFrom = 'transfer';
 
   /// 復元した直後のお知らせを 1 回だけ出す印（SharedPreferences）
@@ -155,7 +156,10 @@ class TransferFile {
         for (final r in pets)
           {
             for (final c in _petColumns) c: r[c],
-            'growth': CoarseProgress.growthLevel(r['energy'] as int),
+            'growth': CoarseProgress.growthLevel(
+              r['energy'] as int,
+              GrowthConfig.of(r['species_id'] as String),
+            ),
           },
       ],
       ...items,
@@ -208,7 +212,12 @@ class TransferFile {
       final pets = d['pets'] as List;
       if (d['format'] as int >= 2) {
         for (final r in pets.cast<Map<String, Object?>>()) {
-          r['energy'] = CoarseProgress.energyOf(r['growth'] as int);
+          r['energy'] = CoarseProgress.energyOf(
+            r['growth'] as int,
+            d['format'] == 2
+                ? GrowthConfig.slow
+                : GrowthConfig.of(r['species_id'] as String),
+          );
         }
         d['island_points'] = CoarseProgress.islandPointsOf(d['island'] as int);
       }

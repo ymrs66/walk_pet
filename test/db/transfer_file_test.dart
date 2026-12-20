@@ -13,6 +13,7 @@ import 'package:walk_pet/data/db/transfer_file.dart';
 import 'package:walk_pet/data/models/step_state.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
+import 'package:walk_pet/domain/pets/species.dart';
 
 import '../helpers/fake_clock.dart';
 import '../helpers/fake_health_repository.dart';
@@ -108,8 +109,8 @@ void main() {
       'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
       'satiety', 'satiety_at', 'free_since', 'bond_max', 'growth',
     });
-    // 47,777 = こども（30,000〜）の 10 のうち 1。歩数と同じ単位の値は書かない
-    expect(((d['pets'] as List).first as Map)['growth'], 21);
+    // 47,777 = おとなのエネルギー（20,000〜）の 10 のうち 0。歩数と同じ単位の値は書かない
+    expect(((d['pets'] as List).first as Map)['growth'], 30);
     expect(d['island'], 11);
     expect(File('${oldPhone.transferPath}.tmp').existsSync(), isFalse);
   });
@@ -130,7 +131,8 @@ void main() {
     expect(pet.stage, GrowthStage.child);
     expect(pet.affinity, 37);
     expect(pet.energy, lessThanOrEqualTo(47777));
-    expect(pet.energy, greaterThanOrEqualTo(30000));
+    expect(pet.energy, greaterThanOrEqualTo(20000));
+    expect(pet.branchPending, isTrue, reason: 'すがたを選ぶ前のまま');
     expect(n.snapshot.island.unlocked, contains('forest'));
     expect(n.snapshot.islandItems['test_shell'], 4);
     expect(
@@ -284,15 +286,31 @@ void main() {
   });
 
   test('おおまかな値：増えない・段階が下がらない・分岐待ちのまま', () {
-    for (final v in [0, 1, 2999, 3000, 29999, 30000, 119999, 120000, 299999, 300000, 399999, 400000, 1234567]) {
-      final c = CoarseProgress.energyOf(CoarseProgress.growthLevel(v));
-      expect(c, lessThanOrEqualTo(v));
-      expect(
-        GrowthConfig.current.byEnergy(c),
-        GrowthConfig.current.byEnergy(v),
-        reason: '$v',
-      );
-      expect(GrowthRules.stars(c), GrowthRules.stars(v), reason: '$v');
+    for (final g in [
+      GrowthConfig.slow,
+      for (final s in SpeciesCatalog.released) s.growth,
+    ]) {
+      final written = <int>{};
+      for (final v in [
+        0, 1, 999, 1000, 2999, 3000, 4999, 5000, 6999, 7000, 19999, 20000, //
+        29999, 30000, 119999, 120000, 299999, 300000, 399999, 400000, 1234567,
+      ]) {
+        final c = CoarseProgress.energyOf(CoarseProgress.growthLevel(v, g), g);
+        expect(c, lessThanOrEqualTo(v));
+        expect(g.byEnergy(c), g.byEnergy(v), reason: '$v');
+        expect(GrowthRules.stars(c, g), GrowthRules.stars(v, g), reason: '$v');
+      }
+      // 同じ段階の中では、3,000 歩より細かくは書かない
+      for (var v = 0; v < g.adult; v += 100) {
+        written.add(CoarseProgress.energyOf(CoarseProgress.growthLevel(v, g), g));
+      }
+      final marks = {g.baby, g.child, g.adult};
+      final list = written.toList()..sort();
+      for (var i = 1; i < list.length; i++) {
+        if (marks.contains(list[i])) continue;
+        // 3,000 ÷ 10 段階の端数の分だけ、わずかに小さくなることがある
+        expect(list[i] - list[i - 1], greaterThanOrEqualTo(2700), reason: '$list');
+      }
     }
     for (final v in [0, 49999, 50000, 123456, 999999, 1000000, 5000000]) {
       final c = CoarseProgress.islandPointsOf(CoarseProgress.islandLevel(v));
@@ -303,7 +321,26 @@ void main() {
       1000000,
     );
     // たまごの進みは書かない（1 日の歩数に近い値になり得るため）
-    expect(CoarseProgress.growthLevel(2999), 0);
+    expect(CoarseProgress.growthLevel(999, GrowthConfig.of('sanpodori')), 0);
+  });
+
+  test('形式 2（前の目もり）のファイル：育った分が減らず、足りている子は進む', () async {
+    final s = await playedPhone();
+    await TransferFile(oldPhone.transferPath!).export(s.db);
+    final d =
+        jsonDecode(await File(oldPhone.transferPath!).readAsString())
+            as Map<String, Object?>;
+    expect(d['format'], 3);
+    // こども（30,000〜120,000）の 10 のうち 5 = 75,000
+    d['format'] = 2;
+    ((d['pets'] as List).single as Map<String, Object?>)['growth'] = 25;
+    final to = File(newPhone.transferPath!);
+    await to.parent.create(recursive: true);
+    await to.writeAsString(jsonEncode(d));
+    final n = (await start(newPhone)).store! as DbGameStore;
+    final pet = n.snapshot.pets.single;
+    expect((pet.energy, pet.stage), (75000, GrowthStage.child));
+    expect(pet.branchPending, isTrue);
   });
 
   test('TestFlight 18〜24 が書いたファイル（形式 1）も、そのまま引き継げる', () async {
