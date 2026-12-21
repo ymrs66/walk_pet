@@ -651,6 +651,11 @@ void main() {
           expect(box.contains(line.topLeft), isTrue, reason: id);
           expect(line.bottom, lessThanOrEqualTo(box.bottom), reason: id);
           expect(box.right, lessThanOrEqualTo(size.width), reason: id);
+          expect(
+            t.getSemantics(chip),
+            isSemantics(isButton: true, hasTapAction: true),
+            reason: id,
+          );
         }
         await close(t);
       },
