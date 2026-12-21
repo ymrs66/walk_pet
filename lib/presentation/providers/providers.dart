@@ -5,6 +5,7 @@ import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
 import 'growth_providers.dart'
     show DevTools, dayPhaseOverrideProvider, restOverrideProvider, sleepClock;
+import 'attention_provider.dart';
 import 'hint_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -860,6 +861,7 @@ class GameActions {
     await datasource.resetAll();
     await LegacyHealthKeys.erase(datasource.prefs);
     await _ref.read(hintsProvider.notifier).reset();
+    await _ref.read(attentionProvider.notifier).reset();
     _ref.read(emotionProvider.notifier).refresh();
     _ref.invalidate(stepProvider);
   }

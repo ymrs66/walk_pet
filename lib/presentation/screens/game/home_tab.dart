@@ -54,6 +54,11 @@ import 'feed_flow.dart';
 import 'next_goals_card.dart';
 import 'pets_screen.dart';
 import 'scene_director.dart';
+import 'notice_gate.dart';
+import '../../../domain/home/attention.dart';
+import '../../../domain/home/home_events.dart';
+import '../../providers/attention_provider.dart';
+import '../../widgets/attention_glow.dart';
 
 /// 新しいホーム（Phase 2a）：ペットが主役。スクロールせずに 1 画面で見られるようにする。
 class HomeTab extends ConsumerStatefulWidget {
@@ -212,11 +217,17 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     // 広告が終わったら、待たせていた演出を出す
     _adShowing.addListener(_onAdChanged);
+    // 上のお知らせカードが閉じたら、帯の強調を始めてよいか確かめなおす
+    findNoticeShowing.addListener(_onNoticeChanged);
     _arrive();
     _syncIdle();
   }
 
   void _onScene() {
+    if (mounted) setState(() {});
+  }
+
+  void _onNoticeChanged() {
     if (mounted) setState(() {});
   }
 
@@ -255,6 +266,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       ..dispose();
     _hold?.cancel();
     _quiet?.cancel();
+    _evolutionRest?.cancel();
+    findNoticeShowing.removeListener(_onNoticeChanged);
     _adShowing.removeListener(_onAdChanged);
     WidgetsBinding.instance.removeObserver(this);
     _presence.leave(AppClock.now());
@@ -349,7 +362,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     // ダイアログ・ボトムシート・ほかの画面が上にある
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
     if (_evolving || _bonding) return false;
-    if (ref.read(growthProvider).evolutionPending) return false;
+    if (NoticeGate.evolutionWaiting(ref.read(petsProvider))) return false;
     return !ref.read(fullScreenAdGateProvider).showing.value;
   }
 
@@ -565,12 +578,23 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
   DateTime? _holdUntil;
 
-  Future<void> _maybeShowEvolution(PetGrowth g) async {
-    if (_evolving || !g.evolutionPending || !widget.active) return;
+  /// 進化の演出の、1 匹ごとの間（続けて全画面の演出が出つづけないように）
+  static const _evolutionGap = Duration(milliseconds: 1500);
+  Timer? _evolutionRest;
+
+  /// 進化の演出（Ver.2.1：パートナーだけでなく、育てている子・島の子の全員）。
+  /// パートナーが先、次は迎えた順。1 匹ずつ見せ、見おわった子だけ「見た」と保存する
+  /// （途中で閉じても、残りの子は次の機会に出る）
+  Future<void> _maybeShowEvolution() async {
+    if (_evolving || !widget.active || _adShowing.value) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    final queue = HomeEvents.evolutionQueue(ref.read(petsProvider));
+    if (queue.isEmpty) return;
+    final g = queue.first;
     _evolving = true;
     _stopScene();
     _stage.halt();
+    var shown = false;
     try {
       final audio = ref.read(audioServiceProvider);
       await showEvolution(
@@ -580,18 +604,29 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
         onStep: (from) => audio.jingle(hatch: from == GrowthStage.egg),
       );
       await ref.read(gameActionsProvider).markEvolutionSeen(g.id);
-      if (mounted) _respond('', (d) => _pet.celebrate(hold: d));
+      shown = true;
+      // ホームにいる子（パートナー）だけ、よろこぶ
+      if (mounted && g.isPartner) _respond('', (d) => _pet.celebrate(hold: d));
     } finally {
-      _evolving = false;
-      // 演出のあいだ待たせていたお知らせ（ちいさな目標）を出す
-      if (mounted) setState(() {});
+      if (shown && queue.length > 1 && mounted) {
+        // 次の子の演出まで、少し間をあける（その間は、ほかのお知らせも待つ）
+        _evolutionRest?.cancel();
+        _evolutionRest = Timer(_evolutionGap, () {
+          _evolving = false;
+          if (mounted) setState(() {});
+        });
+      } else {
+        _evolving = false;
+        // 演出のあいだ待たせていたお知らせ（ちいさな目標）を出す
+        if (mounted) setState(() {});
+      }
     }
   }
 
   /// なかよし度が初めて最大になった演出（パートナーも島の仲間も。ペットごとに 1 回だけ）
   Future<void> _maybeShowBond() async {
     if (_bonding || _evolving || !widget.active || _adShowing.value) return;
-    if (ref.read(growthProvider).evolutionPending) return;
+    if (NoticeGate.evolutionWaiting(ref.read(petsProvider))) return;
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return;
     final pet = ref
         .read(petsProvider)
@@ -720,6 +755,55 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       _bonding ||
       !(ModalRoute.of(context)?.isCurrent ?? true);
 
+  /// 呼びかけの帯（報告書 165 §2-3）。1 本だけ：
+  /// ホームの子が成長先を選べる → ほかの子が選べる（迎えた順で最初の子へ） → たまごを迎えられる
+  _Call? _callFor(PetGrowth g, List<PetGrowth> all, {required bool canAdopt}) {
+    final ready = HomeEvents.branchReady(all);
+    for (final e in ready) {
+      if (e.petId == g.id) {
+        return _Call(Icons.auto_awesome, '進化のときが来たよ！ どちらに育てる？', event: e);
+      }
+    }
+    if (ready.isNotEmpty) {
+      final names = [for (final e in ready) e.petName ?? ''];
+      final who = switch (names.length) {
+        1 => names[0],
+        2 => '${names[0]}・${names[1]}',
+        _ => '${names[0]} ほか${names.length - 1}匹',
+      };
+      return _Call(Icons.auto_awesome, '$whoが 進化を 待っているよ', event: ready.first);
+    }
+    if (g.grownUp && canAdopt) {
+      return const _Call(Icons.egg_alt_outlined, '新しいたまごをむかえられるよ');
+    }
+    return null;
+  }
+
+  void _openCall(_Call call) {
+    final e = call.event;
+    if (e == null) {
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute(builder: (_) => const EggSelectScreen()));
+      return;
+    }
+    // 押して中を見た：もう光らせない（帯は、選ぶまで残る）
+    ref.read(attentionProvider.notifier).confirm(e.key);
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => BranchSelectScreen(petId: e.petId!)),
+    );
+  }
+
+  /// 用が済んだ用件の強調の記録を片づける（ペットを読みこめているときだけ）
+  void _pruneAttention(List<PetGrowth> all) {
+    if (all.isEmpty || !ref.read(growthSupportedProvider)) return;
+    final active = {for (final e in HomeEvents.all(all)) e.key};
+    if (ref.read(attentionProvider).keys.every(active.contains)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(attentionProvider.notifier).prune(active);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     // 開発メニュー：すぐにふるまう（ホームに戻ったら）
@@ -778,7 +862,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     final bondPending = ref.watch(
       petsProvider.select((l) => l.any((p) => p.bondMaxPending)),
     );
-    final calm = clear && !_noticing && !bondPending && !g.evolutionPending;
+    // 進化の演出を待っている子（パートナー以外もふくむ。Ver.2.1）
+    final evolutionWaiting = ref.watch(
+      petsProvider.select(NoticeGate.evolutionWaiting),
+    );
+    final calm = clear && !_noticing && !bondPending && !evolutionWaiting;
     if (_hidden case final bar? when calm) {
       _hidden = null;
       _noticing = true;
@@ -831,13 +919,13 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     // 進化の演出（エネルギーで段階が進んでいたら、ホームが前面のときに 1 回）
     // 食べている最中は、食べおわってから
     final eating = _scene.rank == SceneRank.eating;
-    if (g.evolutionPending && !_evolving && widget.active && !eating) {
+    if (evolutionWaiting && !_evolving && widget.active && !eating) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _maybeShowEvolution(ref.read(growthProvider));
+        if (mounted) _maybeShowEvolution();
       });
     }
     if (bondPending &&
-        !g.evolutionPending &&
+        !evolutionWaiting &&
         !_bonding &&
         widget.active &&
         !eating) {
@@ -911,7 +999,9 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
               final room =
                   box.maxHeight / MediaQuery.textScalerOf(context).scale(1);
               final compact = room < _compactHomeHeight;
-              final calling = g.branchPending || (g.grownUp && canAdopt);
+              final call = _callFor(g, all, canAdopt: canAdopt);
+              final calling = call != null;
+              _pruneAttention(all);
               final goals = _goalsFor(room) - (calling ? 1 : 0);
               return SingleChildScrollView(
                 // ふつうは 1 画面に収まる。極端に狭いときだけスクロールする
@@ -1061,25 +1151,19 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                         achieved: ref.watch(achievementsProvider).length,
                         goals: ref.watch(shownAchievementsProvider).length,
                       ),
-                      if (g.branchPending)
+                      if (call != null)
                         _CallToAction(
-                          icon: Icons.auto_awesome,
-                          text: '進化のときが来たよ！ どちらに育てる？',
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const BranchSelectScreen(),
-                            ),
-                          ),
-                        )
-                      else if (g.grownUp && canAdopt)
-                        _CallToAction(
-                          icon: Icons.egg_alt_outlined,
-                          text: '新しいたまごをむかえられるよ',
-                          onTap: () => Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (_) => const EggSelectScreen(),
-                            ),
-                          ),
+                          icon: call.icon,
+                          text: call.text,
+                          event: call.event,
+                          canStart: calm && !findNoticeShowing.value,
+                          canContinue: clear,
+                          check: () =>
+                              _stageClear() &&
+                              !_noticing &&
+                              !findNoticeShowing.value &&
+                              !NoticeGate.fullScreenBusy(ref),
+                          onTap: () => _openCall(call),
                         ),
                       // つぎの お楽しみ（Phase 6-3e）。狭い画面ほど件数を減らし、
                       // ペットの場所を先に残す
@@ -1584,46 +1668,110 @@ class _StatusCard extends StatelessWidget {
   }
 }
 
-class _CallToAction extends StatelessWidget {
+/// 呼びかけの帯の中身
+@immutable
+class _Call {
+  const _Call(this.icon, this.text, {this.event});
+  final IconData icon;
+  final String text;
+
+  /// 強調する用件（たまごの帯は、まだ強調しない。Step 4）
+  final HomeEvent? event;
+}
+
+class _CallToAction extends ConsumerWidget {
   const _CallToAction({
     required this.icon,
     required this.text,
     required this.onTap,
+    this.event,
+    this.canStart = false,
+    this.canContinue = false,
+    this.check,
   });
   final IconData icon;
   final String text;
   final VoidCallback onTap;
+  final HomeEvent? event;
+  final bool canStart;
+  final bool canContinue;
+  final bool Function()? check;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-    child: Material(
-      color: const Color(0xFFFFF1C9),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            children: [
-              Icon(icon, color: const Color(0xFFC98A12)),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.w700),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final key = event?.key;
+    // 押して中を見るまでは、静かな「！」（光りおわったあとも残る）
+    final mark =
+        key != null &&
+        AttentionRules.showMark(
+          ref.watch(attentionProvider.select((m) => m[key])),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: AttentionGlow(
+        eventKey: key,
+        canStart: canStart,
+        canContinue: canContinue,
+        check: check,
+        child: Semantics(
+          liveRegion: true,
+          child: Material(
+            key: const Key('home-call'),
+            color: const Color(0xFFFFF1C9),
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    if (mark)
+                      Semantics(
+                        label: '新しいお知らせ',
+                        child: Container(
+                          key: const Key('home-call-mark'),
+                          width: 24,
+                          height: 24,
+                          alignment: Alignment.center,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFEF7A3C),
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Text(
+                            '!',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Icon(icon, color: const Color(0xFFC98A12)),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right),
+                  ],
                 ),
               ),
-              const Icon(Icons.chevron_right),
-            ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _ActionRow extends ConsumerWidget {

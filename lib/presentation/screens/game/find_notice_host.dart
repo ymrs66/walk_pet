@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,16 +8,13 @@ import '../../../domain/audio/audio_catalog.dart';
 import '../../../domain/island/find_notice.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
-import '../../providers/ad_providers.dart';
 import '../../providers/audio_providers.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../providers/tab_request.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/island_events_screen.dart';
-import '../island/island_screen.dart';
-import 'bond_overlay.dart';
-import 'evolution_overlay.dart';
+import 'notice_gate.dart';
 
 /// 島の発見のお知らせ（Phase 6-3d）。どのタブでも、画面の上に重ねて出す。
 ///
@@ -45,13 +43,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
   Timer? _close;
 
   /// 待つ理由になるもの（終わったら確かめなおす）
-  late final List<ValueNotifier<bool>> _busy = [
-    ref.read(fullScreenAdGateProvider).showing,
-    evolutionShowing,
-    bondShowing,
-    islandRevealShowing,
-    islandRewardShowing,
-  ];
+  late final List<ValueListenable<bool>> _busy = NoticeGate.fullScreen(ref);
 
   /// 出したあと、保存が終わるまでに同じ物をもう一度出さない
   final _shown = <Object>{};
@@ -73,6 +65,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
     }
     _wait?.cancel();
     _close?.cancel();
+    if (_notice != null) findNoticeShowing.value = false;
     super.dispose();
   }
 
@@ -107,8 +100,8 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
     if (!(ModalRoute.of(context)?.isCurrent ?? false)) return false;
     // ホームでは、これから始まる演出を先に
     if (widget.tab == ShellTab.home) {
-      if (ref.read(growthProvider).evolutionPending) return false;
-      if (ref.read(petsProvider).any((p) => p.bondMaxPending)) return false;
+      // パートナー以外の進化・最高の相棒の演出も、先に（Ver.2.1）
+      if (NoticeGate.celebrationWaiting(ref.read(petsProvider))) return false;
     }
     // しまのタブでは、霧が晴れる演出がそのまま始まる
     if (widget.tab == ShellTab.island &&
@@ -134,6 +127,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
       ..addAll(n.finds.map((f) => (f.date, f.slot)))
       ..addAll(n.areas);
     setState(() => _notice = n);
+    findNoticeShowing.value = true;
     playSe(ref, SoundEffect.reward);
     ref
         .read(gameActionsProvider)
@@ -155,6 +149,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
     _close?.cancel();
     if (!mounted || _notice == null) return;
     setState(() => _notice = null);
+    findNoticeShowing.value = false;
   }
 
   @override
@@ -162,8 +157,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
     // 発見・演出待ちが変わったとき、ダイアログやほかの画面が閉じたときに確かめなおす
     ref.watch(islandFindsProvider);
     ref.watch(islandProvider);
-    ref.watch(growthProvider.select((g) => g.evolutionPending));
-    ref.watch(petsProvider.select((l) => l.any((p) => p.bondMaxPending)));
+    ref.watch(petsProvider.select(NoticeGate.celebrationWaiting));
     ModalRoute.of(context);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
     final n = _notice;

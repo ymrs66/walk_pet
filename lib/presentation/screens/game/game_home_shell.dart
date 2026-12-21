@@ -19,6 +19,7 @@ import 'bond_overlay.dart';
 import 'evolution_overlay.dart';
 import 'find_notice_host.dart';
 import 'home_tab.dart';
+import 'notice_gate.dart';
 import 'records_screen.dart';
 import 'zukan_screen.dart';
 
@@ -77,13 +78,13 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
       .read(interstitialControllerProvider)
       .maybeShow(
         placement: 'inventory_to_home',
+        // 演出の最中・これから出る演出（パートナー以外の進化もふくむ。Ver.2.1）があれば出さない
         screenBusy:
             evolutionShowing.value ||
             islandRevealShowing.value ||
             islandRewardShowing.value ||
             bondShowing.value ||
-            ref.read(petsProvider).any((p) => p.bondMaxPending) ||
-            ref.read(growthProvider).evolutionPending,
+            NoticeGate.celebrationWaiting(ref.read(petsProvider)),
         canStillShow: () =>
             WidgetsBinding.instance.lifecycleState ==
                 AppLifecycleState.resumed &&

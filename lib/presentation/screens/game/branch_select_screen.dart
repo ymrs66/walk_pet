@@ -10,8 +10,14 @@ import 'evolution_overlay.dart';
 
 /// おとなの分岐を選ぶ（Phase 2a）。両方のすがたを見比べてから選ぶ。
 /// 選ぶまではこどものままで、歩いた分のエネルギーは貯まり続ける（失われない）。
+///
+/// Ver.2.1：どの子の成長先かを [petId] で受け取る（パートナー以外の子も選べる）。
+/// 開いた時点の子に固定し、途中でパートナーが替わっても、ほかの子を変えない
 class BranchSelectScreen extends ConsumerStatefulWidget {
-  const BranchSelectScreen({super.key});
+  const BranchSelectScreen({super.key, required this.petId});
+
+  /// 成長先を選ぶ子
+  final String petId;
 
   @override
   ConsumerState<BranchSelectScreen> createState() => _BranchSelectScreenState();
@@ -52,15 +58,29 @@ class _BranchSelectScreenState extends ConsumerState<BranchSelectScreen> {
       ).showSnackBar(const SnackBar(content: Text('いまは選べませんでした')));
       return;
     }
-    final updated = ref.read(growthProvider);
+    final updated = _find(ref.read(petsProvider)) ?? pet;
     await showEvolution(context, pet: updated, from: from);
     await ref.read(gameActionsProvider).markEvolutionSeen(updated.id);
     if (mounted) Navigator.of(context).pop();
   }
 
+  PetGrowth? _find(List<PetGrowth> pets) {
+    for (final p in pets) {
+      if (p.id == widget.petId) return p;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pet = ref.watch(growthProvider);
+    final pet = _find(ref.watch(petsProvider));
+    if (pet == null) {
+      // その子がいない（島へ送り出した・初期化した など）：ほかの子では選ばない
+      return Scaffold(
+        appBar: AppBar(title: const Text('どちらに育てる？')),
+        body: const Center(child: Text('この子は いま えらべません')),
+      );
+    }
     final species = SpeciesCatalog.byId(pet.speciesId);
     final selected = species.branch(_selected);
     return Scaffold(
