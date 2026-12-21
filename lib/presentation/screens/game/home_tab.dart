@@ -988,7 +988,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
         if (data is FlexParentData && (data.flex ?? 0) > 0) return; // ペットの場所
         fixed += c.size.height;
       });
-      final need = fixed + _minStage;
+      final need = fixed + _minStage(context);
       final old = _needHeight;
       if (old != null && (need - old).abs() <= 1) return;
       final before = _homeHeight(context, view);
@@ -998,8 +998,10 @@ class _HomeTabState extends ConsumerState<HomeTab>
     });
   }
 
-  /// ペットの場所の最小の高さ（ペット 64 が見えて、なでられる大きさ）
-  static const _minStage = 80.0;
+  /// ペットの場所の最小の高さ。ふつうはペット 64 が見えて、なでられる大きさ（80）。
+  /// 狭い画面・大きい文字（2 段の並び）では、縦にスクロールしてでもペットを小さくしすぎない（150）
+  static double _minStage(BuildContext context) =>
+      _stackedLayout(context) ? 150 : 80;
 
   Future<void> _showIntro() async {
     if (_introShowing) return;
@@ -1824,13 +1826,22 @@ class _NamePlate extends StatelessWidget {
   final bool? walking;
   final VoidCallback? onWalk;
 
+  static const _walkingStyle = TextStyle(
+    fontSize: 12,
+    fontWeight: FontWeight.w700,
+  );
+
   /// 「いっしょにおさんぽ中」／「この子とおさんぽする」（狭い画面でも出す。Ver.2.1）
   Widget? _walk() => switch (walking) {
     null => null,
-    true => const Text(
-      '👣 いっしょにおさんぽ中',
+    // 大きい文字では「いっしょに／おさんぽ中」で折り返す（「中」だけ残さない）
+    true => const Wrap(
       key: Key('home-walking'),
-      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+      alignment: WrapAlignment.center,
+      children: [
+        Text('👣 いっしょに', style: _walkingStyle),
+        Text('おさんぽ中', style: _walkingStyle),
+      ],
     ),
     false => Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 2),
