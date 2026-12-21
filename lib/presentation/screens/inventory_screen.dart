@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/pet.dart';
 import '../../core/pet_stage_config.dart';
+import '../../core/clock.dart';
 import '../../core/config/ad_config.dart';
 import '../../domain/items/special_items.dart';
+import '../../domain/pets/food_growth.dart';
 import '../../domain/services/rewarded_ad_limiter.dart';
 import '../../domain/services/rewarded_reward_flow.dart';
 import '../providers/ad_providers.dart';
@@ -187,6 +189,16 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               food: food,
                               count: item.count,
                               petName: targetName,
+                              // ごはんで育つ量（Ver.2.1）：あげる前に、実際に入る量を出す
+                              growth: target == null
+                                  ? null
+                                  : FoodGrowth.label(
+                                      FoodGrowth.forPet(
+                                        target,
+                                        food.id,
+                                        AppClock.now(),
+                                      ),
+                                    ),
                               onFeed: () async {
                                 // あげる子＝ホームで見ている子。押した瞬間に決め、確認・保存・
                                 // 結果の表示まで同じ子を使う（Ver.2.1）
@@ -427,11 +439,15 @@ class _FoodItemTile extends StatelessWidget {
   final String petName;
   final VoidCallback onFeed;
 
+  /// 「そだち +120」など（Ver.2.1）。null なら出さない
+  final String? growth;
+
   const _FoodItemTile({
     required this.food,
     required this.count,
     required this.petName,
     required this.onFeed,
+    this.growth,
   });
 
   @override
@@ -509,6 +525,16 @@ class _FoodItemTile extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if (growth case final g?)
+                        Text(
+                          g,
+                          key: Key('food-growth-${food.id}'),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.green.shade800,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       Text(
                         '×$count',
                         style: TextStyle(

@@ -38,7 +38,13 @@ enum FeedStatus {
 
 @immutable
 class FeedResult {
-  const FeedResult(this.status, {this.step = 0, this.line = ''});
+  const FeedResult(
+    this.status, {
+    this.step = 0,
+    this.line = '',
+    this.growth = 0,
+    this.evolved = false,
+  });
   static const fed = FeedResult(FeedStatus.fed);
   static const unavailable = FeedResult(FeedStatus.unavailable);
 
@@ -49,6 +55,12 @@ class FeedResult {
 
   /// 断ったときのひとこと
   final String line;
+
+  /// ごはんで入った育成エネルギー（Ver.2.1。0 なら育たなかった）
+  final int growth;
+
+  /// ごはんで段階が進んだ（演出は今までの進化の演出を使う）
+  final bool evolved;
 
   bool get ok => status == FeedStatus.fed;
   bool get refused => status == FeedStatus.refused;

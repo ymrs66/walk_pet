@@ -43,6 +43,8 @@ import '../../../domain/pets/home_life.dart';
 import '../../widgets/pet2/home_sky.dart';
 import '../../widgets/pet2/home_stage.dart';
 import '../../widgets/pet2/lively_pet.dart';
+import '../../widgets/home/grow_feedback.dart';
+import '../../../domain/pets/food_growth.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../../widgets/pet2/pet_status.dart';
@@ -166,6 +168,11 @@ class _HomeTabState extends ConsumerState<HomeTab>
 
   /// 大事なお知らせ（目標の達成・どうぐの効果の終わり）を出している間
   bool _noticing = false;
+
+  /// ごはんで育った量と、その子（Ver.2.1）。[_grewTick] を進めるたびに、浮く数字・ゲージの光りを 1 回
+  int _grew = 0;
+  int _grewTick = 0;
+  String? _grewPet;
 
   /// 出している間に、ほかの画面・広告・演出に隠れてしまったお知らせ（見えるようになったら、もう一度）
   SnackBar? _hidden;
@@ -736,6 +743,38 @@ class _HomeTabState extends ConsumerState<HomeTab>
       if (!ok) _afterMeal = taste;
     }
     if (r.gains.isNotEmpty) _snack(r.gains);
+    // ごはんで育った（Ver.2.1）：食べ終わるころに「そだち +N」とゲージの光りで知らせる。
+    // 段階が進んだときは、今までの進化の演出が（食べ終わってから）出る
+    if (r.growth > 0) {
+      Future.delayed(LivelyPetController.eatFor, () {
+        if (!mounted) return;
+        setState(() {
+          _grew = r.growth;
+          _grewPet = petId;
+          _grewTick++;
+        });
+      });
+    }
+  }
+
+  /// 舞台の上に「そだち +N」を重ねる（押せない。見ている子が育ったときだけ）
+  Widget _growLayer(Widget stage) {
+    final show = _grewTick > 0 && _grewPet == ref.read(homePetProvider).id;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        stage,
+        if (show)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: math.max(40.0, _petSize * 1.05),
+            child: Center(
+              child: GrowFloat(key: ValueKey(_grewTick), amount: _grew),
+            ),
+          ),
+      ],
+    );
   }
 
   /// ふつうのお知らせ。大事なお知らせが出ている間は、消さずに、そのあとに出す
@@ -1303,7 +1342,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
                       // 大きさを決めきって渡し、描画の境い目も置く：中でペットが毎コマ動いても、
                       // 画面全体の配置・描き直しにしない
                       Expanded(
-                        child: _swipeArea(
+                        child: _growLayer(_swipeArea(
                           enabled: multi,
                           SizedBox.expand(
                             child: RepaintBoundary(
@@ -1428,7 +1467,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
                               ),
                             ),
                           ),
-                        ),
+                        )),
                       ),
                       _NamePlate(
                         pet: g,
@@ -1444,6 +1483,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
                       const SizedBox(height: 6),
                       _StatusCard(
                         pet: g,
+                        grewTick: _grewPet == g.id ? _grewTick : 0,
                         achieved: ref.watch(achievementsProvider).length,
                         goals: ref.watch(shownAchievementsProvider).length,
                       ),
@@ -1965,8 +2005,12 @@ class _StatusCard extends StatelessWidget {
     required this.pet,
     required this.achieved,
     required this.goals,
+    this.grewTick = 0,
   });
   final PetGrowth pet;
+
+  /// ごはんで育った回（0 ならなし）。替わるたびにゲージが 1 回光る（Ver.2.1）
+  final int grewTick;
 
   /// 達成したちいさな目標の数（右はしの小さな入口に出す）
   final int achieved;
@@ -2052,13 +2096,17 @@ class _StatusCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 4),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  value: pet.stageProgress,
-                  minHeight: 8,
-                  color: const Color(0xFF8CC26B),
-                  backgroundColor: Colors.black12,
+              GrowPulse(
+                key: ValueKey('grow-$grewTick'),
+                active: grewTick > 0,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: pet.stageProgress,
+                    minHeight: 8,
+                    color: const Color(0xFF8CC26B),
+                    backgroundColor: Colors.black12,
+                  ),
                 ),
               ),
             ],
@@ -2394,6 +2442,7 @@ class _FeedSheet extends ConsumerWidget {
     final speciesId = pet.speciesId;
     // たまごは おなかがすかない
     final showFull = pet.satiety != null && pet.stage != GrowthStage.egg;
+    final now = AppClock.now();
     if (inv.isEmpty) {
       return const Padding(
         padding: EdgeInsets.fromLTRB(24, 8, 24, 40),
@@ -2414,7 +2463,10 @@ class _FeedSheet extends ConsumerWidget {
             AppetiteNotice(pet: pet),
             FirstHint(topic: HelpTopics.food),
             Text(
-              'ごはんで なかよし度 が上がります（育ち方は歩いた歩数で決まります）',
+              'ごはんでも 少し育ちます（1日 ${fmtNumber(FoodGrowth.dailyCap)} まで・'
+              'きょう あと ${fmtNumber(FoodGrowth.leftToday(pet))}）。'
+              'いちばん育つのは おさんぽ！',
+              key: const Key('feed-growth-note'),
               style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
               textAlign: TextAlign.center,
             ),
@@ -2423,7 +2475,7 @@ class _FeedSheet extends ConsumerWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(
                   '♥ ${SpeciesCatalog.byId(speciesId).name}は '
-                  '${findFoodById(fav)?.name ?? fav}が だいすき（なかよし度が少し多く上がる）',
+                  '${findFoodById(fav)?.name ?? fav}が だいすき（なかよし度と そだちが 少し多く上がる）',
                   style: TextStyle(fontSize: 11, color: Colors.pink.shade400),
                   textAlign: TextAlign.center,
                 ),
@@ -2439,7 +2491,11 @@ class _FeedSheet extends ConsumerWidget {
                     label: Text(
                       '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}'
                       '${_tasteMark(FoodTastes.of(speciesId, item.foodId))}'
-                      '${showFull ? '　満腹 +${Satiety.foodGain(speciesId, item.foodId)}' : ''}',
+                      '${showFull ? '　満腹 +${Satiety.foodGain(speciesId, item.foodId)}' : ''}'
+                      '${switch (FoodGrowth.label(FoodGrowth.forPet(pet, item.foodId, now))) {
+                        final g? => '　$g',
+                        null => '',
+                      }}',
                     ),
                     onPressed: () => Navigator.pop(context, item.foodId),
                   ),

@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 12;
+  static const gameVersion = 13;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -278,6 +278,14 @@ CREATE TABLE achievements (
     'ALTER TABLE meta ADD COLUMN daily_rule_from TEXT',
     'ALTER TABLE streak ADD COLUMN anchor_tickets INTEGER NOT NULL DEFAULT 0',
     'CREATE TABLE rest_days (local_date TEXT PRIMARY KEY)',
+  ];
+
+  /// ゲーム用 DB（版 13、Ver.2.1）：ごはんで少し育つ。1 匹 1 日の上限を数える。
+  /// 列を足すだけ（なでた回数 `touch_date`・`touch_count` と同じ作り）。今のデータは書きかえない。
+  /// 引き継ぎファイルには書かない（失っても、その日の上限が数えなおしになるだけ。報告書 172）
+  static const gameV13 = <String>[
+    'ALTER TABLE pets ADD COLUMN food_growth_date TEXT',
+    'ALTER TABLE pets ADD COLUMN food_growth_today INTEGER NOT NULL DEFAULT 0',
   ];
 
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。

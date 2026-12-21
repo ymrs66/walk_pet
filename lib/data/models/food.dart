@@ -17,6 +17,10 @@ class Food {
   final FoodKind kind;
   final PetForm? targetForm;
 
+  /// ごはんで育つ量（育成エネルギー。Ver.2.1。好みの倍率・1 日の上限は FoodGrowth）。
+  /// 0 なら育たない（変身の木の実など）
+  final int growthValue;
+
   const Food({
     required this.id,
     required this.name,
@@ -25,6 +29,7 @@ class Food {
     this.description = '',
     this.kind = FoodKind.normal,
     this.targetForm,
+    this.growthValue = 0,
   });
 
   Map<String, dynamic> toJson() => {
@@ -65,6 +70,7 @@ const List<Food> allFoods = [
     name: 'きのみ',
     expValue: 1,
     requiredSteps: 1000,
+    growthValue: 100,
     description: 'ちいさな森のめぐみ',
   ),
   Food(
@@ -72,6 +78,7 @@ const List<Food> allFoods = [
     name: 'にんじん',
     expValue: 3,
     requiredSteps: 3000,
+    growthValue: 200,
     description: 'あまくて元気が出る',
   ),
   Food(
@@ -79,6 +86,7 @@ const List<Food> allFoods = [
     name: 'おさかな',
     expValue: 5,
     requiredSteps: 5000,
+    growthValue: 300,
     description: 'ちょっと特別なごちそう',
   ),
   Food(

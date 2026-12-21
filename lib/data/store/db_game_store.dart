@@ -9,6 +9,7 @@ import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/appetite.dart';
+import '../../domain/pets/food_growth.dart';
 import '../../domain/pets/personality.dart';
 import '../../domain/pets/sleep.dart';
 import '../../domain/pets/species.dart';
@@ -327,6 +328,23 @@ class DbGameStore extends GameStore {
       if (before == null) return FeedResult.unavailable;
       final updated = FeedRules.apply(before, food, now, _random);
       if (updated == null) return FeedResult.unavailable;
+      // ごはんで育つ量（Ver.2.1）：食べる前の満腹度・段階・きょうの量で決める
+      final today = GameDatabase.dateString(now);
+      final growRow = (await t.query(
+        'pets',
+        columns: [
+          'species_id',
+          'growth_stage',
+          'free_since',
+          'is_partner',
+          'satiety',
+          'satiety_at',
+          'food_growth_date',
+          'food_growth_today',
+        ],
+        where: 'id = ?',
+        whereArgs: [updated.id],
+      )).firstOrNull;
       // おなかいっぱいなら断る（Phase 4o）。食材・なかよし度・満腹度・最後に食べた時刻は変えない。
       // 変身の木の実は、おなかのためではないので断らない
       if (food.kind == FoodKind.normal) {
@@ -341,7 +359,7 @@ class DbGameStore extends GameStore {
         await RestOps.cheerUp(t, updated.id, now);
       }
       await _savePet(t, updated, now.toIso8601String(), lastFedAt: now);
-      // なかよし度（歩数の成長とは別。ごはんでは育成エネルギーは増えない）。
+      // なかよし度（歩数の成長とは別。育成エネルギーは下で、1 日の上限の中だけ少し増える）。
       // 種族ごとの好みで小さく増減する（最低 +1。Phase 4）
       final species = await t.query(
         'pets',
@@ -376,6 +394,53 @@ class DbGameStore extends GameStore {
           now.toIso8601String(),
         );
       }
+      // ごはんで少し育つ（Ver.2.1）。食材を減らすのと同じトランザクションで、
+      // 育成エネルギーと、その日の量を一緒に書く（片方だけ・二重に入る、をなくす）。
+      // 歩数の台帳（health）には書かない
+      var growth = 0;
+      var evolved = false;
+      if (growRow != null && growRow['growth_stage'] != null) {
+        final stage = GrowthStage.values.byName(
+          growRow['growth_stage'] as String,
+        );
+        final date = growRow['food_growth_date'] as String?;
+        final used = FoodGrowth.usedToday(
+          date,
+          (growRow['food_growth_today'] as int?) ?? 0,
+          today,
+        );
+        // 食べる前の満腹度（相棒以外は下限 50。たまごは数えない）
+        var full = Satiety.exact(
+          (growRow['satiety'] as num?)?.toDouble(),
+          DateTime.tryParse((growRow['satiety_at'] as String?) ?? ''),
+          now,
+        );
+        if (growRow['is_partner'] != 1 && full < Satiety.residentFloor) {
+          full = Satiety.residentFloor.toDouble();
+        }
+        final p = FoodGrowth.preview(
+          speciesId: growRow['species_id'] as String,
+          foodId: foodId,
+          stage: stage,
+          isFree: growRow['free_since'] != null,
+          satiety: full.round(),
+          usedToday: used,
+        );
+        if (p.amount > 0) {
+          growth = p.amount;
+          final iso = now.toIso8601String();
+          evolved = await GrowthOps.addEnergy(t, updated.id, growth, iso);
+          await t.update(
+            'pets',
+            {
+              'food_growth_date': FoodGrowth.saveDate(date, today),
+              'food_growth_today': used + growth,
+            },
+            where: 'id = ?',
+            whereArgs: [updated.id],
+          );
+        }
+      }
       w.checkpoint('pet');
       final left = (have.first['count'] as int) - 1;
       if (left > 0) {
@@ -388,7 +453,9 @@ class DbGameStore extends GameStore {
       } else {
         await t.delete('inventory', where: 'item_id = ?', whereArgs: [foodId]);
       }
-      return FeedResult.fed;
+      return growth > 0
+          ? FeedResult(FeedStatus.fed, growth: growth, evolved: evolved)
+          : FeedResult.fed;
     });
   }
 

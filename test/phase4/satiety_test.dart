@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/domain/pets/food_growth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/db/game_database.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
@@ -218,7 +219,12 @@ void main() {
       expect(await c.read(gameActionsProvider).feedPet('ninjin'), isTrue);
       expect(now(), 20 + gain);
       expect(store().snapshot.growth.affinity, greaterThan(affinity));
-      expect(store().snapshot.growth.energy, energy, reason: '育成エネルギーは変わらない');
+      // Ver.2.1：ごはんでも少し育つ（にんじん 200 に好みの倍率。上限の中）
+      expect(
+        store().snapshot.growth.energy,
+        energy + FoodGrowth.gain(s.growth.speciesId, 'ninjin'),
+        reason: '育成エネルギーは、ごはんの分だけ増える',
+      );
       expect(store().snapshot.inventory.where((i) => i.foodId == 'ninjin'), []);
       expect(await c.read(gameActionsProvider).feedPet('ninjin'), isFalse);
       expect(now(), 20 + gain);
@@ -233,6 +239,8 @@ void main() {
       await relaunch();
       expect(now(), 20);
       expect(store().snapshot.inventory.single.count, 1);
+      // ごはんで育った分も、食材と一緒に元のまま（Ver.2.1：二重・片方だけ をなくす）
+      expect(store().snapshot.growth.foodGrowthToday, 0);
     });
 
     test('おなかがすいても、なかよし度・エネルギー・段階は減らない', () async {

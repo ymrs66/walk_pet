@@ -26,6 +26,7 @@ class FeedView {
     this.expression = PetExpression.normal,
     this.affinity = 0,
     this.satiety = 0,
+    this.growth = 0,
   });
 
   final FeedStatus status;
@@ -41,11 +42,15 @@ class FeedView {
   final int affinity;
   final int satiety;
 
-  /// 「なかよし度 +4（だいすき）　満腹度 +15」
+  /// ごはんで入った育成エネルギー（Ver.2.1。0 なら出さない）
+  final int growth;
+
+  /// 「なかよし度 +4（だいすき）　満腹度 +15　そだち +120」
   String get gains => [
     if (affinity > 0)
       'なかよし度 +$affinity${taste == FoodTaste.normal ? '' : '（${taste.label}）'}',
     if (satiety > 0) '満腹度 +$satiety',
+    if (growth > 0) 'そだち +$growth',
   ].join('　');
 }
 
@@ -116,6 +121,7 @@ Future<FeedView?> giveFood(
       ].join('\n'),
       affinity: normal ? FoodTastes.affinityGain(food.expValue, taste) : 0,
       satiety: counts && after > before ? after - before : 0,
+      growth: r.growth,
     );
   } finally {
     busy.state = false;

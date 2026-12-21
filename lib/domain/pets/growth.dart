@@ -162,6 +162,7 @@ class PetGrowth {
     this.fullTries = 0,
     this.fullAt,
     this.bondMax = 0,
+    this.foodGrowthToday = 0,
   });
 
   final String id;
@@ -184,6 +185,9 @@ class PetGrowth {
   final String form;
   final String createdAt;
   final int touchesToday;
+
+  /// きょう、ごはんで入った育成エネルギー（Ver.2.1。上限は `FoodGrowth.dailyCap`）
+  final int foodGrowthToday;
 
   /// 続けてなでた回数・最後になでた時刻（Phase 4e。時間をあけると機嫌がなおる）
   final int patStreak;

@@ -78,9 +78,17 @@ Future<Map<String, Object?>?> stepDay(GameDatabase db, String date) async {
   return rows.isEmpty ? null : rows.first;
 }
 
-/// 版 12（Phase 6-5・当日確認方式）で足した列と表を消す。前の版の DB を作るテスト用。
+/// 版 13（Ver.2.1・ごはんで少し育つ）で足した列を消す。前の版の DB を作るテスト用。
 /// このあと `PRAGMA user_version` を前の版に戻す
+Future<void> dropGameV13(DatabaseExecutor raw) async {
+  await raw.execute('ALTER TABLE pets DROP COLUMN food_growth_date');
+  await raw.execute('ALTER TABLE pets DROP COLUMN food_growth_today');
+}
+
+/// 版 12（Phase 6-5・当日確認方式）で足した列と表を消す（その後の版 13 の分も先に消す）。
+/// 前の版の DB を作るテスト用。このあと `PRAGMA user_version` を前の版に戻す
 Future<void> dropGameV12(DatabaseExecutor raw) async {
+  await dropGameV13(raw);
   await raw.execute('ALTER TABLE meta DROP COLUMN daily_rule_from');
   await raw.execute('ALTER TABLE streak DROP COLUMN anchor_tickets');
   await raw.execute('DROP TABLE rest_days');

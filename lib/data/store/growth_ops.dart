@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/pets/bond.dart';
+import '../../domain/pets/food_growth.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/sleep.dart';
@@ -574,6 +575,11 @@ class GrowthOps {
       fullTries: (r['full_tries'] as int?) ?? 0,
       fullAt: DateTime.tryParse((r['full_at'] as String?) ?? ''),
       bondMax: (r['bond_max'] as int?) ?? 0,
+      foodGrowthToday: FoodGrowth.usedToday(
+        r['food_growth_date'] as String?,
+        (r['food_growth_today'] as int?) ?? 0,
+        today,
+      ),
     );
   }
 

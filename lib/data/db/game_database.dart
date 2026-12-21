@@ -127,6 +127,7 @@ class GameDatabase {
             ...DbSchema.gameV10,
             ...DbSchema.gameV11,
             ...DbSchema.gameV12,
+            ...DbSchema.gameV13,
           ]) {
             await db.execute(sql);
           }
@@ -191,6 +192,11 @@ class GameDatabase {
           }
           if (oldVersion < 12) {
             for (final sql in DbSchema.gameV12) {
+              await db.execute(sql);
+            }
+          }
+          if (oldVersion < 13) {
+            for (final sql in DbSchema.gameV13) {
               await db.execute(sql);
             }
           }
