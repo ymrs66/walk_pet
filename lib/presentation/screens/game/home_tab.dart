@@ -1290,9 +1290,12 @@ class _HomeTabState extends ConsumerState<HomeTab>
                                                   ),
                                                   builder: (context, child) =>
                                                       OverflowBox(
-                                                        // 長いセリフは、上へはみ出す
-                                                        maxHeight:
-                                                            double.infinity,
+                                                        // 長いセリフは、上へはみ出す。2 匹以上では
+                                                        // 上にミニアイコンがあるので、はみ出さずに
+                                                        // 空けた場所へ縮めて収める（Ver.2.1）
+                                                        maxHeight: multi
+                                                            ? reserve
+                                                            : double.infinity,
                                                         alignment: Alignment(
                                                           _stage.actor.u.clamp(
                                                                 -1.0,
@@ -1302,7 +1305,15 @@ class _HomeTabState extends ConsumerState<HomeTab>
                                                           1,
                                                         ),
                                                         minWidth: 0,
-                                                        child: child,
+                                                        child: multi
+                                                            ? FittedBox(
+                                                                fit: BoxFit
+                                                                    .scaleDown,
+                                                                alignment: Alignment
+                                                                    .bottomCenter,
+                                                                child: child,
+                                                              )
+                                                            : child,
                                                       ),
                                                 ),
                                         ),

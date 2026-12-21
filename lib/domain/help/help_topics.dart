@@ -150,7 +150,7 @@ class HelpTopics {
   static const partner = HelpTopic(
     id: 'partner',
     emoji: '👣',
-    title: 'おさんぽ相棒と なかま',
+    title: 'おさんぽ相棒',
     lead: '歩いた分だけ育つのは「おさんぽ相棒」の子です。',
     points: [
       'おさんぽ相棒は、歩いた歩数の分だけ 成長します（👣の印が付いている子です）',
