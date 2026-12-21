@@ -1580,37 +1580,68 @@ class _TopBar extends ConsumerWidget {
         borderRadius: BorderRadius.circular(16),
         onTap: () => showRestTicketHelp(context, tickets: streak.restTickets),
         child: _Glass(
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '🔥 ${streak.currentStreak}日',
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
+          child: stacked
+              // 2 段のとき：横 1 列に並べ、入りきらなければ折り返す（縦に高くしない）
+              ? Wrap(
+                  spacing: 12,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      '🎫 おやすみ券 ${streak.restTickets}',
+                      '🔥 ${streak.currentStreak}日',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text.rich(
+                      TextSpan(
+                        text: '🎫 おやすみ券 ${streak.restTickets} ',
+                        children: [
+                          WidgetSpan(
+                            alignment: PlaceholderAlignment.middle,
+                            child: Icon(
+                              Icons.info_outline,
+                              size: 12,
+                              color: Colors.grey.shade700,
+                            ),
+                          ),
+                        ],
+                      ),
                       style: const TextStyle(fontSize: 11),
                     ),
-                    const SizedBox(width: 2),
-                    Icon(
-                      Icons.info_outline,
-                      size: 12,
-                      color: Colors.grey.shade700,
-                    ),
                   ],
+                )
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        '🔥 ${streak.currentStreak}日',
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '🎫 おやすみ券 ${streak.restTickets}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.info_outline,
+                            size: 12,
+                            color: Colors.grey.shade700,
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
         ),
       ),
     );
@@ -2031,24 +2062,41 @@ class _StatusCard extends StatelessWidget {
               message: 'ちいさな目標',
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 4),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Text('🏆', style: TextStyle(fontSize: 16)),
-                    // トロフィーだけでは何の入口か分かりにくいので短い文字を添える
-                    const Text(
-                      '目標',
-                      style: TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
+                child: stacked
+                    // 2 段のとき：横に並べる（縦に 3 行積まない）
+                    ? Text.rich(
+                        TextSpan(
+                          children: [
+                            const TextSpan(
+                              text: '🏆 ',
+                              style: TextStyle(fontSize: 16),
+                            ),
+                            TextSpan(text: '目標 $achieved/$goals'),
+                          ],
+                        ),
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text('🏆', style: TextStyle(fontSize: 16)),
+                          // トロフィーだけでは何の入口か分かりにくいので短い文字を添える
+                          const Text(
+                            '目標',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                          Text(
+                            '$achieved/$goals',
+                            style: const TextStyle(fontSize: 10),
+                          ),
+                        ],
                       ),
-                    ),
-                    Text(
-                      '$achieved/$goals',
-                      style: const TextStyle(fontSize: 10),
-                    ),
-                  ],
-                ),
               ),
             ),
           ),
