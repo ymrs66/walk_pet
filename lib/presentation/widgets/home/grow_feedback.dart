@@ -36,14 +36,26 @@ class GrowFloat extends StatelessWidget {
             ),
           );
         },
-        child: Text(
-          'そだち +$amount',
-          key: const Key('grow-float'),
-          style: const TextStyle(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: Color(0xFF3A8A3A),
-            shadows: [Shadow(color: Colors.white, blurRadius: 4)],
+        // 背景が明るい景色でも読めるように、白いふちの札にする
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.9),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFF8BC48B)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            child: Text(
+              'そだち +$amount',
+              key: const Key('grow-float'),
+              maxLines: 1,
+              softWrap: false,
+              style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF3A8A3A),
+              ),
+            ),
           ),
         ),
       ),

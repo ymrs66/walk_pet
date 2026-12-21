@@ -765,13 +765,32 @@ class _HomeTabState extends ConsumerState<HomeTab>
       fit: StackFit.expand,
       children: [
         stage,
+        // ペットの右、からだの高さ（頭の上は ふきだし・ハートが出るので重ねない）
         if (show)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: math.max(40.0, _petSize * 1.05),
-            child: Center(
-              child: GrowFloat(key: ValueKey(_grewTick), amount: _grew),
+          Positioned.fill(
+            child: LayoutBuilder(
+              builder: (context, box) {
+                const half = 64.0; // 「そだち +500」のおよその半分の幅
+                final cx = math.min(
+                  box.maxWidth / 2 + _petSize * 0.5 + half - 8,
+                  box.maxWidth - half - 4,
+                );
+                return Stack(
+                  children: [
+                    Positioned(
+                      left: cx - half,
+                      width: half * 2,
+                      bottom: math.max(24.0, _petSize * 0.55),
+                      child: Center(
+                        child: GrowFloat(
+                          key: ValueKey(_grewTick),
+                          amount: _grew,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
       ],
@@ -1350,132 +1369,139 @@ class _HomeTabState extends ConsumerState<HomeTab>
                       // 大きさを決めきって渡し、描画の境い目も置く：中でペットが毎コマ動いても、
                       // 画面全体の配置・描き直しにしない
                       Expanded(
-                        child: _growLayer(_swipeArea(
-                          enabled: multi,
-                          SizedBox.expand(
-                            child: RepaintBoundary(
-                              child: LayoutBuilder(
-                                builder: (context, area) {
-                                  _scheduleMeasure();
-                                  // 狭いときは吹き出しを出さずにペットを優先
-                                  final bubble = area.maxHeight >= 150;
-                                  final line = _scene.line;
-                                  // 吹き出しの場所は、いつも空けておく（出る・消えるで、ペットの
-                                  // 大きさや高さを変えない）。余裕があれば 2 行分
-                                  final text = MediaQuery.textScalerOf(
-                                    context,
-                                  ).scale(14);
-                                  final reserve = math.max(
-                                    text * 1.5 + 16,
-                                    math.min(
-                                      text * 3 + 16,
-                                      area.maxHeight - maxPet * 1.25 - 4,
-                                    ),
-                                  );
-                                  return Column(
-                                    mainAxisAlignment: MainAxisAlignment.end,
-                                    children: [
-                                      // 吹き出しは、歩いているペットに付いていく（端では止まる）
-                                      if (bubble)
-                                        SizedBox(
-                                          height: reserve,
-                                          width: double.infinity,
-                                          child: line.isEmpty
-                                              ? null
-                                              : AnimatedBuilder(
-                                                  animation: _stage.actor,
-                                                  child: _SpeechBubble(
-                                                    key: ObjectKey(_scene.now),
-                                                    text: line,
-                                                  ),
-                                                  builder: (context, child) =>
-                                                      OverflowBox(
-                                                        // 長いセリフは、上へはみ出す。2 匹以上では
-                                                        // 上にミニアイコンがあるので、はみ出さずに
-                                                        // 空けた場所へ縮めて収める（Ver.2.1）
-                                                        maxHeight: multi
-                                                            ? reserve
-                                                            : double.infinity,
-                                                        alignment: Alignment(
-                                                          _stage.actor.u.clamp(
-                                                                -1.0,
-                                                                1.0,
-                                                              ) *
-                                                              0.85,
-                                                          1,
-                                                        ),
-                                                        minWidth: 0,
-                                                        child: multi
-                                                            ? FittedBox(
-                                                                fit: BoxFit
-                                                                    .scaleDown,
-                                                                alignment: Alignment
-                                                                    .bottomCenter,
-                                                                child: child,
-                                                              )
-                                                            : child,
-                                                      ),
-                                                ),
-                                        ),
-                                      if (bubble) const SizedBox(height: 4),
-                                      Flexible(
-                                        child: LayoutBuilder(
-                                          builder: (context, c) {
-                                            _petSize = math.max(
-                                              0.0,
-                                              math.min(maxPet, c.maxHeight),
-                                            );
-                                            return SizedBox(
-                                              key: _petKey,
-                                              width: c.maxWidth,
-                                              height: math.min(
-                                                _petSize * 1.25,
-                                                c.maxHeight,
-                                              ),
-                                              child: HomeStage(
-                                                controller: _stage,
-                                                sky: _sky,
-                                                petControl: _pet,
-                                                pet: g,
-                                                phase: phase,
-                                                active: alive,
-                                                canAct: _canAct,
-                                                // ひとこと・反応の間は、ふとした表情をはさまない
-                                                quiet: () => _scene.now == null,
-                                                mood: mood,
-                                                busy: () =>
-                                                    _scene.rank ==
-                                                    SceneRank.eating,
-                                                drowsy: _drowsy,
-                                                expression: expression,
-                                                size: _petSize,
-                                                sleeping: sleeping,
-                                                onPat: _touch,
-                                                onCall: () =>
-                                                    _userActed(halt: false),
-                                                onSay: (line) {
-                                                  // ひとこと 1 回分として数える（回数はふやさない）
-                                                  _perform(
-                                                    PetScene(
-                                                      SceneRank.visit,
-                                                      line: line,
-                                                    ),
-                                                    null,
-                                                  );
-                                                  _idle.restart();
-                                                },
-                                              ),
-                                            );
-                                          },
-                                        ),
+                        child: _growLayer(
+                          _swipeArea(
+                            enabled: multi,
+                            SizedBox.expand(
+                              child: RepaintBoundary(
+                                child: LayoutBuilder(
+                                  builder: (context, area) {
+                                    _scheduleMeasure();
+                                    // 狭いときは吹き出しを出さずにペットを優先
+                                    final bubble = area.maxHeight >= 150;
+                                    final line = _scene.line;
+                                    // 吹き出しの場所は、いつも空けておく（出る・消えるで、ペットの
+                                    // 大きさや高さを変えない）。余裕があれば 2 行分
+                                    final text = MediaQuery.textScalerOf(
+                                      context,
+                                    ).scale(14);
+                                    final reserve = math.max(
+                                      text * 1.5 + 16,
+                                      math.min(
+                                        text * 3 + 16,
+                                        area.maxHeight - maxPet * 1.25 - 4,
                                       ),
-                                    ],
-                                  );
-                                },
+                                    );
+                                    return Column(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        // 吹き出しは、歩いているペットに付いていく（端では止まる）
+                                        if (bubble)
+                                          SizedBox(
+                                            height: reserve,
+                                            width: double.infinity,
+                                            child: line.isEmpty
+                                                ? null
+                                                : AnimatedBuilder(
+                                                    animation: _stage.actor,
+                                                    child: _SpeechBubble(
+                                                      key: ObjectKey(
+                                                        _scene.now,
+                                                      ),
+                                                      text: line,
+                                                    ),
+                                                    builder: (context, child) =>
+                                                        OverflowBox(
+                                                          // 長いセリフは、上へはみ出す。2 匹以上では
+                                                          // 上にミニアイコンがあるので、はみ出さずに
+                                                          // 空けた場所へ縮めて収める（Ver.2.1）
+                                                          maxHeight: multi
+                                                              ? reserve
+                                                              : double.infinity,
+                                                          alignment: Alignment(
+                                                            _stage.actor.u
+                                                                    .clamp(
+                                                                      -1.0,
+                                                                      1.0,
+                                                                    ) *
+                                                                0.85,
+                                                            1,
+                                                          ),
+                                                          minWidth: 0,
+                                                          child: multi
+                                                              ? FittedBox(
+                                                                  fit: BoxFit
+                                                                      .scaleDown,
+                                                                  alignment:
+                                                                      Alignment
+                                                                          .bottomCenter,
+                                                                  child: child,
+                                                                )
+                                                              : child,
+                                                        ),
+                                                  ),
+                                          ),
+                                        if (bubble) const SizedBox(height: 4),
+                                        Flexible(
+                                          child: LayoutBuilder(
+                                            builder: (context, c) {
+                                              _petSize = math.max(
+                                                0.0,
+                                                math.min(maxPet, c.maxHeight),
+                                              );
+                                              return SizedBox(
+                                                key: _petKey,
+                                                width: c.maxWidth,
+                                                height: math.min(
+                                                  _petSize * 1.25,
+                                                  c.maxHeight,
+                                                ),
+                                                child: HomeStage(
+                                                  controller: _stage,
+                                                  sky: _sky,
+                                                  petControl: _pet,
+                                                  pet: g,
+                                                  phase: phase,
+                                                  active: alive,
+                                                  canAct: _canAct,
+                                                  // ひとこと・反応の間は、ふとした表情をはさまない
+                                                  quiet: () =>
+                                                      _scene.now == null,
+                                                  mood: mood,
+                                                  busy: () =>
+                                                      _scene.rank ==
+                                                      SceneRank.eating,
+                                                  drowsy: _drowsy,
+                                                  expression: expression,
+                                                  size: _petSize,
+                                                  sleeping: sleeping,
+                                                  onPat: _touch,
+                                                  onCall: () =>
+                                                      _userActed(halt: false),
+                                                  onSay: (line) {
+                                                    // ひとこと 1 回分として数える（回数はふやさない）
+                                                    _perform(
+                                                      PetScene(
+                                                        SceneRank.visit,
+                                                        line: line,
+                                                      ),
+                                                      null,
+                                                    );
+                                                    _idle.restart();
+                                                  },
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
                               ),
                             ),
                           ),
-                        )),
+                        ),
                       ),
                       _NamePlate(
                         pet: g,
@@ -2459,10 +2485,7 @@ class _FeedSheet extends ConsumerWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text(
-                '食材がありません。おさんぽして見つけよう！',
-                textAlign: TextAlign.center,
-              ),
+              const Text('食材がありません。おさんぽして見つけよう！', textAlign: TextAlign.center),
               const SizedBox(height: 8),
               _FoodGuideLinks(speciesId: speciesId),
             ],
