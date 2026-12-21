@@ -278,7 +278,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
     super.didUpdateWidget(old);
     widget.controller._state = this;
     if (old.pet.id != widget.pet.id) {
-      // パートナーが変わった：前の子の場所・お客さんを持ち越さない
+      // 見る子が変わった（切り替え・相棒の交代）：前の子の場所・お客さんを持ち越さない
       _removeGuest();
       _toCenter();
       _lastWhim = null;
@@ -1041,10 +1041,10 @@ class _HomeStageState extends ConsumerState<HomeStage>
     });
     final g = _guest;
     if (g != null) {
-      // いなくなった・パートナーになったら、すぐ帰る（同じ子が 2 匹見えない）
+      // いなくなった・ホームで見る子になったら、すぐ帰る（同じ子が 2 匹見えない）
       final now = ref
           .watch(petsProvider)
-          .where((p) => p.id == g.pet.id && !p.isPartner)
+          .where((p) => p.id == g.pet.id && p.id != widget.pet.id)
           .firstOrNull;
       if (now == null) {
         _removeGuest();

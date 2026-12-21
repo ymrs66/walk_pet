@@ -4,7 +4,12 @@ import '../../core/app_foreground.dart';
 import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
 import 'growth_providers.dart'
-    show DevTools, dayPhaseOverrideProvider, restOverrideProvider, sleepClock;
+    show
+        DevTools,
+        dayPhaseOverrideProvider,
+        restOverrideProvider,
+        sleepClock,
+        viewedPetIdProvider;
 import 'attention_provider.dart';
 import 'hint_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -460,7 +465,8 @@ class GameActions {
       personality: _devEditable ? _ref.read(devPersonalityProvider) : null,
       petId: petId,
     );
-    if (r.ok) {
+    // うれしい顔（emotion）は、おさんぽ相棒の状態。ほかの子にあげたときは、その子の記録で決まる
+    if (r.ok && (petId == null || petId == _store.snapshot.pet.id)) {
       _ref.read(emotionProvider.notifier).onFed();
       // 食べたら目をさます（開発メニューの固定もやめる）
       if (_devEditable) _ref.read(restOverrideProvider.notifier).state = null;
@@ -868,6 +874,7 @@ class GameActions {
     await LegacyHealthKeys.erase(datasource.prefs);
     await _ref.read(hintsProvider.notifier).reset();
     await _ref.read(attentionProvider.notifier).reset();
+    _ref.read(viewedPetIdProvider.notifier).state = null;
     _ref.read(emotionProvider.notifier).refresh();
     _ref.invalidate(stepProvider);
   }

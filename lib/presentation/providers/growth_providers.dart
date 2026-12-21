@@ -25,11 +25,22 @@ final petsProvider = Provider<List<PetGrowth>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.pets)),
 );
 
-/// ホームで見ている子の ID（Ver.2.1 Step 2。報告書 165 §3）。null ならパートナー。
+/// ホームで見ている子の ID（Ver.2.1。報告書 165 §3）。null ならパートナー（おさんぽ相棒）。
 ///
-/// 歩数が入る子（パートナー＝おさんぽ相棒）とは別に持つ。保存しない（開きなおすとパートナーに戻る）。
-/// Step 2 では、まだだれも書き換えない（いつもパートナーと同じ）。切り替えは Step 3
+/// 歩数が入る子（パートナー＝おさんぽ相棒）とは別に持つ。**保存しない**：アプリを起動しなおすと
+/// おさんぽ相棒に戻る。タブの移動・裏へ回っただけなら、そのまま。
+/// 書き換えるのは、ホームの切り替え（スワイプ・ミニアイコン・帯）と、相棒が替わったとき（null に戻す）
 final viewedPetIdProvider = StateProvider<String?>((ref) => null);
+
+/// ホームで切り替えられる子：育てている子（島で自由に暮らす子は入れない）を、**迎えた順で固定**。
+/// 相棒を替えても順番は動かない（報告書 165 §2-1）
+final switchablePetsProvider = Provider<List<PetGrowth>>((ref) {
+  final raising = ref.watch(petsProvider).where((p) => !p.isFree);
+  return [...raising]..sort((a, b) {
+    final c = a.createdAt.compareTo(b.createdAt);
+    return c != 0 ? c : a.id.compareTo(b.id);
+  });
+});
 
 /// ホームで見ている子。指定した子がいない・島で自由に暮らしている子なら、パートナー
 final homePetProvider = Provider<PetGrowth>((ref) {

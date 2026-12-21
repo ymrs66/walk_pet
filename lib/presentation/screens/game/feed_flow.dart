@@ -52,6 +52,9 @@ class FeedView {
 /// ごはんの途中か（連打・2 つの画面からの同時の操作で、2 つ減らさない）
 final _feedingProvider = StateProvider<bool>((ref) => false);
 
+/// ごはんをあげている途中か（Ver.2.1：途中はホームの子を切り替えない）
+bool feedingNow(WidgetRef ref) => ref.read(_feedingProvider);
+
 /// ごはんをあげる（Phase 4o）。**ホームともちものは、どちらもここを通る**
 /// （確認・断るかどうか・反応のことばを 1 か所で決める）。やめた・処理中なら null。
 ///

@@ -32,7 +32,10 @@ class PetSprite extends ConsumerWidget {
     this.showBadge = true,
     this.silhouette = false,
     this.animate = false,
+    this.decodeWidth,
   });
+
+  /// 小さく出すとき（ミニアイコン）：この幅（画素）で読みこむ。大きな絵をそのまま持たない
 
   final String speciesId;
   final GrowthStage stage;
@@ -47,6 +50,7 @@ class PetSprite extends ConsumerWidget {
 
   /// 「ひかり」の光を動かす（ホームなど、主役のときだけ。一覧では止める）
   final bool animate;
+  final int? decodeWidth;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -68,6 +72,7 @@ class PetSprite extends ConsumerWidget {
         height: size,
         fit: BoxFit.contain,
         alignment: Alignment.bottomCenter,
+        cacheWidth: decodeWidth,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
         errorBuilder: (_, _, _) => _fallback(species),

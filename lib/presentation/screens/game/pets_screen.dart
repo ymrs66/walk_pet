@@ -8,6 +8,8 @@ import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../../widgets/pet2/pet_status.dart';
+import '../../../domain/help/help_topics.dart';
+import '../help/help_widgets.dart';
 import 'egg_select_screen.dart';
 import 'home_tab.dart' show fmtNumber;
 import 'pet_care.dart';
@@ -20,7 +22,7 @@ class PetsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pets = ref.watch(petsProvider);
-    // 文字を大きくしているとき（約 1.25 倍より大きい）は「パートナーに」を本文の下に置く
+    // 文字を大きくしているとき（約 1.25 倍より大きい）は「この子とおさんぽする」を本文の下に置く
     // （横に並べると本文の幅が狭くなり、不自然に折り返すため）
     final largeText = MediaQuery.textScalerOf(context).scale(16) > 20;
     // 育成途中の子（いれば 1 匹。その子がおとなになるまで新しいたまごは迎えない）
@@ -32,7 +34,18 @@ class PetsScreen extends ConsumerWidget {
     final raising = PetCare.raising(pets);
     final free = PetCare.free(pets);
     return Scaffold(
-      appBar: AppBar(title: const Text('なかま')),
+      appBar: AppBar(
+        title: const Text('なかま'),
+        actions: [
+          // おさんぽ相棒と切り替えの説明（Ver.2.1。ホームのⓘ・ヘルプと同じ文）
+          IconButton(
+            key: const Key('pets-partner-info'),
+            tooltip: 'おさんぽ相棒と なかまの説明',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showHelpTopic(context, HelpTopics.partner),
+          ),
+        ],
+      ),
       body: !supported
           ? const Center(child: Text('この保存の状態では、なかまの機能は使えません'))
           : ListView(
@@ -92,7 +105,8 @@ class PetsScreen extends ConsumerWidget {
                                       ),
                                       if (p.isPartner)
                                         const Chip(
-                                          label: Text('パートナー'),
+                                          key: Key('pets-partner-chip'),
+                                          label: Text('👣 いっしょにおさんぽ中'),
                                           visualDensity: VisualDensity.compact,
                                         ),
                                     ],
@@ -118,7 +132,8 @@ class PetsScreen extends ConsumerWidget {
                                       PetStatusText(pet: p),
                                     ],
                                   ),
-                                  if (!p.isPartner && largeText)
+                                  // 「この子とおさんぽする」は長いので、いつも本文の下に置く
+                                  if (!p.isPartner && (largeText || !p.isFree))
                                     Align(
                                       alignment: Alignment.centerRight,
                                       child: _action(context, ref, p),
@@ -126,7 +141,7 @@ class PetsScreen extends ConsumerWidget {
                                 ],
                               ),
                             ),
-                            if (!p.isPartner && !largeText)
+                            if (!p.isPartner && !largeText && p.isFree)
                               _action(context, ref, p),
                           ],
                         ),
@@ -158,7 +173,7 @@ class PetsScreen extends ConsumerWidget {
     );
   }
 
-  /// カードのボタン：育成中は「パートナーに」、島で自由に暮らす子は「お迎えする」
+  /// カードのボタン：育成中は「この子とおさんぽする」、島で自由に暮らす子は「お迎えする」
   Widget _action(BuildContext context, WidgetRef ref, PetGrowth p) => p.isFree
       ? TextButton(
           key: Key('welcome-${p.id}'),
@@ -167,20 +182,12 @@ class PetsScreen extends ConsumerWidget {
         )
       : _partnerButton(context, ref, p);
 
-  /// 「パートナーに」ボタン（同期して確認してから替える）
+  /// 「この子とおさんぽする」ボタン（同期して確認してから替える）
   Widget _partnerButton(BuildContext context, WidgetRef ref, PetGrowth p) {
     return TextButton(
-      onPressed: () async {
-        if (!await confirmPartnerChange(context, ref)) {
-          return;
-        }
-        final ok = await ref.read(gameActionsProvider).setPartner(p.id);
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(ok ? '${p.name}がパートナーになりました' : '替えられませんでした')),
-        );
-      },
-      child: const Text('パートナーに'),
+      key: Key('walk-with-${p.id}'),
+      onPressed: () => walkWithFlow(context, ref, p),
+      child: const Text('この子とおさんぽする'),
     );
   }
 }
@@ -207,6 +214,39 @@ class _GroupTitle extends StatelessWidget {
   );
 }
 
+/// 処理中の「この子とおさんぽする」（連打で 2 回替えない）
+bool _walkBusy = false;
+
+/// 「この子とおさんぽする」（Ver.2.1）：おさんぽ相棒（歩数が入る子）を [pet] に替える。
+/// **相棒が替わるのは、ここ（と新しいたまご）だけ**。ホームで見る子を切り替えても替わらない。
+/// 替える前に、いままでの歩数を今の相棒へ入れる（[confirmPartnerChange]）。替えたら true
+Future<bool> walkWithFlow(
+  BuildContext context,
+  WidgetRef ref,
+  PetGrowth pet,
+) async {
+  if (_walkBusy) return false;
+  _walkBusy = true;
+  try {
+    if (!await confirmPartnerChange(context, ref)) return false;
+    final ok = await ref.read(gameActionsProvider).setPartner(pet.id);
+    if (!context.mounted) return ok;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const Key('walk-with-done'),
+          content: Text(
+            ok ? '${pet.name}とおさんぽすることになったよ！' : '替えられませんでした',
+          ),
+        ),
+      );
+    return ok;
+  } finally {
+    _walkBusy = false;
+  }
+}
+
 /// パートナーを替える前（新しいたまごも）：歩数を読み、読めなかったら替えてよいか聞く。
 /// 替えてよければ true。
 Future<bool> confirmPartnerChange(BuildContext context, WidgetRef ref) async {
@@ -219,8 +259,8 @@ Future<bool> confirmPartnerChange(BuildContext context, WidgetRef ref) async {
       title: const Text('歩数を読みこめませんでした'),
       content: const Text(
         'いま替えると、まだ読みこめていない歩数は、'
-        '今日のうちに読みこめたとき、新しいパートナーに届きます。\n'
-        '少し待ってから替えると、今のパートナーに届きます。',
+        '今日のうちに読みこめたとき、新しいおさんぽ相棒に届きます。\n'
+        '少し待ってから替えると、今のおさんぽ相棒に届きます。',
       ),
       actions: [
         TextButton(

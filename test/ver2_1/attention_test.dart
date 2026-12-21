@@ -271,6 +271,8 @@ void main() {
           prefs: await preparePrefs({
             'onboarding_completed': true,
             'intro_shown': true,
+            // 2 匹目の説明（Ver.2.1 Step 3）は見たことにする（このテストでは見ない）
+            'hints_seen': ['partner'],
           }),
           health: FakeHealthRepository(steps: 0),
           locations: await tempLocations(),
@@ -426,7 +428,7 @@ void main() {
       await close(t);
     });
 
-    testWidgets('パートナー以外の子：名前で知らせ、その子の画面を開く。ほかの子は変えない', (t) async {
+    testWidgets('パートナー以外の子：名前で知らせ、押すとその子に切り替わる。ほかの子は変えない', (t) async {
       late String b;
       await open(
         t,
@@ -442,6 +444,12 @@ void main() {
       expect(find.text('てくたが 進化を 待っているよ'), findsOneWidget);
       await expectOneGlow(t, playing);
       expect(rec(b)!.plays, 1);
+      // Ver.2.1 Step 3：帯を押すと、まずその子に切り替わる（おさんぽ相棒は替わらない）
+      await t.tap(call);
+      await settle(t, 8);
+      expect(find.text('進化のときが来たよ！ どちらに育てる？'), findsOneWidget);
+      expect(store().snapshot.growth.id, partner.id);
+      expect(playing, findsNothing, reason: '切り替えても、30 分たつまで光らない');
       await t.tap(call);
       await settle(t, 8);
       expect(find.textContaining('てくたがおとなになろうとしています'), findsOneWidget);
@@ -492,6 +500,10 @@ void main() {
       await expectOneGlow(t, playing);
       expect(rec(a)!.plays, 1);
       expect(rec(b), isNull, reason: '同時に光るのは 1 つ');
+      // Ver.2.1 Step 3：まず、並び順で最初の子（しめじろう）に切り替わる
+      await t.tap(call);
+      await settle(t, 8);
+      expect(find.text('進化のときが来たよ！ どちらに育てる？'), findsOneWidget);
       await t.tap(call);
       await settle(t, 8);
       expect(find.textContaining('しめじろうがおとなに'), findsOneWidget);

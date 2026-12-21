@@ -318,15 +318,21 @@ void main() {
     });
   }
 
-  testWidgets('訪問中にパートナーが代わる・いなくなる：同じ子が 2 匹見えない', (t) async {
+  testWidgets('訪問中にお客さんがいなくなる：すぐ帰る（同じ子が 2 匹見えない）', (t) async {
     await show(t);
     await dev(t, VisitPlay.gaze);
     await run(t, 3);
     expect(stage.guestId, '2');
+    // Ver.2.1：おさんぽ相棒になっても、ホームで見ている子が別なら、遊びに来ていてよい
     box.read(petsP.notifier).state = [
       pet('1', 'sanpodori'),
       pet('2', 'ashipo', partner: true),
     ];
+    await t.pump();
+    await t.pump();
+    expect(stage.guestId, '2');
+    // いなくなった（島へ送り出した など）
+    box.read(petsP.notifier).state = [pet('1', 'sanpodori', partner: true)];
     await t.pump();
     await t.pump();
     expect(stage.guestId, isNull);

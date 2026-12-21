@@ -320,7 +320,7 @@ class SpeciesDetailScreen extends ConsumerWidget {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (p.isPartner) const Text('パートナー'),
+                    if (p.isPartner) const Text('👣 おさんぽ中'),
                     const Icon(Icons.chevron_right),
                   ],
                 ),

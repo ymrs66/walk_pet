@@ -73,7 +73,7 @@ class _Section extends StatelessWidget {
         const SizedBox(width: 8),
         Expanded(
           child: Text(switch (use) {
-            MaterialUse.food => 'パートナーといっしょに食べる（なかよし度アップ）',
+            MaterialUse.food => 'ホームにいる子と いっしょに食べる（なかよし度アップ）',
             MaterialUse.gift => 'だれか 1 匹におくる（好みは 種族によって ちがう）',
             MaterialUse.collection => '集めてながめる（なくならない）',
           }, style: TextStyle(fontSize: 11, color: Colors.grey.shade700)),
@@ -213,7 +213,7 @@ Future<PetGrowth?> pickGiftTarget(
                   showBadge: false,
                 ),
               ),
-              title: Text(p.isPartner ? '${p.name}（パートナー）' : p.name),
+              title: Text(p.isPartner ? '${p.name}（👣 おさんぽ相棒）' : p.name),
               subtitle: Text(
                 'なかよし ${p.affinity}　${_tasteHint(found, p.speciesId, m)}',
               ),

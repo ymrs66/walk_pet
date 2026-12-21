@@ -471,6 +471,8 @@ void main() {
           prefs: await preparePrefs({
             'onboarding_completed': true,
             'intro_shown': true,
+            // 2 匹目の説明（Ver.2.1 Step 3）は見たことにする（このテストでは見ない）
+            'hints_seen': ['partner'],
           }),
           health: FakeHealthRepository(steps: 0),
           locations: await tempLocations(),
@@ -537,9 +539,13 @@ void main() {
         t.widget<HomeStage>(find.byType(HomeStage));
     PetExpression face(WidgetTester t) => t
         .widget<PetSprite>(
+          // 舞台の子（Ver.2.1：上のミニアイコンにも同じ子の絵がある）
           find
-              .byWidgetPredicate(
-                (w) => w is PetSprite && w.speciesId == 'sanpodori',
+              .descendant(
+                of: find.byType(HomeStage),
+                matching: find.byWidgetPredicate(
+                  (w) => w is PetSprite && w.speciesId == 'sanpodori',
+                ),
               )
               .first,
         )

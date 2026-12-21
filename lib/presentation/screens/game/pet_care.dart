@@ -9,6 +9,7 @@ import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/island_items.dart' show showResidentSheet;
+import 'pets_screen.dart' show walkWithFlow;
 
 /// なかま管理（Phase 4n）の操作：島へ送り出す・お迎えする・会いに行く。
 /// プロフィール・島の住人・なかま・開発メニューで共用する
@@ -61,7 +62,7 @@ Future<void> sendToIslandFlow(
         '・名前や すがた、なかよし度、そだちは そのままです\n'
         '・いつでも 会いに行けます。おしゃべり・なでる・おくりものも できます\n'
         '・島の探索にも これまでどおり 出かけます\n'
-        '・島にいるあいだは パートナーになれず、歩いた分の そだちは ふえません\n'
+        '・島にいるあいだは おさんぽ相棒になれず、歩いた分の そだちは ふえません\n'
         '・育成枠が あいていれば、また お迎えできます',
       ),
       actions: [
@@ -107,7 +108,7 @@ Future<void> welcomeBackFlow(
       content: const Text(
         '育成中の なかまに もどります。\n'
         'そだち・なかよし度は そのままです。'
-        'パートナーは 変わりません（交代は「なかま」から できます）。',
+        'おさんぽ相棒は 変わりません（交代は「この子とおさんぽする」で できます）。',
       ),
       actions: [
         TextButton(
@@ -197,7 +198,7 @@ class PetCareActions extends ConsumerWidget {
           pet.isFree
               ? '🏝️ 島で 自由に 暮らしています'
               : pet.isPartner
-              ? '👣 いっしょに歩く パートナー'
+              ? '👣 いっしょにおさんぽ中'
               : '🏠 育成中の なかま',
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
@@ -210,6 +211,13 @@ class PetCareActions extends ConsumerWidget {
                 key: const Key('care-visit'),
                 onPressed: () => showResidentSheet(context, ref, pet),
                 child: const Text('会いに行く'),
+              ),
+            // おさんぽ相棒にする（Ver.2.1。ホームのステータスからも、必ず押せる）
+            if (!pet.isFree && !pet.isPartner)
+              FilledButton.tonal(
+                key: const Key('care-walk-with'),
+                onPressed: () => walkWithFlow(context, ref, pet),
+                child: const Text('この子とおさんぽする'),
               ),
             if (pet.isFree)
               FilledButton.tonal(

@@ -12,8 +12,8 @@ class MaterialGuide {
 
   /// 使い道
   static String usage(IslandMaterial m) => switch (m.use) {
-    MaterialUse.food => 'パートナーと いっしょに食べる',
-    MaterialUse.gift => 'パートナーや 島の仲間に プレゼントする',
+    MaterialUse.food => 'ホームにいる子と いっしょに食べる',
+    MaterialUse.gift => 'なかまや 島の仲間に プレゼントする',
     MaterialUse.collection => '集めてながめる、記念のコレクション（なくなりません）',
   };
 

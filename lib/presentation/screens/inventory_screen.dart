@@ -18,6 +18,10 @@ import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
 import '../../data/models/food.dart';
 import '../widgets/home/home_dialogs.dart';
+import '../widgets/pet2/pet_sprite.dart';
+import '../widgets/pet2/pet_status.dart';
+import '../../domain/pets/growth.dart';
+import '../../domain/pets/species.dart';
 
 /// インベントリ画面
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -89,6 +93,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     final inventory = ref.watch(inventoryProvider);
     final pet = ref.watch(petProvider);
     final islandTab = ref.watch(growthSupportedProvider);
+    // ごはんをあげる子＝ホームで見ている子（Ver.2.1。旧データでは、いままでどおり 1 匹）
+    final target = islandTab ? ref.watch(homePetProvider) : null;
+    final targetName = target?.name ?? pet.name;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -138,7 +145,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                     ),
                   ),
 
-                if (islandTab) AppetiteNotice(pet: ref.watch(growthProvider)),
+                if (target != null)
+                  _FeedTargetCard(
+                    pet: target,
+                    canSwitch: ref.watch(switchablePetsProvider).length >= 2,
+                  ),
+                if (target != null) AppetiteNotice(pet: target),
                 // 在庫リスト
                 Expanded(
                   child: inventory.isEmpty
@@ -174,10 +186,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                             return _FoodItemTile(
                               food: food,
                               count: item.count,
-                              petName: pet.name,
+                              petName: targetName,
                               onFeed: () async {
-                                // あげる子＝ホームで見ている子。押した瞬間に決める（Ver.2.1）
+                                // あげる子＝ホームで見ている子。押した瞬間に決め、確認・保存・
+                                // 結果の表示まで同じ子を使う（Ver.2.1）
                                 final petId = ref.read(homePetProvider).id;
+                                final name = ref.read(homePetProvider).name;
                                 final toPartner =
                                     petId == ref.read(growthProvider).id;
                                 final previousStage = ref
@@ -203,12 +217,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                 // おなかいっぱいで断った（食材は減らない。広告の条件の操作にも数えない）
                                 if (r.status == FeedStatus.refused) {
                                   return snack(
-                                    '${pet.name}「${r.line}」\n'
+                                    '$name「${r.line}」\n'
                                     '${Appetite.guide}（食材は へっていません）',
                                   );
                                 }
                                 if (r.status != FeedStatus.fed) {
-                                  return snack('食べさせられません');
+                                  return snack('食べさせられません（食材は へっていません）');
                                 }
                                 // 全画面広告の条件に数えるのは、パートナーへのごはんだけ
                                 // （ほかの子へのごはんで広告を増やさない。報告書 165 §1・10）
@@ -219,6 +233,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                       .recordAction();
                                 }
                                 final newPet = ref.read(petProvider);
+                                // おさんぽ相棒ではない子が変身した：その子の絵とすがたで知らせる
+                                final fed = petById(
+                                  ref.read(petsProvider),
+                                  petId,
+                                );
+                                if (!toPartner &&
+                                    food.kind != FoodKind.normal &&
+                                    fed != null &&
+                                    fed.form != 'normal') {
+                                  _celebrated = true;
+                                  _showDreamDialog(context, fed);
+                                  return;
+                                }
                                 // 変身アイテムの場合は専用ダイアログ
                                 // 変身・段階のお祝いは、パートナーのとき（ほかの子にパートナーの絵を出さない）
                                 if (toPartner &&
@@ -294,6 +321,56 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('やったー！'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 変身のお知らせ（おさんぽ相棒ではない子。Ver.2.1）：ホームと同じ絵で出す
+  void _showDreamDialog(BuildContext context, PetGrowth pet) {
+    final form = DreamForm.all.where((f) => f.id == pet.form).firstOrNull;
+    showDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        key: const Key('dream-dialog'),
+        scrollable: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Text('✨', style: TextStyle(fontSize: 28)),
+            SizedBox(width: 8),
+            Text('変身しました！'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PetSprite(
+              speciesId: pet.speciesId,
+              stage: pet.stage,
+              branch: pet.branch,
+              form: pet.form,
+              size: 96,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '${pet.name}が ${form?.name ?? 'ゆめのすがた'} の姿になりました！',
+              style: const TextStyle(fontSize: 16),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '3日間、この姿です。',
+              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('すごい！', style: TextStyle(fontSize: 16)),
           ),
         ],
       ),
@@ -586,4 +663,72 @@ class _TabJump extends ConsumerWidget {
     });
     return child;
   }
+}
+
+/// ごはんをあげる子（Ver.2.1）：名前と顔を大きく出す。おさんぽ相棒なら👣。
+/// 相手を替えるときは、ホームで切り替える
+class _FeedTargetCard extends StatelessWidget {
+  const _FeedTargetCard({required this.pet, required this.canSwitch});
+  final PetGrowth pet;
+
+  /// 育てている子が 2 匹以上（ホームで切り替えられる）
+  final bool canSwitch;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: const Key('feed-target'),
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+    child: Card(
+      elevation: 0,
+      color: const Color(0xFFF3F8EE),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
+          children: [
+            PetSprite(
+              speciesId: pet.speciesId,
+              stage: pet.stage,
+              branch: pet.branch,
+              form: pet.form,
+              size: 56,
+              showBadge: false,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '${pet.name}に あげる',
+                    key: const Key('feed-target-name'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (pet.isPartner)
+                    const Text('👣 いっしょにおさんぽ中', style: TextStyle(fontSize: 12)),
+                  if (pet.satiety != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: HomePetStatusRow(pet: pet, compact: true),
+                    ),
+                  if (canSwitch)
+                    Text(
+                      'あげる子は、ホームで切り替えられます',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.grey.shade700,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }

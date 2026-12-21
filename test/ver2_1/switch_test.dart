@@ -1,0 +1,458 @@
+// Ver.2.1 Step 3：ホームでの切り替え（報告書 165 §2・§8、報告書 168）。
+//
+// - 1 匹なら、いままでの画面（ミニアイコン・スワイプ・おさんぽボタンなし）
+// - ミニアイコンは迎えた順で固定。見ている子に緑の輪、おさんぽ相棒に👣、待っている子に「！」
+// - スワイプ・アイコンで見る子だけが替わる。おさんぽ相棒・歩数の行き先は変わらない
+// - 画面の端からのスワイプ・短いスワイプでは替わらない。端の子から先へは進まない
+// - なでる・ごはんは見ている子に。「この子とおさんぽする」で相棒が替わる
+// - 2 匹目の説明は一度だけ。ⓘ・なかま・ヘルプから見なおせる
+// - 島で自由に暮らす子は、切り替えに入らない
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/data/store/db_game_store.dart';
+import 'package:walk_pet/domain/help/help_topics.dart';
+import 'package:walk_pet/domain/pets/growth.dart';
+import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
+import 'package:walk_pet/presentation/providers/audio_providers.dart';
+import 'package:walk_pet/presentation/providers/growth_providers.dart';
+import 'package:walk_pet/presentation/providers/hint_provider.dart';
+import 'package:walk_pet/presentation/providers/providers.dart';
+import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
+import 'package:walk_pet/presentation/screens/game/pets_screen.dart';
+import 'package:walk_pet/presentation/widgets/pet2/home_stage.dart';
+
+import '../db/db_test_support.dart';
+import '../helpers/fake_clock.dart';
+import '../helpers/fake_health_repository.dart';
+import '../helpers/test_harness.dart';
+import '../phase4/audio_service_test.dart' show FakeAudioBackend;
+
+void main() {
+  late ProviderContainer c;
+  late FakeClock clock;
+  late FakeHealthRepository health;
+  DbGameStore store() => c.read(gameStoreProvider) as DbGameStore;
+  PetGrowth pet(String id) =>
+      store().snapshot.pets.firstWhere((p) => p.id == id);
+  String viewed() => c.read(homePetProvider).id;
+  String partner() => store().snapshot.growth.id;
+
+  Future<void> settle(WidgetTester t, [int n = 8]) async {
+    for (var i = 0; i < n; i++) {
+      await t.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+      await t.pump(const Duration(milliseconds: 60));
+    }
+  }
+
+  var gen = 0;
+  Widget shell({bool still = false, double text = 1}) =>
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          builder: (c, w) => MediaQuery(
+            data: MediaQuery.of(c).copyWith(
+              disableAnimations: still,
+              textScaler: TextScaler.linear(text),
+            ),
+            child: w!,
+          ),
+          home: GameHomeShell(
+            key: ValueKey(gen),
+            adsReady: false,
+            onWatchRewarded: () async {},
+            onShowSouvenirs: () async {},
+            onRequestPermission: () async {},
+          ),
+        ),
+      );
+
+  /// 育てている子を足す（[created] で迎えた順を決める）。島の子にするなら [free]
+  Future<String> addPet(
+    String speciesId, {
+    required String created,
+    GrowthStage stage = GrowthStage.adult,
+    bool free = false,
+    bool branchReady = false,
+  }) async {
+    await store().debugAddResident(speciesId);
+    final db = store().db.rawDatabase;
+    final row = (await db.query(
+      'pets',
+      where: 'is_partner = 0',
+      orderBy: 'rowid DESC',
+      limit: 1,
+    )).first;
+    final cfg = GrowthConfig.of(speciesId);
+    final s = branchReady ? GrowthStage.child : stage;
+    await db.update(
+      'pets',
+      {
+        'growth_stage': s.name,
+        'stage_seen': s.name,
+        'branch': s.index >= GrowthStage.adult.index ? row['branch'] : null,
+        'energy': branchReady
+            ? cfg.threshold(GrowthStage.adult)
+            : cfg.threshold(s),
+        'created_at': created,
+        'free_since': free ? '2026-12-10T00:00:00.000' : null,
+      },
+      where: 'id = ?',
+      whereArgs: [row['id']],
+    );
+    await store().debugCalmPet(null); // 画面へ知らせる
+    return row['id'] as String;
+  }
+
+  /// [pets]：育てている子の数（パートナーをふくむ）。説明はまだ見ていない（[introSeen] なら見た）
+  Future<List<String>> open(
+    WidgetTester t, {
+    int pets = 2,
+    bool introSeen = true,
+    bool still = false,
+    double text = 1,
+    Size size = const Size(390, 844),
+    Future<void> Function()? before,
+  }) async {
+    mockAdsPlatformChannel();
+    clock = FakeClock(DateTime(2026, 12, 21, 12))..install();
+    addTearDown(clock.uninstall);
+    health = FakeHealthRepository(steps: 0);
+    await t.binding.setSurfaceSize(size);
+    addTearDown(() => t.binding.setSurfaceSize(null));
+    final ids = <String>[];
+    await t.runAsync(() async {
+      c = await createDbContainer(
+        prefs: await preparePrefs({
+          'onboarding_completed': true,
+          'intro_shown': true,
+          if (introSeen) 'hints_seen': ['partner'],
+        }),
+        health: health,
+        locations: await tempLocations(),
+        overrides: [audioBackendProvider.overrideWithValue(FakeAudioBackend())],
+      );
+      await store().debugSetGrowth(GrowthStage.adult, 'genki');
+      // パートナーは 12/5 に迎えた（ほかの子の前後に並ぶように）
+      await store().db.rawDatabase.update('pets', {
+        'created_at': '2026-12-05T00:00:00.000',
+      }, where: 'is_partner = 1');
+      ids.add(partner());
+      const species = ['ashipo', 'arukinoko', 'ashipo', 'arukinoko', 'ashipo'];
+      for (var i = 1; i < pets; i++) {
+        // 1 匹目（12/01）はパートナーより先、ほかは後に迎えた
+        ids.add(
+          await addPet(
+            species[i - 1],
+            created: i == 1
+                ? '2026-12-01T00:00:00.000'
+                : '2026-12-1${i}T00:00:00.000',
+          ),
+        );
+      }
+      await before?.call();
+      await store().markAchievementsSeen();
+    });
+    await t.pumpWidget(shell(still: still, text: text));
+    await settle(t, 4);
+    return ids;
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 30));
+    await t.runAsync(() => closeDbContainer(c));
+  }
+
+  final switcher = find.byKey(const Key('pet-switcher'));
+  final ok = find.descendant(
+    of: find.byType(AlertDialog),
+    matching: find.text('わかった'),
+  );
+  Finder icon(String id) => find.byKey(Key('pet-icon-$id'));
+  Rect stage(WidgetTester t) => t.getRect(find.byKey(const Key('home-swipe')));
+
+  /// 舞台の上で横にはらう（[from]：左端からの位置。null なら真ん中）
+  Future<void> swipe(WidgetTester t, double dx, {double? from}) async {
+    final r = stage(t);
+    final start = Offset(from ?? r.center.dx, r.center.dy);
+    await t.dragFrom(start, Offset(dx, 0));
+    await t.pump(const Duration(milliseconds: 300));
+    await settle(t, 2);
+  }
+
+  /// 説明を閉じる（閉じる動きが終わるまで、数コマ進める）
+  Future<void> closeDialog(WidgetTester t) async {
+    await t.tap(ok);
+    for (var i = 0; i < 6; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+  }
+
+  /// 迎えた順の並び（ミニアイコンの左から）
+  List<String> order(WidgetTester t, List<String> ids) => [
+    ...ids,
+  ]..sort((a, b) => t.getCenter(icon(a)).dx.compareTo(t.getCenter(icon(b)).dx));
+
+  testWidgets('1 匹：いままでの画面（アイコン・スワイプ・おさんぽボタンなし。説明も出ない）', (t) async {
+    await open(t, pets: 1, introSeen: false);
+    expect(switcher, findsNothing);
+    expect(find.byKey(const Key('home-swipe')), findsNothing);
+    expect(find.byKey(const Key('home-walk-with')), findsNothing);
+    expect(find.byKey(const Key('home-walking')), findsNothing);
+    expect(find.text(HelpTopics.partner.title), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('2 匹目の説明：一度だけ出る。開きなおしても出ない。ⓘ・なかまから見なおせる', (t) async {
+    await open(t, introSeen: false);
+    await t.pump(const Duration(seconds: 1));
+    await settle(t, 2);
+    expect(find.text(HelpTopics.partner.title), findsOneWidget);
+    expect(find.textContaining('歩いた歩数の分だけ'), findsOneWidget);
+    expect(find.textContaining('ごはんをあげたり、なでたり'), findsOneWidget);
+    expect(find.textContaining('左右にスワイプ'), findsOneWidget);
+    expect(find.textContaining('「この子とおさんぽする」'), findsWidgets);
+    expect(c.read(hintsProvider), contains('partner'), reason: '出す前に保存');
+    await closeDialog(t);
+    expect(find.text(HelpTopics.partner.title), findsNothing);
+    // 開きなおしても出ない
+    gen++;
+    await t.pumpWidget(shell());
+    await settle(t, 6);
+    await t.pump(const Duration(seconds: 2));
+    expect(find.text(HelpTopics.partner.title), findsNothing);
+    // ⓘ から見なおせる
+    await t.tap(find.byKey(const Key('pet-switcher-info')));
+    await settle(t, 2);
+    expect(find.text(HelpTopics.partner.title), findsOneWidget);
+    await closeDialog(t);
+    expect(find.text(HelpTopics.partner.title), findsNothing);
+    // ヘルプの一覧にも入っている
+    expect(
+      HelpTopics.all(isIOS: false).map((h) => h.id),
+      contains(HelpTopics.partner.id),
+    );
+    await close(t);
+  });
+
+  testWidgets('アイコン：迎えた順で固定。輪・👣・読み上げ。相棒を替えても並びは同じ', (t) async {
+    final ids = await open(t, pets: 3);
+    // ids[1]（12/01）→ パートナー（12/05）→ ids[2]（12/12）
+    expect(order(t, ids), [ids[1], ids[0], ids[2]]);
+    expect(find.byKey(Key('pet-icon-partner-${ids[0]}')), findsOneWidget);
+    expect(find.byKey(Key('pet-icon-partner-${ids[1]}')), findsNothing);
+    expect(
+      t.getSemantics(icon(ids[0])),
+      matchesSemantics(
+        label: '${pet(ids[0]).name}、おさんぽ相棒、表示中',
+        isButton: true,
+        isSelected: true,
+        hasSelectedState: true,
+        hasTapAction: true,
+      ),
+    );
+    await t.tap(icon(ids[2]));
+    await settle(t, 4);
+    expect(viewed(), ids[2]);
+    expect(partner(), ids[0], reason: '見るだけでは、おさんぽ相棒は替わらない');
+    expect(find.byKey(const Key('home-walk-with')), findsOneWidget);
+    // おさんぽ相棒を替える
+    await t.tap(find.byKey(const Key('home-walk-with')));
+    await settle(t, 8);
+    expect(partner(), ids[2]);
+    expect(viewed(), ids[2]);
+    expect(find.text('${pet(ids[2]).name}とおさんぽすることになったよ！'), findsOneWidget);
+    expect(find.byKey(const Key('home-walking')), findsOneWidget);
+    expect(find.byKey(Key('pet-icon-partner-${ids[2]}')), findsOneWidget);
+    expect(order(t, ids), [ids[1], ids[0], ids[2]], reason: '並びは動かない');
+    await close(t);
+  });
+
+  testWidgets('スワイプ：左で次・右で前。端の子から先へ進まない。短い・画面の端からは替わらない', (t) async {
+    final ids = await open(t, pets: 3);
+    final list = [ids[1], ids[0], ids[2]]; // 迎えた順
+    expect(viewed(), ids[0]);
+    await swipe(t, -160);
+    expect(viewed(), list[2], reason: '左へ：次の子');
+    await swipe(t, -160);
+    expect(viewed(), list[2], reason: '最後の子から先へは進まない');
+    await swipe(t, 160);
+    await swipe(t, 160);
+    expect(viewed(), list[0], reason: '右へ：前の子');
+    await swipe(t, 30);
+    await swipe(t, -30);
+    expect(viewed(), list[0], reason: '短いと元に戻る');
+    await swipe(t, -160, from: 10);
+    expect(viewed(), list[0], reason: '左端 24dp は OS の「戻る」に残す');
+    expect(partner(), ids[0]);
+    await close(t);
+  });
+
+  testWidgets('なでる：見ている子だけ。軽いタップはスワイプにならない', (t) async {
+    final ids = await open(t);
+    await t.tap(icon(ids[1]));
+    // おひるね中だと、なでても起こすだけ（回数に入らない）。起こしておく
+    await t.runAsync(() => store().wakePet(ids[1]));
+    await settle(t, 4);
+    final p0 = pet(ids[0]).touchesToday, p1 = pet(ids[1]).touchesToday;
+    // 舞台の主役（見ている子）。遊びに来た子の体ではない
+    await t.tap(
+      find
+          .descendant(
+            of: find.byKey(ValueKey(ids[1])),
+            matching: find.byKey(const Key('pet-body')),
+          )
+          .first,
+    );
+    // 保存が終わるまで待つ
+    for (var i = 0; i < 20 && pet(ids[1]).touchesToday == p1; i++) {
+      await settle(t, 1);
+    }
+    expect(viewed(), ids[1], reason: 'タップでは替わらない');
+    expect(pet(ids[1]).touchesToday, p1 + 1);
+    expect(pet(ids[0]).touchesToday, p0);
+    await close(t);
+  });
+
+  testWidgets('歩数：何度切り替えても、おさんぽ相棒にだけ・同じ量だけ入る', (t) async {
+    final ids = await open(t, pets: 3);
+    final e = {for (final id in ids) id: pet(id).energy};
+    for (var i = 0; i < 20; i++) {
+      await swipe(t, i.isEven ? -160 : 160);
+    }
+    health.setSuccess(3000);
+    await t.runAsync(() => c.read(gameActionsProvider).sync(SyncReason.resume));
+    await settle(t, 2);
+    expect(pet(ids[0]).energy, greaterThan(e[ids[0]]!));
+    expect(pet(ids[1]).energy, e[ids[1]]);
+    expect(pet(ids[2]).energy, e[ids[2]]);
+    final once = pet(ids[0]).energy;
+    await t.runAsync(() => c.read(gameActionsProvider).sync(SyncReason.resume));
+    expect(pet(ids[0]).energy, once, reason: '同じ歩数は二重に入らない');
+    await close(t);
+  });
+
+  testWidgets('島で自由に暮らす子は、アイコンにもスワイプにも入らない', (t) async {
+    late String free;
+    await open(
+      t,
+      before: () async => free = await addPet(
+        'arukinoko',
+        created: '2026-12-15T00:00:00.000',
+        free: true,
+      ),
+    );
+    expect(icon(free), findsNothing);
+    expect(
+      c.read(switchablePetsProvider).map((p) => p.id),
+      isNot(contains(free)),
+    );
+    // 指しても、おさんぽ相棒を見る
+    c.read(viewedPetIdProvider.notifier).state = free;
+    await settle(t, 2);
+    expect(viewed(), partner());
+    await close(t);
+  });
+
+  testWidgets('進化を待つ子：アイコンに「！」。帯を押すと、その子に切り替わる（選ぶのはその子の帯から）', (t) async {
+    late String ready;
+    final ids = await open(
+      t,
+      before: () async => ready = await addPet(
+        'ashipo',
+        created: '2026-12-20T00:00:00.000',
+        branchReady: true,
+      ),
+    );
+    expect(find.byKey(Key('pet-icon-waiting-$ready')), findsOneWidget);
+    expect(find.byKey(Key('pet-icon-waiting-${ids[0]}')), findsNothing);
+    await t.pump(const Duration(seconds: 7)); // 強調が終わるまで
+    await settle(t, 2);
+    await t.tap(find.byKey(const Key('home-call')));
+    await settle(t, 6);
+    expect(viewed(), ready);
+    expect(find.text('進化のときが来たよ！ どちらに育てる？'), findsOneWidget);
+    expect(partner(), ids[0]);
+    await close(t);
+  });
+
+  testWidgets('動きを減らす：その場で替わる（ずれが残らない）', (t) async {
+    final ids = await open(t, still: true);
+    final before = t.getRect(find.byType(HomeStage));
+    await t.tap(icon(ids[1]));
+    await t.pump();
+    expect(viewed(), ids[1]);
+    expect(
+      t.getRect(find.byType(HomeStage)).left,
+      before.left,
+      reason: '横にすべらせない',
+    );
+    await close(t);
+  });
+
+  for (final (w, scale) in [(320.0, 1.0), (360.0, 2.0)]) {
+    testWidgets('5 匹・幅 $w・文字 $scale 倍：はみ出さない。押せる範囲は 48dp', (t) async {
+      final ids = await open(t, pets: 5, size: Size(w, 800), text: scale);
+      expect(t.takeException(), isNull);
+      for (final id in ids) {
+        final r = t.getRect(icon(id));
+        expect(r.width, greaterThanOrEqualTo(48));
+        expect(r.height, greaterThanOrEqualTo(48));
+        expect(r.right, lessThanOrEqualTo(w + 0.5));
+      }
+      await close(t);
+    });
+  }
+
+  testWidgets('もちもの：ごはんの相手は見ている子。名前と顔。どうぐは相棒の名前', (t) async {
+    final ids = await open(t);
+    await t.runAsync(() async {
+      await store().debugAddFood('ninjin');
+      await store().debugSetSatiety(0, petId: ids[1]);
+    });
+    await t.tap(icon(ids[1]));
+    await settle(t, 4);
+    await t.tap(find.text('もちもの').last);
+    await settle(t, 6);
+    expect(find.text('${pet(ids[1]).name}に あげる'), findsOneWidget);
+    final a0 = pet(ids[0]).affinity, a1 = pet(ids[1]).affinity;
+    await t.tap(find.textContaining('に\nあげる').first);
+    await settle(t, 10);
+    expect(pet(ids[1]).affinity, greaterThan(a1));
+    expect(pet(ids[0]).affinity, a0);
+    // どうぐのタブ：おさんぽ相棒の名前
+    await t.tap(find.text('どうぐ'));
+    await settle(t, 6);
+    expect(
+      find.textContaining('おさんぽ相棒の ${pet(ids[0]).name}に使います'),
+      findsOneWidget,
+    );
+    await close(t);
+  });
+
+  testWidgets('なかま：👣 いっしょにおさんぽ中・この子とおさんぽする・ⓘ で説明', (t) async {
+    final ids = await open(t, pets: 3);
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const MaterialApp(home: PetsScreen()),
+      ),
+    );
+    await settle(t, 4);
+    expect(find.text('👣 いっしょにおさんぽ中'), findsOneWidget);
+    expect(find.text('この子とおさんぽする'), findsNWidgets(2));
+    expect(find.textContaining('パートナー'), findsNothing);
+    await t.tap(find.byKey(const Key('pets-partner-info')));
+    await settle(t, 2);
+    expect(find.text(HelpTopics.partner.title), findsOneWidget);
+    await closeDialog(t);
+    await t.tap(find.byKey(Key('walk-with-${ids[1]}')));
+    await settle(t, 8);
+    expect(partner(), ids[1]);
+    expect(find.text('${pet(ids[1]).name}とおさんぽすることになったよ！'), findsOneWidget);
+    await close(t);
+  });
+}

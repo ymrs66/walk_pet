@@ -121,18 +121,14 @@ void main() {
     }
 
     double buttonTop(WidgetTester tester) =>
-        tester.getTopLeft(find.text('パートナーに')).dy;
+        tester.getTopLeft(find.text('この子とおさんぽする')).dy;
 
-    testWidgets('ふつうの大きさ：ボタンは横に並ぶ（従来どおり）', (tester) async {
+    testWidgets('ふつうの大きさ：「この子とおさんぽする」は長いので、本文の下（Ver.2.1）', (tester) async {
       await pump(tester, 1);
       expect(tester.takeException(), isNull);
-      // 本文（なかよし・そだち）より上に始まり、名前より右にある＝横に並んでいる
-      final stat = tester.getTopLeft(find.textContaining('そだち').last).dy;
-      expect(buttonTop(tester), lessThan(stat));
-      expect(
-        tester.getTopLeft(find.text('パートナーに')).dx,
-        greaterThan(tester.getTopLeft(find.text('ながいなまえのこむぎ')).dx),
-      );
+      final stat = tester.getBottomLeft(find.textContaining('そだち').last).dy;
+      expect(buttonTop(tester), greaterThanOrEqualTo(stat));
+      expect(find.text('👣 いっしょにおさんぽ中'), findsOneWidget);
     });
 
     testWidgets('2 倍：はみ出さず、ボタンは本文の下。なかよし・そだちは別々のまとまり', (tester) async {

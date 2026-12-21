@@ -29,6 +29,17 @@ class SpecialItemsView extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
       children: [
         FirstHint(topic: HelpTopics.items),
+        // どうぐの相手（Ver.2.1）：ホームで見ている子ではなく、おさんぽ相棒
+        if (ref.watch(growthSupportedProvider))
+          Padding(
+            key: const Key('items-partner-note'),
+            padding: const EdgeInsets.fromLTRB(4, 0, 4, 6),
+            child: Text(
+              '👣 どうぐは、おさんぽ相棒の ${ref.watch(growthProvider).name}に使います'
+              '（島に効く どうぐは、島ぜんたい）',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade800),
+            ),
+          ),
         if (boosts.isNotEmpty) ...[
           const _Heading('つかっているどうぐ'),
           for (final b in boosts) ActiveBoostTile(boost: b),
@@ -185,8 +196,8 @@ String? boostNote(ActiveBoost b, List<PetGrowth> pets, String? today) {
         pet.isPartner
             ? '${pet.name}の育成エネルギーが ${_times(b.rate)}ばい'
             : pet.isFree
-            ? '${pet.name}に使用中（島で暮らすあいだは お休み。お迎えして パートナーになると、また進みます）'
-            : '${pet.name}に使用中（パートナーにもどすと、また進みます）',
+            ? '${pet.name}に使用中（島で暮らすあいだは お休み。お迎えして おさんぽ相棒になると、また進みます）'
+            : '${pet.name}に使用中（また いっしょに おさんぽすると、進みます）',
       );
     }
   }
@@ -220,15 +231,16 @@ Future<void> useSpecialItemFlow(
           const SizedBox(height: 10),
           Text(switch (item.effect) {
             SpecialEffect.energyBoost =>
-              '${partner?.name ?? 'パートナー'}に使います。もう とどいている歩数には効きません。'
+              'おさんぽ相棒の ${partner?.name ?? ''}に使います。もう とどいている歩数には効きません。'
                   '同じどうぐは、効果が終わるまで重ねて使えません。',
             SpecialEffect.islandBoost ||
             SpecialEffect.rareBoost ||
             SpecialEffect.extraMaterial =>
               '島ぜんたいに効きます。もう とどいている歩数・もう見つけた物には効きません。'
                   '同じどうぐは、効果が終わるまで重ねて使えません。',
-            SpecialEffect.affinity => '${partner?.name ?? 'パートナー'}といっしょに食べます。',
-            SpecialEffect.dreamExtend => 'いまのゆめのすがたが、1日長くつづきます。',
+            SpecialEffect.affinity => 'おさんぽ相棒の ${partner?.name ?? ''}といっしょに食べます。',
+            SpecialEffect.dreamExtend =>
+              'おさんぽ相棒の ${partner?.name ?? ''}の いまのゆめのすがたが、1日長くつづきます。',
           }, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
           const SizedBox(height: 6),
           Text(

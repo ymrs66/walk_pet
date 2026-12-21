@@ -105,7 +105,7 @@ class SpecialItems {
       effect: SpecialEffect.affinity,
       amount: 0,
       rate: 10,
-      description: 'パートナーと食べると、なかよし度が 10 上がる',
+      description: 'おさんぽ相棒と食べると、なかよし度が 10 上がる',
     ),
     SpecialItem(
       id: 'souvenir_bag',

@@ -370,7 +370,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('育成中のなかま  5 / 5'), findsOneWidget);
         expect(find.text('島で自由に暮らす仲間  1匹'), findsOneWidget);
-        expect(find.text('パートナーに'), findsNWidgets(4));
+        expect(find.text('この子とおさんぽする'), findsNWidgets(4));
         expect(find.byKey(const Key('welcome-f')), findsOneWidget);
         await tester.tap(find.byKey(const Key('adopt-egg')));
         await tester.pumpAndSettle();

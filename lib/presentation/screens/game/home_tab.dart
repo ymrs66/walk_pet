@@ -59,6 +59,9 @@ import '../../../domain/home/attention.dart';
 import '../../../domain/home/home_events.dart';
 import '../../providers/attention_provider.dart';
 import '../../widgets/attention_glow.dart';
+import '../../widgets/home/pet_switcher.dart';
+import '../../providers/hint_provider.dart';
+import '../../../domain/services/emotion_service.dart';
 
 /// 新しいホーム（Phase 2a）：ペットが主役。スクロールせずに 1 画面で見られるようにする。
 class HomeTab extends ConsumerStatefulWidget {
@@ -83,7 +86,8 @@ class HomeTab extends ConsumerStatefulWidget {
   ConsumerState<HomeTab> createState() => _HomeTabState();
 }
 
-class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
+class _HomeTabState extends ConsumerState<HomeTab>
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   final _pet = LivelyPetController();
 
   /// 歩きまわる舞台・空（Phase 6-6）
@@ -267,6 +271,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     _hold?.cancel();
     _quiet?.cancel();
     _evolutionRest?.cancel();
+    _slide.dispose();
     findNoticeShowing.removeListener(_onNoticeChanged);
     _adShowing.removeListener(_onAdChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -605,8 +610,10 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       );
       await ref.read(gameActionsProvider).markEvolutionSeen(g.id);
       shown = true;
-      // ホームにいる子（パートナー）だけ、よろこぶ
-      if (mounted && g.isPartner) _respond('', (d) => _pet.celebrate(hold: d));
+      // ホームで見ている子だけ、よろこぶ
+      if (mounted && g.id == ref.read(homePetProvider).id) {
+        _respond('', (d) => _pet.celebrate(hold: d));
+      }
     } finally {
       if (shown && queue.length > 1 && mounted) {
         // 次の子の演出まで、少し間をあける（その間は、ほかのお知らせも待つ）
@@ -640,7 +647,9 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       await showBondMax(context, pet);
       if (!mounted) return;
       await ref.read(gameActionsProvider).markBondMaxSeen([pet.id]);
-      if (mounted && pet.isPartner) _respond('', (d) => _pet.cheer(hold: d));
+      if (mounted && pet.id == ref.read(homePetProvider).id) {
+        _respond('', (d) => _pet.cheer(hold: d));
+      }
     } finally {
       _bonding = false;
       if (mounted) setState(() {});
@@ -789,11 +798,178 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       ).push(MaterialPageRoute(builder: (_) => const EggSelectScreen()));
       return;
     }
+    // ほかの子が待っている（Ver.2.1 Step 3）：その子に切り替える（選ぶのは、その子の帯から）。
+    // 島で自由に暮らす子は切り替えられないので、いままでどおり選択画面を開く
+    if (e.petId != ref.read(homePetProvider).id) {
+      final to = petById(ref.read(switchablePetsProvider), e.petId!);
+      if (to != null) {
+        _selectPet(to);
+        return;
+      }
+    }
     // 押して中を見た：もう光らせない（帯は、選ぶまで残る）
     ref.read(attentionProvider.notifier).confirm(e.key);
     Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => BranchSelectScreen(petId: e.petId!)),
     );
+  }
+
+  // ---- ホームでの切り替え（Ver.2.1 Step 3。報告書 165 §2） ----
+
+  /// 切り替えの横すべり（値は横のずれ。論理画素）。動きを減らす設定では使わない
+  late final AnimationController _slide = AnimationController.unbounded(
+    vsync: this,
+  );
+  bool _dragging = false;
+  double _dragDx = 0;
+
+  /// 2 匹目の説明を出している間
+  bool _introShowing = false;
+
+  /// 2 匹目の説明がまだ（出すまで、帯の強調を始めない）
+  bool _introPending = false;
+
+  bool get _still => MediaQuery.of(context).disableAnimations;
+
+  /// いま切り替えてよいか：ごはん・保存の途中、進化などの演出中、ほかの画面が上にあるときは替えない
+  bool _canSwitch() =>
+      !_evolving &&
+      !_bonding &&
+      !_introShowing &&
+      _scene.rank != SceneRank.eating &&
+      !feedingNow(ref) &&
+      _stageClear();
+
+  /// [p] を見る。[dir]：+1 なら右から、-1 なら左から入ってくる（0 は並びで決める）。
+  /// 見る子が替わるだけ：**おさんぽ相棒・歩数の行き先・BGM は変わらない**
+  void _selectPet(PetGrowth p, {int dir = 0}) {
+    final now = ref.read(homePetProvider);
+    if (p.id == now.id || p.isFree || !_canSwitch()) return _settleSlide();
+    if (dir == 0) {
+      final list = ref.read(switchablePetsProvider);
+      final from = list.indexWhere((x) => x.id == now.id);
+      final to = list.indexWhere((x) => x.id == p.id);
+      dir = to >= from ? 1 : -1;
+    }
+    _userActed();
+    final partner = ref.read(growthProvider).id;
+    ref.read(viewedPetIdProvider.notifier).state = p.id == partner
+        ? null
+        : p.id;
+    if (_still) {
+      _slide.value = 0;
+      return;
+    }
+    final w = MediaQuery.sizeOf(context).width;
+    _slide.value = dir * w * 0.35;
+    _slide.animateTo(
+      0,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  /// となりの子へ（端から先へは進まない。ぐるぐる回さない）
+  void _step(int dir) {
+    final list = ref.read(switchablePetsProvider);
+    final i = list.indexWhere((x) => x.id == ref.read(homePetProvider).id);
+    final j = i + dir;
+    if (i < 0 || j < 0 || j >= list.length) return _settleSlide();
+    _selectPet(list[j], dir: dir);
+  }
+
+  void _settleSlide() {
+    if (_slide.value == 0) return;
+    if (_still) {
+      _slide.value = 0;
+      return;
+    }
+    _slide.animateTo(
+      0,
+      duration: const Duration(milliseconds: 160),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// スワイプ：画面の左右の端（約 24dp）は OS の「戻る」に残す。
+  /// 横に 50dp 以上、または速くはらったら、となりの子へ。足りなければ元に戻る
+  static const _edge = 24.0;
+  static const _swipeMin = 50.0;
+  static const _flick = 600.0;
+
+  void _dragStart(DragStartDetails d) {
+    final w = MediaQuery.sizeOf(context).width;
+    final x = d.globalPosition.dx;
+    _dragging = x > _edge && x < w - _edge && _canSwitch();
+    _dragDx = 0;
+    if (_dragging) _slide.stop();
+  }
+
+  void _dragUpdate(DragUpdateDetails d) {
+    if (!_dragging) return;
+    _dragDx += d.delta.dx;
+    if (_still) return;
+    final w = MediaQuery.sizeOf(context).width;
+    // 指に少しだけ付いてくる（となりの子がいる気配）
+    _slide.value = (_dragDx * 0.5).clamp(-w * 0.4, w * 0.4);
+  }
+
+  void _dragEnd(DragEndDetails d) {
+    if (!_dragging) return;
+    _dragging = false;
+    final v = d.primaryVelocity ?? 0;
+    if (_dragDx <= -_swipeMin || v < -_flick) return _step(1);
+    if (_dragDx >= _swipeMin || v > _flick) return _step(-1);
+    _settleSlide();
+  }
+
+  void _dragCancel() {
+    _dragging = false;
+    _settleSlide();
+  }
+
+  /// 舞台（吹き出しとペット）を、スワイプできる場所にする。1 匹なら、いままでのまま
+  Widget _swipeArea(Widget child, {required bool enabled}) {
+    if (!enabled) return child;
+    return GestureDetector(
+      key: const Key('home-swipe'),
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: _dragStart,
+      onHorizontalDragUpdate: _dragUpdate,
+      onHorizontalDragEnd: _dragEnd,
+      onHorizontalDragCancel: _dragCancel,
+      child: AnimatedBuilder(
+        animation: _slide,
+        child: child,
+        builder: (context, child) {
+          final dx = _slide.value;
+          if (dx == 0) return child!;
+          final w = MediaQuery.sizeOf(context).width;
+          return Transform.translate(
+            offset: Offset(dx, 0),
+            child: Opacity(
+              opacity: (1 - dx.abs() / (w * 0.6)).clamp(0.3, 1.0),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 2 匹目を迎えた（または、すでに 2 匹以上いる人の更新後）：一度だけ説明する。
+  /// 出す前に「見た」と保存する（途中で閉じても、もう一度は出さない）
+  Future<void> _showIntro() async {
+    if (_introShowing) return;
+    _introShowing = true;
+    try {
+      await ref.read(hintsProvider.notifier).markSeen(HelpTopics.partner.id);
+      if (!mounted) return;
+      await showHelpTopic(context, HelpTopics.partner);
+    } finally {
+      _introShowing = false;
+      if (mounted) setState(() {});
+    }
   }
 
   /// 用が済んだ用件の強調の記録を片づける（ペットを読みこめているときだけ）
@@ -817,9 +993,26 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     });
     // 間隔を短くした・もどした：すぐに数えなおす
     ref.listen(idleFastProvider, (_, _) => _idle.restart());
-    // ホームで見ている子（Ver.2.1 Step 2：まだいつもパートナー。歩数が入る子は growthProvider）
+    // おさんぽ相棒が替わった（「この子とおさんぽする」・新しいたまご）：その子を見る
+    ref.listen(growthProvider.select((p) => p.id), (prev, next) {
+      if (prev != null && prev != next) {
+        ref.read(viewedPetIdProvider.notifier).state = null;
+      }
+    });
+    // ホームで見ている子（Ver.2.1。歩数が入る子＝おさんぽ相棒は growthProvider）
     final g = ref.watch(homePetProvider);
-    final emotion = ref.watch(emotionProvider);
+    final switchable = ref.watch(switchablePetsProvider);
+    final multi = switchable.length >= 2;
+    // 食べたばかりの うれしい顔：おさんぽ相棒はいままでどおり。ほかの子は、その子の記録で決める
+    final partnerEmotion = ref.watch(emotionProvider);
+    final emotion = g.isPartner
+        ? partnerEmotion
+        : EmotionService.resolve(
+            g.lastFedAt,
+            satiety: g.satiety == null || g.stage == GrowthStage.egg
+                ? null
+                : Satiety.now(g, AppClock.now()),
+          );
     final phase = _phase;
     final mood = ref.watch(petStatusProvider(g.id)).mood;
     final sleeping = mood == PetMood.asleep;
@@ -870,6 +1063,22 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
       petsProvider.select(NoticeGate.evolutionWaiting),
     );
     final calm = clear && !_noticing && !bondPending && !evolutionWaiting;
+    // 2 匹目の説明（一度だけ）。ほかのお知らせ・演出・広告と重ねない。
+    // 出すまでは、帯の強調も始めない（強調が説明の下に隠れて、1 回分むだにならないように）
+    final introPending =
+        multi && !ref.watch(hintsProvider).contains(HelpTopics.partner.id);
+    _introPending = introPending;
+    if (introPending &&
+        calm &&
+        !_introShowing &&
+        !findNoticeShowing.value &&
+        !NoticeGate.fullScreenBusy(ref)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _introShowing || !_stageClear() || _noticing) return;
+        if (findNoticeShowing.value || NoticeGate.fullScreenBusy(ref)) return;
+        _showIntro();
+      });
+    }
     if (_hidden case final bar? when calm) {
       _hidden = null;
       _noticing = true;
@@ -1024,119 +1233,135 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                         ),
                       // 使用中のどうぐ（Phase 4d。使っていなければ何も出さない）
                       const _BoostChips(),
+                      // ミニアイコン（Ver.2.1。育てている子が 2 匹以上のときだけ）
+                      if (multi)
+                        PetSwitcher(
+                          viewedId: g.id,
+                          waiting: {
+                            for (final e in HomeEvents.branchReady(switchable))
+                              e.petId!,
+                          },
+                          onSelect: _selectPet,
+                          onInfo: () =>
+                              showHelpTopic(context, HelpTopics.partner),
+                          compact: compact,
+                        ),
                       // 吹き出しとペット
                       // 大きさを決めきって渡し、描画の境い目も置く：中でペットが毎コマ動いても、
                       // 画面全体の配置・描き直しにしない
                       Expanded(
-                        child: SizedBox.expand(
-                          child: RepaintBoundary(
-                            child: LayoutBuilder(
-                              builder: (context, area) {
-                                _scheduleMeasure();
-                                // 狭いときは吹き出しを出さずにペットを優先
-                                final bubble = area.maxHeight >= 150;
-                                final line = _scene.line;
-                                // 吹き出しの場所は、いつも空けておく（出る・消えるで、ペットの
-                                // 大きさや高さを変えない）。余裕があれば 2 行分
-                                final text = MediaQuery.textScalerOf(
-                                  context,
-                                ).scale(14);
-                                final reserve = math.max(
-                                  text * 1.5 + 16,
-                                  math.min(
-                                    text * 3 + 16,
-                                    area.maxHeight - maxPet * 1.25 - 4,
-                                  ),
-                                );
-                                return Column(
-                                  mainAxisAlignment: MainAxisAlignment.end,
-                                  children: [
-                                    // 吹き出しは、歩いているペットに付いていく（端では止まる）
-                                    if (bubble)
-                                      SizedBox(
-                                        height: reserve,
-                                        width: double.infinity,
-                                        child: line.isEmpty
-                                            ? null
-                                            : AnimatedBuilder(
-                                                animation: _stage.actor,
-                                                child: _SpeechBubble(
-                                                  key: ObjectKey(_scene.now),
-                                                  text: line,
-                                                ),
-                                                builder: (context, child) =>
-                                                    OverflowBox(
-                                                      // 長いセリフは、上へはみ出す
-                                                      maxHeight:
-                                                          double.infinity,
-                                                      alignment: Alignment(
-                                                        _stage.actor.u.clamp(
-                                                              -1.0,
-                                                              1.0,
-                                                            ) *
-                                                            0.85,
-                                                        1,
-                                                      ),
-                                                      minWidth: 0,
-                                                      child: child,
-                                                    ),
-                                              ),
-                                      ),
-                                    if (bubble) const SizedBox(height: 4),
-                                    Flexible(
-                                      child: LayoutBuilder(
-                                        builder: (context, c) {
-                                          _petSize = math.max(
-                                            0.0,
-                                            math.min(maxPet, c.maxHeight),
-                                          );
-                                          return SizedBox(
-                                            key: _petKey,
-                                            width: c.maxWidth,
-                                            height: math.min(
-                                              _petSize * 1.25,
-                                              c.maxHeight,
-                                            ),
-                                            child: HomeStage(
-                                              controller: _stage,
-                                              sky: _sky,
-                                              petControl: _pet,
-                                              pet: g,
-                                              phase: phase,
-                                              active: alive,
-                                              canAct: _canAct,
-                                              // ひとこと・反応の間は、ふとした表情をはさまない
-                                              quiet: () => _scene.now == null,
-                                              mood: mood,
-                                              busy: () =>
-                                                  _scene.rank ==
-                                                  SceneRank.eating,
-                                              drowsy: _drowsy,
-                                              expression: expression,
-                                              size: _petSize,
-                                              sleeping: sleeping,
-                                              onPat: _touch,
-                                              onCall: () =>
-                                                  _userActed(halt: false),
-                                              onSay: (line) {
-                                                // ひとこと 1 回分として数える（回数はふやさない）
-                                                _perform(
-                                                  PetScene(
-                                                    SceneRank.visit,
-                                                    line: line,
-                                                  ),
-                                                  null,
-                                                );
-                                                _idle.restart();
-                                              },
-                                            ),
-                                          );
-                                        },
-                                      ),
+                        child: _swipeArea(
+                          enabled: multi,
+                          SizedBox.expand(
+                            child: RepaintBoundary(
+                              child: LayoutBuilder(
+                                builder: (context, area) {
+                                  _scheduleMeasure();
+                                  // 狭いときは吹き出しを出さずにペットを優先
+                                  final bubble = area.maxHeight >= 150;
+                                  final line = _scene.line;
+                                  // 吹き出しの場所は、いつも空けておく（出る・消えるで、ペットの
+                                  // 大きさや高さを変えない）。余裕があれば 2 行分
+                                  final text = MediaQuery.textScalerOf(
+                                    context,
+                                  ).scale(14);
+                                  final reserve = math.max(
+                                    text * 1.5 + 16,
+                                    math.min(
+                                      text * 3 + 16,
+                                      area.maxHeight - maxPet * 1.25 - 4,
                                     ),
-                                  ],
-                                );
-                              },
+                                  );
+                                  return Column(
+                                    mainAxisAlignment: MainAxisAlignment.end,
+                                    children: [
+                                      // 吹き出しは、歩いているペットに付いていく（端では止まる）
+                                      if (bubble)
+                                        SizedBox(
+                                          height: reserve,
+                                          width: double.infinity,
+                                          child: line.isEmpty
+                                              ? null
+                                              : AnimatedBuilder(
+                                                  animation: _stage.actor,
+                                                  child: _SpeechBubble(
+                                                    key: ObjectKey(_scene.now),
+                                                    text: line,
+                                                  ),
+                                                  builder: (context, child) =>
+                                                      OverflowBox(
+                                                        // 長いセリフは、上へはみ出す
+                                                        maxHeight:
+                                                            double.infinity,
+                                                        alignment: Alignment(
+                                                          _stage.actor.u.clamp(
+                                                                -1.0,
+                                                                1.0,
+                                                              ) *
+                                                              0.85,
+                                                          1,
+                                                        ),
+                                                        minWidth: 0,
+                                                        child: child,
+                                                      ),
+                                                ),
+                                        ),
+                                      if (bubble) const SizedBox(height: 4),
+                                      Flexible(
+                                        child: LayoutBuilder(
+                                          builder: (context, c) {
+                                            _petSize = math.max(
+                                              0.0,
+                                              math.min(maxPet, c.maxHeight),
+                                            );
+                                            return SizedBox(
+                                              key: _petKey,
+                                              width: c.maxWidth,
+                                              height: math.min(
+                                                _petSize * 1.25,
+                                                c.maxHeight,
+                                              ),
+                                              child: HomeStage(
+                                                controller: _stage,
+                                                sky: _sky,
+                                                petControl: _pet,
+                                                pet: g,
+                                                phase: phase,
+                                                active: alive,
+                                                canAct: _canAct,
+                                                // ひとこと・反応の間は、ふとした表情をはさまない
+                                                quiet: () => _scene.now == null,
+                                                mood: mood,
+                                                busy: () =>
+                                                    _scene.rank ==
+                                                    SceneRank.eating,
+                                                drowsy: _drowsy,
+                                                expression: expression,
+                                                size: _petSize,
+                                                sleeping: sleeping,
+                                                onPat: _touch,
+                                                onCall: () =>
+                                                    _userActed(halt: false),
+                                                onSay: (line) {
+                                                  // ひとこと 1 回分として数える（回数はふやさない）
+                                                  _perform(
+                                                    PetScene(
+                                                      SceneRank.visit,
+                                                      line: line,
+                                                    ),
+                                                    null,
+                                                  );
+                                                  _idle.restart();
+                                                },
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
+                              ),
                             ),
                           ),
                         ),
@@ -1148,6 +1373,9 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                         compact: compact,
                         onRename: () =>
                             showRenamePetDialog(context, ref, petId: g.id),
+                        // 2 匹以上：おさんぽ相棒の印、またはこの子とおさんぽするボタン
+                        walking: multi ? g.isPartner : null,
+                        onWalk: () => walkWithFlow(context, ref, g),
                       ),
                       const SizedBox(height: 6),
                       _StatusCard(
@@ -1160,11 +1388,14 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                           icon: call.icon,
                           text: call.text,
                           event: call.event,
-                          canStart: calm && !findNoticeShowing.value,
+                          canStart:
+                              calm && !findNoticeShowing.value && !introPending,
                           canContinue: clear,
                           check: () =>
                               _stageClear() &&
                               !_noticing &&
+                              !_introPending &&
+                              !_introShowing &&
                               !findNoticeShowing.value &&
                               !NoticeGate.fullScreenBusy(ref),
                           onTap: () => _openCall(call),
@@ -1451,12 +1682,43 @@ class _NamePlate extends StatelessWidget {
     required this.color,
     required this.onRename,
     this.compact = false,
+    this.walking,
+    this.onWalk,
   });
   final PetGrowth pet;
   final SpeciesDef species;
   final Color color;
   final VoidCallback onRename;
   final bool compact;
+
+  /// 育てている子が 2 匹以上のとき：おさんぽ相棒なら true、ほかの子なら false（1 匹なら null）
+  final bool? walking;
+  final VoidCallback? onWalk;
+
+  /// 「いっしょにおさんぽ中」／「この子とおさんぽする」。
+  /// 狭い画面（1 行の名前札）では出さない：👣はミニアイコンで分かり、おさんぽする
+  /// ボタンはステータス（プロフィール）から押せる
+  Widget? _walk() => switch (walking) {
+    null => null,
+    true => const Text(
+      '👣 いっしょにおさんぽ中',
+      key: Key('home-walking'),
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+    ),
+    false => Padding(
+      padding: const EdgeInsets.only(top: 2, bottom: 2),
+      child: FilledButton.tonal(
+        key: const Key('home-walk-with'),
+        onPressed: onWalk,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 36),
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          visualDensity: VisualDensity.compact,
+        ),
+        child: const Text('👣 この子とおさんぽする'),
+      ),
+    ),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -1546,6 +1808,7 @@ class _NamePlate extends StatelessWidget {
             ),
             // 機嫌・満腹度・ステータス（Phase 4m。旧データで動くときは出さない）
             if (pet.satiety != null) HomePetStatusRow(pet: pet),
+            ?_walk(),
           ],
         ),
       ),

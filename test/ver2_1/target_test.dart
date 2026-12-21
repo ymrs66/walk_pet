@@ -74,7 +74,6 @@ void main() {
     health = FakeHealthRepository(steps: 0);
   });
 
-
   group('ごはん', () {
     test('指定した子だけに効く。食材は 1 つだけ減る。パートナーは変わらない', () async {
       await start();

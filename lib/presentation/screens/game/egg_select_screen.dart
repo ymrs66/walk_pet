@@ -74,7 +74,7 @@ class _EggSelectScreenState extends ConsumerState<EggSelectScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
               child: Text(
-                '${partner.name}はこれからもいっしょに暮らします。\n歩いた歩数は、新しいパートナーのたまごに届くようになります。',
+                '${partner.name}はこれからもいっしょに暮らします。\n歩いた歩数は、新しいたまご（おさんぽ相棒）に届くようになります。',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13, height: 1.5),
               ),
