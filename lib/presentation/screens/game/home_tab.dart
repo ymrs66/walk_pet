@@ -693,6 +693,11 @@ class _HomeTabState extends ConsumerState<HomeTab>
     final foodId = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      // 行が増えても切れないように（Ver.2.1）：中身の高さまで伸び、画面の 85% を超えたら中で送る
+      isScrollControlled: true,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+      ),
       builder: (c) => _FeedSheet(petId: petId),
     );
     if (foodId == null || !mounted) return;
@@ -2494,7 +2499,7 @@ class _FeedSheet extends ConsumerWidget {
       );
     }
     return SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2533,14 +2538,11 @@ class _FeedSheet extends ConsumerWidget {
                 for (final item in inv)
                   ActionChip(
                     avatar: Text(foodEmoji(item.foodId)),
+                    // 2 行目に 満腹・そだち（長い「きょうは おしまい」でも切れない。Ver.2.1）
                     label: Text(
                       '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}'
                       '${_tasteMark(FoodTastes.of(speciesId, item.foodId))}'
-                      '${showFull ? '　満腹 +${Satiety.foodGain(speciesId, item.foodId)}' : ''}'
-                      '${switch (FoodGrowth.label(FoodGrowth.forPet(pet, item.foodId, now))) {
-                        final g? => '　$g',
-                        null => '',
-                      }}',
+                      '${_chipEffects(full: showFull ? Satiety.foodGain(speciesId, item.foodId) : null, growth: FoodGrowth.label(FoodGrowth.forPet(pet, item.foodId, now)))}',
                     ),
                     onPressed: () => Navigator.pop(context, item.foodId),
                   ),
@@ -2599,6 +2601,12 @@ class _FoodGuideLinks extends StatelessWidget {
       ),
     );
   }
+}
+
+/// ごはんのチップの 2 行目（満腹・そだち）。どちらもなければ 1 行のまま
+String _chipEffects({int? full, String? growth}) {
+  final parts = [?(full == null ? null : '満腹 +$full'), ?growth];
+  return parts.isEmpty ? '' : '\n${parts.join('　')}';
 }
 
 /// 食材の好みの目印（ふつうは何も付けない）

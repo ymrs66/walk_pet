@@ -602,6 +602,45 @@ void main() {
     await close(t);
   });
 
+  for (final (size, text) in [
+    (const Size(320, 568), 1.3),
+    (const Size(390, 844), 2.0),
+  ]) {
+    testWidgets(
+      'ごはん画面：${size.width.toInt()}×${size.height.toInt()}・文字 $text 倍、おなかいっぱい・上限でも切れない（送れる）',
+      (t) async {
+        final ids = await open(t, size: size, text: text);
+        await t.runAsync(() async {
+          for (final f in ['kinomi', 'ninjin', 'osakana', 'mystery_berry']) {
+            await store().debugAddFood(f);
+          }
+          await store().debugSetSatiety(95, petId: ids[1]);
+          await store().db.rawDatabase.update(
+            'pets',
+            {'food_growth_date': '2026-12-21', 'food_growth_today': 500},
+            where: 'id = ?',
+            whereArgs: [ids[1]],
+          );
+        });
+        await t.tap(icon(ids[1]));
+        await settle(t, 4);
+        await t.ensureVisible(find.text('ごはん').first);
+        await settle(t, 2);
+        await t.tap(find.text('ごはん').first);
+        await settle(t, 4);
+        await t.pump(const Duration(milliseconds: 400));
+        // 1 つでもはみ出すと、テストは そこで失敗する（RenderFlex overflowed）
+        expect(t.takeException(), isNull);
+        expect(find.textContaining('おなかいっぱい'), findsWidgets);
+        final last = find.textContaining('？の木の実 ×1');
+        await t.ensureVisible(last);
+        await settle(t, 2);
+        expect(t.getRect(last).bottom, lessThanOrEqualTo(size.height));
+        await close(t);
+      },
+    );
+  }
+
   testWidgets('しまタブの点（Step 4）：新しいエリア・受け取っていないおみやげ。見る・受け取ると消える', (t) async {
     await open(t);
     bool dot() =>
