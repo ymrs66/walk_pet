@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// ごはんで育ったことを、そっと伝える（Ver.2.1。報告書 171 §3-6）。
@@ -36,24 +38,28 @@ class GrowFloat extends StatelessWidget {
             ),
           );
         },
-        // 背景が明るい景色でも読めるように、白いふちの札にする
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.9),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF8BC48B)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            child: Text(
-              'そだち +$amount',
-              key: const Key('grow-float'),
-              maxLines: 1,
-              softWrap: false,
-              style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF3A8A3A),
+        // 背景が明るい景色でも読めるように、白いふちの札にする。
+        // 置き場所より広いときは、切らずに縮める
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.9),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFF8BC48B)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              child: Text(
+                'そだち +$amount',
+                key: const Key('grow-float'),
+                maxLines: 1,
+                softWrap: false,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFF3A8A3A),
+                ),
               ),
             ),
           ),
@@ -61,6 +67,48 @@ class GrowFloat extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 「そだち +N」の置き場所（Ver.2.1）。札の中心を、ペットの中心から [rightOfCenter] 右、
+/// 下から [bottom] に置く。ただし、札がはみ出すときは、上下左右とも [margin] の内側へ寄せる。
+/// 札が画面より広いときは、画面の幅に合わせて縮める（[GrowFloat] の中の FittedBox）
+class GrowFloatLayout extends SingleChildLayoutDelegate {
+  const GrowFloatLayout({
+    required this.rightOfCenter,
+    required this.bottom,
+    this.margin = 4,
+  });
+
+  final double rightOfCenter;
+  final double bottom;
+  final double margin;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.loose(
+        Size(
+          math.max(0, constraints.maxWidth - margin * 2),
+          math.max(0, constraints.maxHeight - margin * 2),
+        ),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) {
+    double fit(double v, double max) =>
+        v.clamp(margin, math.max(margin, max - margin)).toDouble();
+    final x = size.width / 2 + rightOfCenter - childSize.width / 2;
+    final y = size.height - bottom - childSize.height;
+    return Offset(
+      fit(x, size.width - childSize.width),
+      fit(y, size.height - childSize.height),
+    );
+  }
+
+  @override
+  bool shouldRelayout(GrowFloatLayout old) =>
+      old.rightOfCenter != rightOfCenter ||
+      old.bottom != bottom ||
+      old.margin != margin;
 }
 
 class GrowPulse extends StatelessWidget {

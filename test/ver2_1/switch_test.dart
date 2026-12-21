@@ -662,6 +662,43 @@ void main() {
     );
   }
 
+  testWidgets('そだち +N：狭い画面・文字 2 倍でも、ホームの画面の中に収まる', (t) async {
+    const size = Size(320, 568);
+    final ids = await open(t, size: size, text: 2.0);
+    await t.runAsync(() async {
+      await store().debugAddFood('osakana');
+      await store().debugSetSatiety(20, petId: ids[1]);
+    });
+    await t.tap(icon(ids[1]));
+    await settle(t, 4);
+    await t.ensureVisible(find.text('ごはん').first);
+    await settle(t, 2);
+    await t.tap(find.text('ごはん').first);
+    await settle(t, 4);
+    await t.pump(const Duration(milliseconds: 400));
+    final e0 = pet(ids[1]).energy;
+    await t.ensureVisible(find.byKey(const Key('feed-chip-osakana')));
+    await settle(t, 2);
+    await t.tap(find.byKey(const Key('feed-chip-osakana')));
+    await settle(t, 10);
+    expect(pet(ids[1]).energy, e0 + 360);
+    await t.pump(
+      LivelyPetController.eatFor + const Duration(milliseconds: 200),
+    );
+    final f = find.byKey(const Key('grow-float'));
+    expect(f, findsOneWidget);
+    final r = t.getRect(f);
+    expect(r.left, greaterThanOrEqualTo(0));
+    expect(r.right, lessThanOrEqualTo(size.width));
+    // 文字が自分の箱からはみ出して描かれていない（箱が画面の中でも、文字が外へ出るのを防ぐ）
+    final p = t.renderObject<RenderParagraph>(f);
+    expect(
+      p.getMaxIntrinsicWidth(double.infinity),
+      lessThanOrEqualTo(p.size.width + 0.5),
+    );
+    await close(t);
+  });
+
   testWidgets('しまタブの点（Step 4）：新しいエリア・受け取っていないおみやげ。見る・受け取ると消える', (t) async {
     await open(t);
     bool dot() =>

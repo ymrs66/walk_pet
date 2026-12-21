@@ -771,31 +771,16 @@ class _HomeTabState extends ConsumerState<HomeTab>
       children: [
         stage,
         // ペットの右、からだの高さ（頭の上は ふきだし・ハートが出るので重ねない）
+        // 札の大きさを測ってから置くので、文字が大きい・幅が狭いときも画面からはみ出さない
         if (show)
           Positioned.fill(
-            child: LayoutBuilder(
-              builder: (context, box) {
-                const half = 64.0; // 「そだち +500」のおよその半分の幅
-                final cx = math.min(
-                  box.maxWidth / 2 + _petSize * 0.5 + half - 8,
-                  box.maxWidth - half - 4,
-                );
-                return Stack(
-                  children: [
-                    Positioned(
-                      left: cx - half,
-                      width: half * 2,
-                      bottom: math.max(24.0, _petSize * 0.55),
-                      child: Center(
-                        child: GrowFloat(
-                          key: ValueKey(_grewTick),
-                          amount: _grew,
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
+            child: CustomSingleChildLayout(
+              delegate: GrowFloatLayout(
+                // ペットの中心から右へ、およそ ペットの半分＋札の半分
+                rightOfCenter: _petSize * 0.5 + 56,
+                bottom: math.max(24.0, _petSize * 0.55),
+              ),
+              child: GrowFloat(key: ValueKey(_grewTick), amount: _grew),
             ),
           ),
       ],
