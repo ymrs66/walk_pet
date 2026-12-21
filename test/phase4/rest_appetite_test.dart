@@ -5,6 +5,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/presentation/screens/game/home_tab.dart'
+    show FoodChoice;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/db/transfer_file.dart';
@@ -613,7 +615,7 @@ void main() {
       await t.tap(find.text('ごはん').first);
       await settle(t);
       expect(find.byKey(const Key('appetite-notice')), findsOneWidget);
-      await t.tap(find.byType(ActionChip).first);
+      await t.tap(find.byType(FoodChoice).first);
       await settle(t);
       expect(find.textContaining('もう おなかいっぱいだよ〜'), findsWidgets);
       expect(find.textContaining('食材は へっていません'), findsOneWidget);

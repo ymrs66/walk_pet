@@ -614,7 +614,7 @@ void main() {
           for (final f in ['kinomi', 'ninjin', 'osakana', 'mystery_berry']) {
             await store().debugAddFood(f);
           }
-          await store().debugSetSatiety(95, petId: ids[1]);
+          await store().debugSetSatiety(100, petId: ids[1]);
           await store().db.rawDatabase.update(
             'pets',
             {'food_growth_date': '2026-12-21', 'food_growth_today': 500},
@@ -636,6 +636,22 @@ void main() {
         await t.ensureVisible(last);
         await settle(t, 2);
         expect(t.getRect(last).bottom, lessThanOrEqualTo(size.height));
+        // 2 行目（満腹・そだち）が札の中に収まって見える（切られない）
+        for (final id in ['kinomi', 'ninjin', 'osakana']) {
+          final chip = find.byKey(Key('feed-chip-$id'));
+          await t.ensureVisible(chip);
+          await settle(t, 1);
+          final box = t.getRect(chip);
+          final line = t.getRect(
+            find.descendant(
+              of: chip,
+              matching: find.textContaining('そだち ―（おなかいっぱい）'),
+            ),
+          );
+          expect(box.contains(line.topLeft), isTrue, reason: id);
+          expect(line.bottom, lessThanOrEqualTo(box.bottom), reason: id);
+          expect(box.right, lessThanOrEqualTo(size.width), reason: id);
+        }
         await close(t);
       },
     );

@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/presentation/screens/game/home_tab.dart'
+    show FoodChoice;
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/domain/audio/audio_catalog.dart';
 import 'package:walk_pet/domain/audio/audio_service.dart';
@@ -134,7 +136,7 @@ void main() {
       audio.log.clear();
       await t.tap(find.text('ごはん').first);
       await settle(t);
-      await t.tap(find.byType(ActionChip).first);
+      await t.tap(find.byType(FoodChoice).first);
       await settle(t);
       expect(played(), ['se audio/$sound.wav']);
       await close(t);

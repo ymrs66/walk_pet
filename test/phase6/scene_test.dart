@@ -6,6 +6,8 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/presentation/screens/game/home_tab.dart'
+    show FoodChoice;
 import 'package:walk_pet/data/db/dev_sandbox.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/domain/island/island.dart';
@@ -660,7 +662,7 @@ void main() {
       await t.tap(find.text('ごはん').first);
       await settle(t);
       await run(t, 8); // ゆっくり選ぶ
-      await t.tap(find.byType(ActionChip).first);
+      await t.tap(find.byType(FoodChoice).first);
       for (var i = 0; i < 40 && face(t) != PetExpression.eat; i++) {
         await settle(t, 1);
       }
@@ -863,8 +865,8 @@ void main() {
       // 出ている間に、ごはん（ふつうの表示）をしても、先に消えない
       await t.tap(find.text('ごはん').first, warnIfMissed: false);
       await settle(t);
-      if (find.byType(ActionChip).evaluate().isNotEmpty) {
-        await t.tap(find.byType(ActionChip).first);
+      if (find.byType(FoodChoice).evaluate().isNotEmpty) {
+        await t.tap(find.byType(FoodChoice).first);
         await settle(t, 4);
       }
       expect(notice, findsOneWidget);

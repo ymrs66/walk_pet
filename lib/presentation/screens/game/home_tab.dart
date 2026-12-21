@@ -2536,13 +2536,21 @@ class _FeedSheet extends ConsumerWidget {
               runSpacing: 10,
               children: [
                 for (final item in inv)
-                  ActionChip(
-                    avatar: Text(foodEmoji(item.foodId)),
-                    // 2 行目に 満腹・そだち（長い「きょうは おしまい」でも切れない。Ver.2.1）
-                    label: Text(
-                      '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}'
-                      '${_tasteMark(FoodTastes.of(speciesId, item.foodId))}'
-                      '${_chipEffects(full: showFull ? Satiety.foodGain(speciesId, item.foodId) : null, growth: FoodGrowth.label(FoodGrowth.forPet(pet, item.foodId, now)))}',
+                  // 2 行目に 満腹・そだち（長い「きょうは おしまい」でも切れない。Ver.2.1）。
+                  // 標準のチップは高さが決まっていて 2 行目が見えないため、同じ見た目の札にする
+                  FoodChoice(
+                    key: Key('feed-chip-${item.foodId}'),
+                    emoji: foodEmoji(item.foodId),
+                    title:
+                        '${findFoodById(item.foodId)?.name ?? item.foodId} ×${item.count}'
+                        '${_tasteMark(FoodTastes.of(speciesId, item.foodId))}',
+                    effects: _chipEffects(
+                      full: showFull
+                          ? Satiety.foodGain(speciesId, item.foodId)
+                          : null,
+                      growth: FoodGrowth.label(
+                        FoodGrowth.forPet(pet, item.foodId, now),
+                      ),
                     ),
                     onPressed: () => Navigator.pop(context, item.foodId),
                   ),
@@ -2603,10 +2611,77 @@ class _FoodGuideLinks extends StatelessWidget {
   }
 }
 
-/// ごはんのチップの 2 行目（満腹・そだち）。どちらもなければ 1 行のまま
-String _chipEffects({int? full, String? growth}) {
+/// ごはんの札の 2 行目（満腹・そだち）。どちらもなければ null（1 行の札）
+String? _chipEffects({int? full, String? growth}) {
   final parts = [?(full == null ? null : '満腹 +$full'), ?growth];
-  return parts.isEmpty ? '' : '\n${parts.join('　')}';
+  return parts.isEmpty ? null : parts.join('　');
+}
+
+/// ごはんを選ぶ札（Ver.2.1）。チップと同じ見た目で、2 行目に効きめを出す。
+/// 文字が大きい・幅が狭いときは、行の中で折り返す（切らない）
+@visibleForTesting
+class FoodChoice extends StatelessWidget {
+  const FoodChoice({
+    super.key,
+    required this.emoji,
+    required this.title,
+    required this.onPressed,
+    this.effects,
+  });
+
+  final String emoji;
+  final String title;
+  final String? effects;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(emoji, style: const TextStyle(fontSize: 18)),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(fontSize: 14, color: scheme.onSurface),
+                      ),
+                      if (effects case final e?)
+                        Text(
+                          e,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// 食材の好みの目印（ふつうは何も付けない）
