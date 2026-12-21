@@ -219,7 +219,8 @@ bool _walkBusy = false;
 
 /// 「この子とおさんぽする」（Ver.2.1）：おさんぽ相棒（歩数が入る子）を [pet] に替える。
 /// **相棒が替わるのは、ここ（と新しいたまご）だけ**。ホームで見る子を切り替えても替わらない。
-/// 替える前に、いままでの歩数を今の相棒へ入れる（[confirmPartnerChange]）。替えたら true
+/// まず「〇〇とおさんぽする？」と聞き（[askWalkWith]）、そのあと、いままでの歩数を
+/// 今の相棒へ入れてから替える（[confirmPartnerChange]）。替えたら true
 Future<bool> walkWithFlow(
   BuildContext context,
   WidgetRef ref,
@@ -228,6 +229,8 @@ Future<bool> walkWithFlow(
   if (_walkBusy) return false;
   _walkBusy = true;
   try {
+    if (!await askWalkWith(context, pet.name)) return false;
+    if (!context.mounted) return false;
     if (!await confirmPartnerChange(context, ref)) return false;
     final ok = await ref.read(gameActionsProvider).setPartner(pet.id);
     if (!context.mounted) return ok;
@@ -236,15 +239,39 @@ Future<bool> walkWithFlow(
       ..showSnackBar(
         SnackBar(
           key: const Key('walk-with-done'),
-          content: Text(
-            ok ? '${pet.name}とおさんぽすることになったよ！' : '替えられませんでした',
-          ),
+          content: Text(ok ? '${pet.name}とおさんぽすることになったよ！' : '替えられませんでした'),
         ),
       );
     return ok;
   } finally {
     _walkBusy = false;
   }
+}
+
+/// 「この子とおさんぽする」を押したときの確認（Ver.2.1）。おさんぽするなら true
+Future<bool> askWalkWith(BuildContext context, String name) async {
+  final go = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      key: const Key('walk-with-ask'),
+      scrollable: true, // 大きい文字でも、最後まで読める
+      title: Text('$nameとおさんぽする？'),
+      content: Text('これから歩いた歩数は、$nameの成長に使われるよ。'),
+      actions: [
+        TextButton(
+          key: const Key('walk-with-cancel'),
+          onPressed: () => Navigator.pop(c, false),
+          child: const Text('キャンセル'),
+        ),
+        FilledButton(
+          key: const Key('walk-with-ok'),
+          onPressed: () => Navigator.pop(c, true),
+          child: const Text('おさんぽする'),
+        ),
+      ],
+    ),
+  );
+  return go ?? false;
 }
 
 /// パートナーを替える前（新しいたまごも）：歩数を読み、読めなかったら替えてよいか聞く。

@@ -161,6 +161,24 @@ class HelpTopics {
     ],
   );
 
+  /// 2 匹目を迎えたとき（既存の複数ペットの人は更新のあと）に一度だけ出す、短い説明（Ver.2.1）。
+  /// 記録は [partner] と同じ id で残す。くわしい説明は [partner]（ⓘ・なかま・ヘルプ）
+  static const partnerIntro = HelpTopic(
+    id: 'partner',
+    emoji: '👣',
+    title: 'おさんぽ相棒',
+    lead: 'ホームで なかまに 会えるようになったよ！',
+    points: [
+      '歩いた歩数で育つのは、おさんぽ相棒（👣）の子です',
+      '左右のスワイプや 上のアイコンで、なかまを切り替えられます',
+      'どの なかまにも、ごはんをあげたり なでたり できます',
+      '「この子とおさんぽする」で、おさんぽ相棒を替えられます',
+    ],
+  );
+
+  /// [partnerIntro] の下に添える一言
+  static const partnerIntroFooter = 'くわしくは ⓘ や ヘルプで 見られます';
+
   static final restTicket = HelpTopic(
     id: 'rest_ticket',
     emoji: '🎫',

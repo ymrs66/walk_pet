@@ -8,8 +8,10 @@
 // - 2 匹目の説明は一度だけ。ⓘ・なかま・ヘルプから見なおせる
 // - 島で自由に暮らす子は、切り替えに入らない
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/data/models/health_permission_status.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/domain/help/help_topics.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
@@ -21,6 +23,7 @@ import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
 import 'package:walk_pet/presentation/screens/game/pets_screen.dart';
 import 'package:walk_pet/presentation/widgets/pet2/home_stage.dart';
+import 'package:walk_pet/presentation/widgets/pet2/lively_pet.dart';
 
 import '../db/db_test_support.dart';
 import '../helpers/fake_clock.dart';
@@ -211,10 +214,17 @@ void main() {
     await t.pump(const Duration(seconds: 1));
     await settle(t, 2);
     expect(find.text(HelpTopics.partner.title), findsOneWidget);
-    expect(find.textContaining('歩いた歩数の分だけ'), findsOneWidget);
-    expect(find.textContaining('ごはんをあげたり、なでたり'), findsOneWidget);
-    expect(find.textContaining('左右にスワイプ'), findsOneWidget);
-    expect(find.textContaining('「この子とおさんぽする」'), findsWidgets);
+    // はじめは短い 4 点（Ver.2.1 追加調整）。くわしい説明は ⓘ・ヘルプ
+    for (final p in HelpTopics.partnerIntro.points) {
+      expect(find.text('・$p'), findsOneWidget);
+    }
+    expect(HelpTopics.partnerIntro.points, hasLength(4));
+    expect(find.textContaining('歩いた歩数で育つのは'), findsOneWidget);
+    expect(find.textContaining('スワイプや 上のアイコン'), findsOneWidget);
+    expect(find.textContaining('ごはんをあげたり なでたり'), findsOneWidget);
+    expect(find.textContaining('「この子とおさんぽする」で'), findsOneWidget);
+    expect(find.text(HelpTopics.partnerIntroFooter), findsOneWidget);
+    expect(find.text('・${HelpTopics.partner.points.last}'), findsNothing);
     expect(c.read(hintsProvider), contains('partner'), reason: '出す前に保存');
     await closeDialog(t);
     expect(find.text(HelpTopics.partner.title), findsNothing);
@@ -224,10 +234,13 @@ void main() {
     await settle(t, 6);
     await t.pump(const Duration(seconds: 2));
     expect(find.text(HelpTopics.partner.title), findsNothing);
-    // ⓘ から見なおせる
+    // ⓘ から見なおせる（こちらは くわしい 5 点）
     await t.tap(find.byKey(const Key('pet-switcher-info')));
     await settle(t, 2);
     expect(find.text(HelpTopics.partner.title), findsOneWidget);
+    for (final p in HelpTopics.partner.points) {
+      expect(find.text('・$p'), findsOneWidget);
+    }
     await closeDialog(t);
     expect(find.text(HelpTopics.partner.title), findsNothing);
     // ヘルプの一覧にも入っている
@@ -259,8 +272,23 @@ void main() {
     expect(viewed(), ids[2]);
     expect(partner(), ids[0], reason: '見るだけでは、おさんぽ相棒は替わらない');
     expect(find.byKey(const Key('home-walk-with')), findsOneWidget);
-    // おさんぽ相棒を替える
+    // おさんぽ相棒を替える：まず確認。キャンセルなら替わらない
     await t.tap(find.byKey(const Key('home-walk-with')));
+    await settle(t, 2);
+    expect(find.text('${pet(ids[2]).name}とおさんぽする？'), findsOneWidget);
+    expect(
+      find.text('これから歩いた歩数は、${pet(ids[2]).name}の成長に使われるよ。'),
+      findsOneWidget,
+    );
+    await t.tap(find.byKey(const Key('walk-with-cancel')));
+    await settle(t, 4);
+    expect(find.byKey(const Key('walk-with-ask')), findsNothing);
+    expect(partner(), ids[0], reason: 'キャンセルでは替わらない');
+    expect(viewed(), ids[2]);
+    // もう一度押して「おさんぽする」
+    await t.tap(find.byKey(const Key('home-walk-with')));
+    await settle(t, 2);
+    await t.tap(find.byKey(const Key('walk-with-ok')));
     await settle(t, 8);
     expect(partner(), ids[2]);
     expect(viewed(), ids[2]);
@@ -471,9 +499,88 @@ void main() {
     expect(find.text(HelpTopics.partner.title), findsOneWidget);
     await closeDialog(t);
     await t.tap(find.byKey(Key('walk-with-${ids[1]}')));
+    await settle(t, 2);
+    expect(find.text('${pet(ids[1]).name}とおさんぽする？'), findsOneWidget);
+    expect(partner(), ids[0], reason: '確認の前には替わらない');
+    await t.tap(find.byKey(const Key('walk-with-ok')));
     await settle(t, 8);
     expect(partner(), ids[1]);
     expect(find.text('${pet(ids[1]).name}とおさんぽすることになったよ！'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('おさんぽの確認のあと、歩数を読めなければ、いままでの確認も出る', (t) async {
+    final ids = await open(t, pets: 2);
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: const MaterialApp(home: PetsScreen()),
+      ),
+    );
+    await settle(t, 4);
+    await t.runAsync(() => c.read(healthPermissionProvider.notifier).check());
+    expect(c.read(healthPermissionProvider).canReadSteps, isTrue);
+    health.setFailure();
+    clock.advance(const Duration(minutes: 1)); // 30 秒の省略を越える
+    await t.tap(find.byKey(Key('walk-with-${ids[1]}')));
+    await settle(t, 2);
+    await t.tap(find.byKey(const Key('walk-with-ok')));
+    await settle(t, 6);
+    expect(find.text('歩数を読みこめませんでした'), findsOneWidget);
+    await t.tap(find.text('あとにする'));
+    await settle(t, 6);
+    expect(partner(), ids[0], reason: '「あとにする」なら替わらない');
+    // もう一度：「替える」なら替わる
+    await t.tap(find.byKey(Key('walk-with-${ids[1]}')));
+    await settle(t, 2);
+    await t.tap(find.byKey(const Key('walk-with-ok')));
+    await settle(t, 6);
+    await t.tap(find.text('替える'));
+    await settle(t, 8);
+    expect(partner(), ids[1]);
+    await close(t);
+  });
+
+  // 小さい画面・大きい文字（Ver.2.1 追加調整）：縮めすぎず、折り返し・縦スクロールで収める
+  testWidgets('幅 320・文字 2 倍：はみ出さない。名前を切らず、おさんぽボタンも押せる', (t) async {
+    final ids = await open(t, size: const Size(320, 568), text: 2);
+    expect(t.takeException(), isNull, reason: 'はみ出し（RenderFlex overflow）がない');
+    expect(find.byKey(const Key('status-card-stacked')), findsOneWidget);
+    // ペットはなでられる大きさ
+    expect(
+      t.widget<LivelyPet>(find.byType(LivelyPet).first).size,
+      greaterThanOrEqualTo(64),
+    );
+    // 相棒の名前は「…」で切れない
+    final name = find.text(pet(ids[0]).name).first;
+    final p = t.renderObject<RenderParagraph>(name);
+    expect(p.didExceedMaxLines, isFalse);
+    // ほかの子へ切り替えて、おさんぽボタンまでスクロールして押せる
+    await t.tap(icon(ids[1]));
+    await settle(t, 4);
+    final walk = find.byKey(const Key('home-walk-with'));
+    expect(walk, findsOneWidget);
+    await t.ensureVisible(walk);
+    await settle(t, 2);
+    await t.tap(walk);
+    await settle(t, 2);
+    expect(find.byKey(const Key('walk-with-ask')), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await t.tap(find.byKey(const Key('walk-with-ok')));
+    await settle(t, 8);
+    expect(partner(), ids[1]);
+    expect(t.takeException(), isNull);
+    await close(t);
+  });
+
+  testWidgets('ふつうの画面（390×844・文字 1 倍）：いままでの並びのまま', (t) async {
+    await open(t);
+    expect(find.byKey(const Key('status-card-stacked')), findsNothing);
+    expect(find.byKey(const Key('name-plate-compact')), findsNothing);
+    // 歩数カードと連続記録は横に並ぶ
+    final streak = t.getRect(find.byKey(const Key('rest-ticket-help')));
+    expect(streak.left, greaterThan(390 / 2), reason: '連続記録は歩数カードの右');
+    expect(streak.top, lessThan(80), reason: '上の段にある（下の段に積まない）');
     await close(t);
   });
 }

@@ -26,6 +26,7 @@ final nextGoalsProvider = Provider.autoDispose.family<List<NextGoal>, int>((
     facts: ref.watch(achievementFactsProvider),
     day: _day(AppClock.now()),
     limit: limit,
+    multi: ref.watch(switchablePetsProvider.select((l) => l.length >= 2)),
   );
 });
 
@@ -87,22 +88,7 @@ class NextGoalsCard extends ConsumerWidget {
                     ),
                     child: Row(
                       children: [
-                        Expanded(
-                          // 長い・文字が大きいときは折り返さずに縮める（ペットの場所を減らさない）
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              '${g.emoji}  ${g.text}',
-                              maxLines: 1,
-                              style: const TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: Color(0xFF33402F),
-                              ),
-                            ),
-                          ),
-                        ),
+                        Expanded(child: _GoalText('${g.emoji}  ${g.text}')),
                         Icon(
                           Icons.chevron_right,
                           size: 16,
@@ -118,4 +104,47 @@ class NextGoalsCard extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// 案内の 1 行。少し長いだけなら 1 行のまま少し縮める（ペットの場所を減らさない）。
+/// 縮めると読みにくくなるほど長いとき（相棒の名前が入ったときなど）は 2 行に折り返す（Ver.2.1）
+class _GoalText extends StatelessWidget {
+  const _GoalText(this.text);
+  final String text;
+
+  /// これより小さく縮めるなら、折り返す
+  static const _minScale = 0.8;
+
+  static const _style = TextStyle(
+    fontSize: 12.5,
+    fontWeight: FontWeight.w600,
+    color: Color(0xFF33402F),
+  );
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: _style),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final width = painter.width;
+      painter.dispose();
+      if (width * _minScale <= box.maxWidth) {
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(text, maxLines: 1, style: _style),
+        );
+      }
+      return Text(
+        text,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: _style,
+      );
+    },
+  );
 }

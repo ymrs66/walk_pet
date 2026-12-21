@@ -34,6 +34,9 @@ class NextGoal {
 ///   達成間近のまま止まった目標があっても、成長・エリアが何日も隠れないように
 /// - 育成エネルギー・探索ポイントは、どうぐの効果で歩数より多くたまるので、**「歩」とは書かない**
 /// - まだ見ぬエリア・秘密の目標の名前は出さない。毎日の歩数や連続記録で急かすものは出さない
+/// - どうぐ・成長・なかよし度は、おさんぽ相棒（[pet]）のこと。ホームで別の子を見ていても
+///   取りちがえないように、相棒に効くどうぐには名前を出す。2 匹以上（[multi]）なら
+///   「おさんぽ相棒の」を添え、成長・なかよし度にも名前を付ける（Ver.2.1）
 class NextGoals {
   static const max = 2;
 
@@ -51,13 +54,14 @@ class NextGoals {
     AchievementFacts facts = const AchievementFacts(),
     int day = 0,
     int limit = max,
+    bool multi = false,
   }) {
     final waiting = finds.where((f) => f.claimable).length;
     final aims = _aims(
       [
-        ?_growth(pet),
+        ?_growth(pet, multi: multi),
         ?_area(island),
-        ?_bond(pet),
+        ?_bond(pet, multi: multi),
         ?_achievement(achievements, achieved, facts),
       ],
       day,
@@ -69,7 +73,11 @@ class NextGoals {
         : NextGoal(
             id: 'item',
             emoji: tool.emoji,
-            text: '${tool.name}を 使えるよ',
+            text: !_forPartner(tool.effect)
+                ? '${tool.name}を 使えるよ'
+                : multi
+                ? 'おさんぽ相棒の ${pet.name}に ${tool.name}を 使えるよ'
+                : '${pet.name}に ${tool.name}を 使えるよ',
             link: NextGoalLink.items,
           );
     final itemFirst = waiting == 0 && limit > 1;
@@ -104,7 +112,17 @@ class NextGoals {
     return [lead, ...sorted.where((g) => g != lead)];
   }
 
-  static NextGoal? _growth(PetGrowth p) {
+  /// おさんぽ相棒に効くどうぐ（シューズ・なかよしの実・ゆめの鈴）。
+  /// コンパス・クローバー・バッグは島の探索に効くので、名前は付けない
+  static bool _forPartner(SpecialEffect e) =>
+      e == SpecialEffect.energyBoost ||
+      e == SpecialEffect.affinity ||
+      e == SpecialEffect.dreamExtend;
+
+  /// 2 匹以上のとき、相棒の名前を前に付ける
+  static String _who(PetGrowth p, bool multi) => multi ? '${p.name}の ' : '';
+
+  static NextGoal? _growth(PetGrowth p, {bool multi = false}) {
     if (p.branchPending || p.evolutionPending) return null; // 進化の案内が別に出る
     final from = p.previousThreshold;
     final to = p.nextThreshold;
@@ -119,8 +137,8 @@ class NextGoals {
       id: 'growth',
       emoji: '🌱',
       text: p.nearGrowth
-          ? 'もうすぐ ${p.stage == GrowthStage.egg ? 'うまれるよ' : '成長するよ'}！ あと ${_n(left)}'
-          : '$whatまで 育成エネルギー あと ${_n(left)}',
+          ? '${multi ? '${p.name}は ' : ''}もうすぐ ${p.stage == GrowthStage.egg ? 'うまれるよ' : '成長するよ'}！ あと ${_n(left)}'
+          : '${_who(p, multi)}$whatまで 育成エネルギー あと ${_n(left)}',
       link: NextGoalLink.status,
       progress: p.stageProgress,
     );
@@ -142,14 +160,14 @@ class NextGoals {
     );
   }
 
-  static NextGoal? _bond(PetGrowth p) {
+  static NextGoal? _bond(PetGrowth p, {bool multi = false}) {
     if (p.stage == GrowthStage.egg) return null;
     final left = BondLevel.maxAffinity - p.affinity;
     if (left <= 0) return null;
     return NextGoal(
       id: 'bond',
       emoji: '💗',
-      text: '「${BondLevel.partner.label}」まで なかよし度 あと $left',
+      text: '${_who(p, multi)}「${BondLevel.partner.label}」まで なかよし度 あと $left',
       link: NextGoalLink.status,
       progress: (p.affinity / BondLevel.maxAffinity).clamp(0.0, 1.0),
     );

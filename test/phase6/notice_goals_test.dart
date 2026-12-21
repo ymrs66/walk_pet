@@ -127,7 +127,9 @@ void main() {
       AchievementFacts facts = const AchievementFacts(),
       int day = 0,
       int limit = NextGoals.max,
+      bool multi = false,
     }) => NextGoals.pick(
+      multi: multi,
       day: day,
       pet: pet ?? _pet(),
       island: IslandState(
@@ -144,6 +146,37 @@ void main() {
       facts: facts,
       limit: limit,
     );
+
+    test('どうぐの案内：相棒に効くどうぐは名前を出す。島に効くどうぐは出さない（Ver.2.1）', () {
+      String text(Map<String, int> items, {bool multi = false}) => pick(
+        items: items,
+        multi: multi,
+      ).firstWhere((g) => g.id == 'item').text;
+      expect(text({'boost_shoes': 1}), 'ぴよすけに てくてくシューズを 使えるよ');
+      expect(
+        text({'boost_shoes': 1}, multi: true),
+        'おさんぽ相棒の ぴよすけに てくてくシューズを 使えるよ',
+      );
+      expect(
+        text({'friendship_berry': 1}, multi: true),
+        'おさんぽ相棒の ぴよすけに なかよしの実を 使えるよ',
+      );
+      for (final id in ['magic_compass', 'lucky_clover', 'souvenir_bag']) {
+        final t = text({id: 1}, multi: true);
+        expect(t, isNot(contains('ぴよすけ')), reason: id);
+        expect(t, endsWith('を 使えるよ'));
+      }
+      // 2 匹以上なら、成長・なかよし度にも相棒の名前
+      final g = pick(multi: true);
+      expect(g.where((x) => x.id == 'growth' || x.id == 'bond'), isNotEmpty);
+      for (final x in g.where((x) => x.id == 'growth' || x.id == 'bond')) {
+        expect(x.text, startsWith('ぴよすけ'), reason: x.id);
+      }
+      // 1 匹のときは、いままでどおり（名前なし）
+      for (final x in pick().where((x) => x.id == 'growth' || x.id == 'bond')) {
+        expect(x.text, isNot(contains('ぴよすけ')));
+      }
+    });
 
     test('2 件：今できること＋次に目指すこと。どうぐを使わずにいても目標が出る', () {
       List<String> ids(List<NextGoal> g) => [for (final x in g) x.id];
@@ -246,7 +279,10 @@ void main() {
           final g = pick(points: 48000, pet: pet, day: day);
           expect(g, hasLength(lessThanOrEqualTo(2)));
           if (text != null) expect(g.first.text, text);
-          expect(g.any((x) => x.text.contains('もうすぐ 成長')), stage != GrowthStage.egg && text != null);
+          expect(
+            g.any((x) => x.text.contains('もうすぐ 成長')),
+            stage != GrowthStage.egg && text != null,
+          );
         }
       }
       // 選ぶのを待っている間は、進化の案内だけ

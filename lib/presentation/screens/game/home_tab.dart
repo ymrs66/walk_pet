@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show FlexParentData, RenderFlex;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/clock.dart';
@@ -959,13 +960,59 @@ class _HomeTabState extends ConsumerState<HomeTab>
 
   /// 2 匹目を迎えた（または、すでに 2 匹以上いる人の更新後）：一度だけ説明する。
   /// 出す前に「見た」と保存する（途中で閉じても、もう一度は出さない）
+  /// ホームの縦の並び（ペット以外の高さを測る）
+  final _homeColumnKey = GlobalKey();
+
+  /// ペットの場所を [_minStage] 残すのに要る高さ（Ver.2.1）。まだ測っていなければ null
+  double? _needHeight;
+
+  /// 狭い画面・大きい文字のとき、ペットの場所が細くなりすぎないように、ほかの欄の高さを
+  /// 測って、ホーム全体を縦に伸ばす（そのぶんスクロールする）。ふつうの画面では何もしない。
+  /// ほかの欄の高さは全体の高さで変わらないので、1 回測れば決まる
+  /// 狭い画面・大きい文字で、まだ測っていない最初の 1 コマは、多めに取っておく
+  /// （足りずに はみ出すのを防ぐ。測ったら、ちょうどの高さに直す）
+  double _homeHeight(BuildContext context, double view) => math.max(
+    math.max(view, _minHomeHeight),
+    _needHeight ?? (_stackedLayout(context) ? view + 800 : 0),
+  );
+
+  void _fitHome(double view) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final flex = _homeColumnKey.currentContext?.findRenderObject();
+      if (flex is! RenderFlex || !flex.hasSize) return;
+      var fixed = 0.0;
+      flex.visitChildren((c) {
+        if (c is! RenderBox || !c.hasSize) return;
+        final data = c.parentData;
+        if (data is FlexParentData && (data.flex ?? 0) > 0) return; // ペットの場所
+        fixed += c.size.height;
+      });
+      final need = fixed + _minStage;
+      final old = _needHeight;
+      if (old != null && (need - old).abs() <= 1) return;
+      final before = _homeHeight(context, view);
+      _needHeight = need;
+      // 高さが変わるときだけ組み直す（ふつうの画面では何もしない）
+      if ((_homeHeight(context, view) - before).abs() > 1) setState(() {});
+    });
+  }
+
+  /// ペットの場所の最小の高さ（ペット 64 が見えて、なでられる大きさ）
+  static const _minStage = 80.0;
+
   Future<void> _showIntro() async {
     if (_introShowing) return;
     _introShowing = true;
     try {
       await ref.read(hintsProvider.notifier).markSeen(HelpTopics.partner.id);
       if (!mounted) return;
-      await showHelpTopic(context, HelpTopics.partner);
+      // はじめは短く（4 点）。くわしい説明は ⓘ・なかま・ヘルプ
+      await showHelpTopic(
+        context,
+        HelpTopics.partnerIntro,
+        footer: HelpTopics.partnerIntroFooter,
+      );
     } finally {
       _introShowing = false;
       if (mounted) setState(() {});
@@ -1211,6 +1258,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
               final room =
                   box.maxHeight / MediaQuery.textScalerOf(context).scale(1);
               final compact = room < _compactHomeHeight;
+              _fitHome(box.maxHeight);
               final call = _callFor(g, all, canAdopt: canAdopt);
               final calling = call != null;
               _pruneAttention(all);
@@ -1218,8 +1266,10 @@ class _HomeTabState extends ConsumerState<HomeTab>
               return SingleChildScrollView(
                 // ふつうは 1 画面に収まる。極端に狭いときだけスクロールする
                 child: SizedBox(
-                  height: math.max(box.maxHeight, _minHomeHeight),
+                  // ペットの場所が足りなければ、そのぶん縦に伸ばしてスクロールする（Ver.2.1）
+                  height: _homeHeight(context, box.maxHeight),
                   child: Column(
+                    key: _homeColumnKey,
                     children: [
                       _TopBar(
                         onRequestPermission: widget.onRequestPermission,
@@ -1462,7 +1512,8 @@ class _TopBar extends ConsumerWidget {
       stepsBody = TextButton.icon(
         onPressed: onRequestPermission,
         icon: const Icon(Icons.directions_walk),
-        label: const Text('歩数を使う許可'),
+        // 大きい文字では「許／可」で切れないよう、ことばの区切りで折り返す（Ver.2.1）
+        label: const Wrap(children: [Text('歩数を'), Text('使う許可')]),
       );
     } else {
       stepsBody = Column(
@@ -1519,6 +1570,93 @@ class _TopBar extends ConsumerWidget {
         ],
       );
     }
+    // 狭い画面・大きい文字（Ver.2.1）：連続記録を歩数の下の段へ。横に並べると、どちらも
+    // 縮んだり折り返したりして読みにくいため
+    final stacked = _stackedLayout(context);
+    final streakCard = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: stacked ? double.infinity : 110),
+      child: InkWell(
+        key: const Key('rest-ticket-help'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => showRestTicketHelp(context, tickets: streak.restTickets),
+        child: _Glass(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '🔥 ${streak.currentStreak}日',
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '🎫 おやすみ券 ${streak.restTickets}',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    const SizedBox(width: 2),
+                    Icon(
+                      Icons.info_outline,
+                      size: 12,
+                      color: Colors.grey.shade700,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final tools = Column(
+      children: [
+        IconButton(
+          tooltip: '設定',
+          color: dark ? Colors.white : null,
+          icon: const Icon(Icons.settings),
+          onPressed: () => showSettingsDialog(context, ref),
+        ),
+        if (DevTools.enabled && !ref.watch(hideDevMarksProvider))
+          IconButton(
+            tooltip: '開発メニュー',
+            color: dark ? Colors.white : null,
+            icon: const Icon(Icons.construction),
+            onPressed: () => Navigator.of(
+              context,
+            ).push(MaterialPageRoute(builder: (_) => const DevMenuScreen())),
+          ),
+      ],
+    );
+    if (stacked) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: double.infinity,
+                    child: _Glass(child: stepsBody),
+                  ),
+                  const SizedBox(height: 6),
+                  streakCard,
+                ],
+              ),
+            ),
+            tools,
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 8, 4, 0),
       child: Row(
@@ -1526,71 +1664,20 @@ class _TopBar extends ConsumerWidget {
         children: [
           Expanded(child: _Glass(child: stepsBody)),
           const SizedBox(width: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 110),
-            child: InkWell(
-              key: const Key('rest-ticket-help'),
-              borderRadius: BorderRadius.circular(16),
-              onTap: () =>
-                  showRestTicketHelp(context, tickets: streak.restTickets),
-              child: _Glass(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '🔥 ${streak.currentStreak}日',
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            '🎫 おやすみ券 ${streak.restTickets}',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          const SizedBox(width: 2),
-                          Icon(
-                            Icons.info_outline,
-                            size: 12,
-                            color: Colors.grey.shade700,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Column(
-            children: [
-              IconButton(
-                tooltip: '設定',
-                color: dark ? Colors.white : null,
-                icon: const Icon(Icons.settings),
-                onPressed: () => showSettingsDialog(context, ref),
-              ),
-              if (DevTools.enabled && !ref.watch(hideDevMarksProvider))
-                IconButton(
-                  tooltip: '開発メニュー',
-                  color: dark ? Colors.white : null,
-                  icon: const Icon(Icons.construction),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => const DevMenuScreen()),
-                  ),
-                ),
-            ],
-          ),
+          streakCard,
+          tools,
         ],
       ),
     );
   }
+}
+
+/// 狭い画面・大きい文字のとき、横に並べていた物を縦に積む（Ver.2.1）。
+/// ふつうの画面（幅 320 以上で文字 1.3 倍まで）では、いままでの並びのまま
+bool _stackedLayout(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(1);
+  final width = MediaQuery.sizeOf(context).width;
+  return scale >= 1.5 || width / scale < 240;
 }
 
 /// 歩数の下の 1 行（Phase 6-5）：今日の分は今日のうちに。タップでくわしい説明
@@ -1706,9 +1793,7 @@ class _NamePlate extends StatelessWidget {
   final bool? walking;
   final VoidCallback? onWalk;
 
-  /// 「いっしょにおさんぽ中」／「この子とおさんぽする」。
-  /// 狭い画面（1 行の名前札）では出さない：👣はミニアイコンで分かり、おさんぽする
-  /// ボタンはステータス（プロフィール）から押せる
+  /// 「いっしょにおさんぽ中」／「この子とおさんぽする」（狭い画面でも出す。Ver.2.1）
   Widget? _walk() => switch (walking) {
     null => null,
     true => const Text(
@@ -1726,7 +1811,7 @@ class _NamePlate extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 14),
           visualDensity: VisualDensity.compact,
         ),
-        child: const Text('👣 この子とおさんぽする'),
+        child: const Text('👣 この子とおさんぽする', textAlign: TextAlign.center),
       ),
     ),
   };
@@ -1736,13 +1821,15 @@ class _NamePlate extends StatelessWidget {
     final form = pet.form != 'normal'
         ? DreamForm.all.firstWhere((f) => f.id == pet.form).name
         : species.formName(pet.stage, pet.branch);
+    // 狭い・文字が大きいときは、名前を 2 行まで折り返す（「ぴよ…」と切らない。Ver.2.1）
     final name = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(
           child: Text(
             pet.name,
-            maxLines: 1,
+            maxLines: compact ? 2 : 1,
+            textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: compact ? 16 : 18,
@@ -1765,12 +1852,15 @@ class _NamePlate extends StatelessWidget {
             color: Colors.white.withValues(alpha: 0.9),
             borderRadius: BorderRadius.circular(20),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
+          // 名前・機嫌と満腹度を 1 列に詰めると、名前が切れていた。折り返して並べる（Ver.2.1）
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
             children: [
-              Flexible(child: name),
-              const SizedBox(width: 8),
+              name,
               HomePetStatusRow(pet: pet, compact: true),
+              ?_walk(),
             ],
           ),
         ),
@@ -1845,101 +1935,123 @@ class _StatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final hi = pet.nextThreshold;
     final waiting = pet.branchPending;
+    final stacked = _stackedLayout(context);
+    // なかよし度
+    final hearts = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('なかよし', style: TextStyle(fontSize: 11)),
+        Text(
+          '${'♥' * pet.hearts}${'♡' * (5 - pet.hearts)}',
+          style: const TextStyle(
+            fontSize: 16,
+            color: Color(0xFFEF6C8B),
+            letterSpacing: 1,
+          ),
+        ),
+      ],
+    );
+    // 狭い画面・大きい文字（Ver.2.1）：なかよし度と目標を上の段、そだちを下の段に。
+    // 横 1 列のままだと、そだちの欄が細くなり、文字が縦に並んだり、はみ出したりする
+    Widget layout({required Widget growth, required Widget goal}) => stacked
+        ? Column(
+            key: const Key('status-card-stacked'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: hearts),
+                  const SizedBox(width: 10),
+                  goal,
+                ],
+              ),
+              const SizedBox(height: 6),
+              growth,
+            ],
+          )
+        : Row(
+            children: [
+              hearts,
+              const SizedBox(width: 16),
+              Expanded(child: growth),
+              const SizedBox(width: 10),
+              goal,
+            ],
+          );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16),
       child: _Glass(
-        child: Row(
-          children: [
-            // なかよし度
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('なかよし', style: TextStyle(fontSize: 11)),
-                Text(
-                  '${'♥' * pet.hearts}${'♡' * (5 - pet.hearts)}',
-                  style: const TextStyle(
-                    fontSize: 16,
-                    color: Color(0xFFEF6C8B),
-                    letterSpacing: 1,
-                  ),
+        child: layout(
+          // そだち（育成エネルギー）
+          growth: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 文字がとても大きいときは 2 行になる（横にはみ出さない）
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 6,
+                  children: [
+                    Text(
+                      pet.nearGrowth ? 'そだち　もうすぐ！' : 'そだち',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    Text(
+                      waiting
+                          ? '進化を待っています'
+                          : '${fmtNumber(pet.energy)} / ${fmtNumber(hi)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(width: 16),
-            // そだち（育成エネルギー）
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 文字がとても大きいときは 2 行になる（横にはみ出さない）
-                  SizedBox(
-                    width: double.infinity,
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      spacing: 6,
-                      children: [
-                        Text(
-                          pet.nearGrowth ? 'そだち　もうすぐ！' : 'そだち',
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        Text(
-                          waiting
-                              ? '進化を待っています'
-                              : '${fmtNumber(pet.energy)} / ${fmtNumber(hi)}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: pet.stageProgress,
-                      minHeight: 8,
-                      color: const Color(0xFF8CC26B),
-                      backgroundColor: Colors.black12,
-                    ),
-                  ),
-                ],
               ),
-            ),
-            const SizedBox(width: 10),
-            // ちいさな目標への入口（きろく の下と同じ一覧）
-            InkWell(
-              key: const Key('home-achievements'),
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const AchievementsScreen()),
+              const SizedBox(height: 4),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: pet.stageProgress,
+                  minHeight: 8,
+                  color: const Color(0xFF8CC26B),
+                  backgroundColor: Colors.black12,
+                ),
               ),
-              child: Tooltip(
-                message: 'ちいさな目標',
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('🏆', style: TextStyle(fontSize: 16)),
-                      // トロフィーだけでは何の入口か分かりにくいので短い文字を添える
-                      const Text(
-                        '目標',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
-                        ),
+            ],
+          ),
+          // ちいさな目標への入口（きろく の下と同じ一覧）
+          goal: InkWell(
+            key: const Key('home-achievements'),
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const AchievementsScreen()),
+            ),
+            child: Tooltip(
+              message: 'ちいさな目標',
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Text('🏆', style: TextStyle(fontSize: 16)),
+                    // トロフィーだけでは何の入口か分かりにくいので短い文字を添える
+                    const Text(
+                      '目標',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
                       ),
-                      Text(
-                        '$achieved/$goals',
-                        style: const TextStyle(fontSize: 10),
-                      ),
-                    ],
-                  ),
+                    ),
+                    Text(
+                      '$achieved/$goals',
+                      style: const TextStyle(fontSize: 10),
+                    ),
+                  ],
                 ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
