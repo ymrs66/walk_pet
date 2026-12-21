@@ -870,13 +870,14 @@ class _HomeTabState extends ConsumerState<HomeTab>
     );
   }
 
-  /// となりの子へ（端から先へは進まない。ぐるぐる回さない）
+  /// となりの子へ。端まで来たら反対の端の子へ回る（Ver.2.1：最後の次は最初、最初の前は最後）。
+  /// 1 匹なら替えない。2 匹なら左右どちらでも、もう 1 匹へ。
+  /// 入ってくる向きはスワイプの向きのまま（回るときも、はらった方向から入る）
   void _step(int dir) {
     final list = ref.read(switchablePetsProvider);
     final i = list.indexWhere((x) => x.id == ref.read(homePetProvider).id);
-    final j = i + dir;
-    if (i < 0 || j < 0 || j >= list.length) return _settleSlide();
-    _selectPet(list[j], dir: dir);
+    if (i < 0 || list.length < 2) return _settleSlide();
+    _selectPet(list[(i + dir) % list.length], dir: dir);
   }
 
   void _settleSlide() {

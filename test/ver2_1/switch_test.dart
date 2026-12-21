@@ -3,7 +3,7 @@
 // - 1 匹なら、いままでの画面（ミニアイコン・スワイプ・おさんぽボタンなし）
 // - ミニアイコンは迎えた順で固定。見ている子に緑の輪、おさんぽ相棒に👣、待っている子に「！」
 // - スワイプ・アイコンで見る子だけが替わる。おさんぽ相棒・歩数の行き先は変わらない
-// - 画面の端からのスワイプ・短いスワイプでは替わらない。端の子から先へは進まない
+// - 画面の端からのスワイプ・短いスワイプでは替わらない。端の子からは反対の端へ回る（Ver.2.1）
 // - なでる・ごはんは見ている子に。「この子とおさんぽする」で相棒が替わる
 // - 2 匹目の説明は一度だけ。ⓘ・なかま・ヘルプから見なおせる
 // - 島で自由に暮らす子は、切り替えに入らない
@@ -299,14 +299,16 @@ void main() {
     await close(t);
   });
 
-  testWidgets('スワイプ：左で次・右で前。端の子から先へ進まない。短い・画面の端からは替わらない', (t) async {
+  testWidgets('スワイプ：左で次・右で前。端からは反対の端へ回る。短い・画面の端からは替わらない', (t) async {
     final ids = await open(t, pets: 3);
     final list = [ids[1], ids[0], ids[2]]; // 迎えた順
     expect(viewed(), ids[0]);
     await swipe(t, -160);
     expect(viewed(), list[2], reason: '左へ：次の子');
     await swipe(t, -160);
-    expect(viewed(), list[2], reason: '最後の子から先へは進まない');
+    expect(viewed(), list[0], reason: '最後の子の次は、最初の子');
+    await swipe(t, 160);
+    expect(viewed(), list[2], reason: '最初の子の前は、最後の子');
     await swipe(t, 160);
     await swipe(t, 160);
     expect(viewed(), list[0], reason: '右へ：前の子');
@@ -315,6 +317,66 @@ void main() {
     expect(viewed(), list[0], reason: '短いと元に戻る');
     await swipe(t, -160, from: 10);
     expect(viewed(), list[0], reason: '左端 24dp は OS の「戻る」に残す');
+    expect(partner(), ids[0]);
+    await close(t);
+  });
+
+  testWidgets('ループ：2 匹なら左右どちらでも替わる。アイコンの選択と相棒は合っている', (t) async {
+    final ids = await open(t, pets: 2);
+    final list = [ids[1], ids[0]]; // 迎えた順
+    bool selected(String id) => t.getSemantics(icon(id)).label.contains('表示中');
+    for (final dx in [-160.0, -160.0, 160.0, 160.0]) {
+      final before = viewed();
+      await swipe(t, dx);
+      expect(viewed(), isNot(before), reason: '向き $dx でも替わる');
+      for (final id in list) {
+        expect(selected(id), id == viewed(), reason: 'アイコンの選択が表示と同じ');
+      }
+      expect(partner(), ids[0], reason: '見るだけでは相棒は替わらない');
+    }
+    // 右端 24dp も OS に残す
+    final before = viewed();
+    final w = t.view.physicalSize.width / t.view.devicePixelRatio;
+    await swipe(t, -160, from: w - 10);
+    expect(viewed(), before);
+    await close(t);
+  });
+
+  testWidgets('ループ：1 匹ならスワイプの場所がなく、替わらない', (t) async {
+    final ids = await open(t, pets: 1);
+    expect(find.byKey(const Key('home-swipe')), findsNothing);
+    expect(viewed(), ids[0]);
+    await close(t);
+  });
+
+  testWidgets('ループ：続けてはらっても、表示・アイコン・ずれが合う', (t) async {
+    final ids = await open(t, pets: 3);
+    final list = [ids[1], ids[0], ids[2]];
+    // 動きが終わる前に、続けて 7 回はらう（3 匹で 1 周＋1 つ進む）
+    final r = t.getRect(find.byKey(const Key('home-swipe')));
+    for (var i = 0; i < 7; i++) {
+      await t.dragFrom(r.center, const Offset(-160, 0));
+      await t.pump(const Duration(milliseconds: 40));
+    }
+    await settle(t, 4);
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    final i0 = list.indexOf(ids[0]);
+    expect(viewed(), list[(i0 + 7) % 3]);
+    expect(find.byKey(Key('pet-icon-${viewed()}')), findsOneWidget);
+    expect(t.getSemantics(icon(viewed())).label, contains('表示中'));
+    // ずれが残っていない：ゆっくり 1 周して同じ子に戻ったときと、同じ位置にいる
+    final id = viewed();
+    final fast = t.getRect(find.byKey(ValueKey(id)).first);
+    for (var i = 0; i < 3; i++) {
+      await swipe(t, -160);
+    }
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 200));
+    }
+    expect(viewed(), id);
+    expect(t.getRect(find.byKey(ValueKey(id)).first), fast);
     expect(partner(), ids[0]);
     await close(t);
   });
