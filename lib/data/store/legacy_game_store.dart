@@ -111,7 +111,9 @@ class LegacyGameStore extends GameStore {
   }
 
   @override
-  Future<String> rename(String input) async {
+  Future<String?> rename(String input, {String? petId}) async {
+    // 旧データのペットは 1 匹だけ。ほかの子を指定されたら何もしない
+    if (petId != null && petId != snapshot.pet.id) return null;
     final name = await _repo.renamePet(input);
     _publish();
     return name;

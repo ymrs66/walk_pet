@@ -14,6 +14,7 @@ import '../../../domain/services/ads_bootstrap_service.dart';
 import '../../../domain/services/pet_name.dart';
 import '../../../domain/services/streak_service.dart';
 import '../../providers/ad_providers.dart';
+import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
 import '../../screens/help/help_screen.dart';
 import '../../screens/help/help_widgets.dart';
@@ -537,18 +538,29 @@ void _showEraseStepsConfirmation(BuildContext context, WidgetRef ref) {
 /// - 最大10文字（日本語・英語・絵文字）
 /// - 空欄・空白だけなら「ぴよすけ」に戻す
 /// - キャンセルしたら何も変えない
-Future<void> showRenamePetDialog(BuildContext context, WidgetRef ref) async {
-  final current = ref.read(petProvider).name;
+///
+/// [petId]（Ver.2.1）：名前を変える子。開いた瞬間に決めた ID を、保存まで使う。null ならパートナー
+Future<void> showRenamePetDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  String? petId,
+}) async {
+  final current = petId == null
+      ? ref.read(petProvider).name
+      : petById(ref.read(petsProvider), petId)?.name;
+  if (current == null) return; // その子がいない（ほかの子の名前は変えない）
   final input = await showDialog<String>(
     context: context,
     builder: (_) => _RenamePetDialog(initialName: current),
   );
   if (input == null) return; // キャンセル
-  final saved = await ref.read(gameActionsProvider).renamePet(input);
+  final saved = await ref
+      .read(gameActionsProvider)
+      .renamePet(input, petId: petId);
   if (!context.mounted) return;
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text('なまえを「$saved」にしました'),
+      content: Text(saved == null ? 'なまえを変えられませんでした' : 'なまえを「$saved」にしました'),
       duration: const Duration(seconds: 2),
     ),
   );

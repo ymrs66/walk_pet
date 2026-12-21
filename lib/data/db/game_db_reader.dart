@@ -11,9 +11,11 @@ class GameDbReader {
   static const _h = DbSchema.healthAlias;
 
   /// パートナーのペット。いなければ null
-  static Future<Pet?> readPet(DatabaseExecutor db) async {
-    final rows =
-        await db.query('pets', where: 'is_partner = 1', orderBy: 'created_at', limit: 1);
+  /// パートナー（[petId] を渡したら、その子。いなければ null。ほかの子で代わりにしない）
+  static Future<Pet?> readPet(DatabaseExecutor db, {String? petId}) async {
+    final rows = petId == null
+        ? await db.query('pets', where: 'is_partner = 1', orderBy: 'created_at', limit: 1)
+        : await db.query('pets', where: 'id = ?', whereArgs: [petId], limit: 1);
     if (rows.isEmpty) return null;
     final r = rows.first;
     return Pet(

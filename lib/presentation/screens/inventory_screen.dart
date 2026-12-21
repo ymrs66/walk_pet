@@ -176,10 +176,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               count: item.count,
                               petName: pet.name,
                               onFeed: () async {
+                                // あげる子＝ホームで見ている子。押した瞬間に決める（Ver.2.1）
+                                final petId = ref.read(homePetProvider).id;
+                                final toPartner =
+                                    petId == ref.read(growthProvider).id;
                                 final previousStage = ref
                                     .read(petProvider)
                                     .stage;
-                                final r = await giveFood(context, ref, food);
+                                final r = await giveFood(
+                                  context,
+                                  ref,
+                                  food,
+                                  petId: petId,
+                                );
                                 if (r == null || !context.mounted) return;
                                 void snack(String text) =>
                                     ScaffoldMessenger.of(context)
@@ -201,13 +210,19 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                 if (r.status != FeedStatus.fed) {
                                   return snack('食べさせられません');
                                 }
-                                _didAction = true;
-                                ref
-                                    .read(interstitialControllerProvider)
-                                    .recordAction();
+                                // 全画面広告の条件に数えるのは、パートナーへのごはんだけ
+                                // （ほかの子へのごはんで広告を増やさない。報告書 165 §1・10）
+                                if (toPartner) {
+                                  _didAction = true;
+                                  ref
+                                      .read(interstitialControllerProvider)
+                                      .recordAction();
+                                }
                                 final newPet = ref.read(petProvider);
                                 // 変身アイテムの場合は専用ダイアログ
-                                if (food.kind != FoodKind.normal &&
+                                // 変身・段階のお祝いは、パートナーのとき（ほかの子にパートナーの絵を出さない）
+                                if (toPartner &&
+                                    food.kind != FoodKind.normal &&
                                     newPet.isTransformed) {
                                   _celebrated = true;
                                   _showTransformDialog(context, newPet);
@@ -219,7 +234,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                     if (r.gains.isNotEmpty) r.gains,
                                   ].join('\n'),
                                 );
-                                if (previousStage != newPet.stage) {
+                                if (toPartner &&
+                                    previousStage != newPet.stage) {
                                   _celebrated = true;
                                   _showStageUpDialog(context, newPet);
                                 }

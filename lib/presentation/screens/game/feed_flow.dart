@@ -52,25 +52,36 @@ class FeedView {
 /// ごはんの途中か（連打・2 つの画面からの同時の操作で、2 つ減らさない）
 final _feedingProvider = StateProvider<bool>((ref) => false);
 
-/// パートナーにごはんをあげる（Phase 4o）。**ホームともちものは、どちらもここを通る**
-/// （確認・断るかどうか・反応のことばを 1 か所で決める）。やめた・処理中なら null
+/// ごはんをあげる（Phase 4o）。**ホームともちものは、どちらもここを通る**
+/// （確認・断るかどうか・反応のことばを 1 か所で決める）。やめた・処理中なら null。
+///
+/// [petId]（Ver.2.1）：あげる子。押した瞬間に決めた ID を渡し、確認・保存・結果まで同じ子を使う
+/// （途中で見ている子が替わっても、読みなおさない）。null ならパートナー。
+/// その子がいなければ、何も減らさずに [FeedStatus.unavailable] を返す
 Future<FeedView?> giveFood(
   BuildContext context,
   WidgetRef ref,
-  Food food,
-) async {
+  Food food, {
+  String? petId,
+}) async {
   final busy = ref.read(_feedingProvider.notifier);
   if (busy.state) return null;
   busy.state = true;
   try {
-    final pet = ref.read(growthProvider);
+    final id = petId ?? ref.read(growthProvider).id;
+    PetGrowth? find() => petById(ref.read(petsProvider), id);
+    final pet = find();
+    if (pet == null) {
+      return const FeedView(status: FeedStatus.unavailable, line: '');
+    }
     final normal = food.kind == FoodKind.normal;
     // 断るときは食材が減らないので、確認を出さずに、そのまま反応を見せる
     final refuses = normal && Appetite.refuses(pet, AppClock.now());
     if (!refuses && !await confirmFeedWhenFull(context, pet, food)) return null;
     final rest = ref.read(petStatusProvider(pet.id)).rest;
     final before = Satiety.now(pet, AppClock.now());
-    final r = await ref.read(gameActionsProvider).offerFood(food.id);
+    if (!context.mounted) return null;
+    final r = await ref.read(gameActionsProvider).offerFood(food.id, petId: id);
     if (r.refused) {
       final p =
           ref.read(devPersonalityActiveProvider) ??
@@ -82,7 +93,7 @@ Future<FeedView?> giveFood(
       );
     }
     if (!r.ok) return FeedView(status: r.status, line: '');
-    final after = Satiety.now(ref.read(growthProvider), AppClock.now());
+    final after = Satiety.now(find() ?? pet, AppClock.now());
     final taste = normal
         ? FoodTastes.of(pet.speciesId, food.id)
         : FoodTaste.normal;

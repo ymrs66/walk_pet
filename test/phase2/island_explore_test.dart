@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
+import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/data/store/game_store.dart';
 import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/pets/gift_taste.dart';
@@ -224,17 +225,36 @@ void main() {
   });
 
   group('素材の使い道（3-3）・ふれあい（3-4）', () {
-    test('たべもの：パートナーと食べる。パートナー以外・たまごには使えない', () async {
+    test('たべもの：パートナー・育てている子と食べる。島で自由に暮らす子には使えない（Ver.2.1）', () async {
       await start();
-      await store().debugAddIslandItem('kinomi_s', 2);
+      await store().debugAddIslandItem('kinomi_s', 3);
       await store().debugAddResident('ashipo');
+      await store().debugAddResident('arukinoko');
       final partner = snap().pets.first;
-      final resident = snap().pets.firstWhere((p) => !p.isPartner);
+      final raising = snap().pets.firstWhere((p) => p.speciesId == 'ashipo');
+      final free = snap().pets.firstWhere((p) => p.speciesId == 'arukinoko');
+      // 島で自由に暮らす子にする
+      await (store() as DbGameStore).db.rawDatabase.update(
+        'pets',
+        {'free_since': '2026-12-01T00:00:00.000Z'},
+        where: 'id = ?',
+        whereArgs: [free.id],
+      );
+      await store().reload();
       final a = c.read(gameActionsProvider);
-      expect(await a.useIslandItem('kinomi_s', resident.id), isNull);
+      expect(await a.useIslandItem('kinomi_s', free.id), isNull);
+      expect(await a.useIslandItem('kinomi_s', 'no_such_pet'), isNull);
+      expect(snap().islandItems['kinomi_s'], 3, reason: '使えなければ減らない');
       final r = await a.useIslandItem('kinomi_s', partner.id);
       expect(r!.gained, 2);
       expect(snap().pets.first.affinity, partner.affinity + 2);
+      final r2 = await a.useIslandItem('kinomi_s', raising.id);
+      expect(r2!.gained, 2);
+      expect(
+        snap().pets.firstWhere((p) => p.id == raising.id).affinity,
+        raising.affinity + 2,
+      );
+      expect(snap().pets.first.affinity, partner.affinity + 2, reason: 'ほかの子は変わらない');
       expect(snap().islandItems['kinomi_s'], 1);
     });
 

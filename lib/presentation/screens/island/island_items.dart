@@ -90,11 +90,9 @@ class _ItemTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final partner = ref
-        .watch(petsProvider)
-        .where((p) => p.isPartner)
-        .firstOrNull;
-    final canEat = partner != null && partner.stage != GrowthStage.egg;
+    // たべものは、ホームで見ている子と食べる（Ver.2.1。Step 2 ではいつもパートナー）
+    final partner = ref.watch(homePetProvider);
+    final canEat = partner.stage != GrowthStage.egg;
     return Card(
       elevation: 0,
       color: Colors.white,
@@ -116,6 +114,7 @@ class _ItemTile extends ConsumerWidget {
         trailing: switch (material.use) {
           MaterialUse.food => FilledButton.tonal(
             onPressed: canEat
+                // 押した瞬間の子に決める（反応・保存まで同じ子）
                 ? () => useIslandItem(context, ref, material, partner)
                 : null,
             child: const Text('食べる'),

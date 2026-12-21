@@ -410,7 +410,8 @@ class IslandOps {
     [id, n],
   );
 
-  /// 素材を使う（Phase 3-3）。たべもの：パートナーと食べる／おくりもの：選んだ子におくる。
+  /// 素材を使う（Phase 3-3）。たべもの：その子と食べる（パートナー・育てている子。Ver.2.1）／
+  /// おくりもの：選んだ子におくる。
   /// どちらもなかよし度が増える（下がることはない）。コレクション・たまご・持っていない → null
   static Future<IslandUseResult?> useItem(
     Transaction t,
@@ -422,14 +423,19 @@ class IslandOps {
     if (m == null || m.use == MaterialUse.collection) return null;
     final pet = await t.query(
       'pets',
-      columns: ['species_id', 'growth_stage', 'is_partner'],
+      columns: ['species_id', 'growth_stage', 'is_partner', 'free_since'],
       where: 'id = ?',
       whereArgs: [petId],
     );
     if (pet.isEmpty || pet.first['growth_stage'] == GrowthStage.egg.name) {
       return null;
     }
-    if (m.use == MaterialUse.food && pet.first['is_partner'] != 1) return null;
+    // たべものは、パートナーか育てている子だけ（島で自由に暮らす子は、ごはんと同じく対象にしない）
+    if (m.use == MaterialUse.food &&
+        pet.first['is_partner'] != 1 &&
+        pet.first['free_since'] != null) {
+      return null;
+    }
     final have = await t.query(
       'island_items',
       where: 'item_id = ? AND count > 0',

@@ -367,7 +367,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
   }
 
   void _idleBeat() {
-    final g = ref.read(growthProvider);
+    final g = ref.read(homePetProvider);
     final phase =
         ref.read(dayPhaseOverrideProvider) ?? DayPhaseX.of(AppClock.now());
     // 時間がたった分の満腹度・機嫌を、このタイミングで数えなおす（専用のタイマーは作らない）
@@ -450,7 +450,7 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
   /// 眠そうか（しぐさ・行動が、ゆっくりになる）
   bool _drowsy() =>
-      ref.read(petStatusProvider(ref.read(growthProvider).id)).rest ==
+      ref.read(petStatusProvider(ref.read(homePetProvider).id)).rest ==
           PetRest.sleepy ||
       AppClock.now().difference(_lastActed) >= IdleRules.drowsyAfter;
 
@@ -653,11 +653,11 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     // 食べている間・反応の間は、うとうとや ひとりごとを先に終わらせる
     _scene.dropFrom(SceneRank.visit);
     playSe(ref, SoundEffect.pet);
+    // なでる子は、触れた瞬間に決める（Ver.2.1。反応が返るまでに替わっても、同じ子）
+    final id = ref.read(homePetProvider).id;
     // 画面で寝ていたら、起こす反応（Phase 4o。起こしただけで、なかよし度は変わらない）
-    final asleep =
-        ref.read(petStatusProvider(ref.read(growthProvider).id)).mood ==
-        PetMood.asleep;
-    final o = await ref.read(gameActionsProvider).pat(null, asleep);
+    final asleep = ref.read(petStatusProvider(id)).mood == PetMood.asleep;
+    final o = await ref.read(gameActionsProvider).pat(id, asleep);
     if (!mounted) return;
     if (o == null) {
       return _respond(PetLines.pick(PetLines.touched), (_) => _pet.hop());
@@ -670,15 +670,17 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
 
   Future<void> _openFeed() async {
     _userActed();
+    // あげる子は、ごはんを開いた瞬間に決め、選ぶ・確認・保存・反応まで同じ子を使う（Ver.2.1）
+    final petId = ref.read(homePetProvider).id;
     final foodId = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (c) => const _FeedSheet(),
+      builder: (c) => _FeedSheet(petId: petId),
     );
     if (foodId == null || !mounted) return;
     final food = findFoodById(foodId);
     if (food == null) return;
-    final r = await giveFood(context, ref, food);
+    final r = await giveFood(context, ref, food, petId: petId);
     if (r == null || !mounted) return;
     // 選んでいた時間ではなく、あげたときから数える
     _userActed();
@@ -815,7 +817,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
     });
     // 間隔を短くした・もどした：すぐに数えなおす
     ref.listen(idleFastProvider, (_, _) => _idle.restart());
-    final g = ref.watch(growthProvider);
+    // ホームで見ている子（Ver.2.1 Step 2：まだいつもパートナー。歩数が入る子は growthProvider）
+    final g = ref.watch(homePetProvider);
     final emotion = ref.watch(emotionProvider);
     final phase = _phase;
     final mood = ref.watch(petStatusProvider(g.id)).mood;
@@ -1143,7 +1146,8 @@ class _HomeTabState extends ConsumerState<HomeTab> with WidgetsBindingObserver {
                         species: species,
                         color: onBg,
                         compact: compact,
-                        onRename: () => showRenamePetDialog(context, ref),
+                        onRename: () =>
+                            showRenamePetDialog(context, ref, petId: g.id),
                       ),
                       const SizedBox(height: 6),
                       _StatusCard(
@@ -1930,20 +1934,20 @@ class _RoundAction extends StatelessWidget {
   );
 }
 
-/// ごはんを選ぶ
+/// ごはんを選ぶ（[petId]：開いたときに決めた、あげる子）
 class _FeedSheet extends ConsumerWidget {
-  const _FeedSheet();
+  const _FeedSheet({required this.petId});
+  final String petId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final inv = ref.watch(inventoryProvider);
-    final speciesId = ref.watch(growthProvider.select((g) => g.speciesId));
+    final pet = petById(ref.watch(petsProvider), petId);
+    // その子がいない（島へ送り出した など）：ほかの子のごはんには替えない
+    if (pet == null) return const SizedBox(height: 40);
+    final speciesId = pet.speciesId;
     // たまごは おなかがすかない
-    final showFull = ref.watch(
-      growthProvider.select(
-        (g) => g.satiety != null && g.stage != GrowthStage.egg,
-      ),
-    );
+    final showFull = pet.satiety != null && pet.stage != GrowthStage.egg;
     if (inv.isEmpty) {
       return const Padding(
         padding: EdgeInsets.fromLTRB(24, 8, 24, 40),
@@ -1961,7 +1965,7 @@ class _FeedSheet extends ConsumerWidget {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 4),
-            AppetiteNotice(pet: ref.watch(growthProvider)),
+            AppetiteNotice(pet: pet),
             FirstHint(topic: HelpTopics.food),
             Text(
               'ごはんで なかよし度 が上がります（育ち方は歩いた歩数で決まります）',

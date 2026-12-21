@@ -448,13 +448,17 @@ class GameActions {
   }
 
   /// ペットの名前を変える（何度でも・無料）。保存した名前を返す。
-  Future<String> renamePet(String input) => _store.rename(input);
+  /// [petId] が null ならパートナー。その子がいなければ何も変えず null
+  Future<String?> renamePet(String input, {String? petId}) =>
+      _store.rename(input, petId: petId);
 
-  /// ごはんを出す。食べたら emotion も happy にする。おなかいっぱいなら断る（Phase 4o）
-  Future<FeedResult> offerFood(String foodId) async {
+  /// ごはんを出す。食べたら emotion も happy にする。おなかいっぱいなら断る（Phase 4o）。
+  /// [petId]（Ver.2.1）：あげる子。null ならパートナー。いない・あげられない子なら、何も減らさない
+  Future<FeedResult> offerFood(String foodId, {String? petId}) async {
     final r = await _store.offerFood(
       foodId,
       personality: _devEditable ? _ref.read(devPersonalityProvider) : null,
+      petId: petId,
     );
     if (r.ok) {
       _ref.read(emotionProvider.notifier).onFed();
@@ -600,7 +604,9 @@ class GameActions {
   /// 開発用データのときだけ、開発メニューで選んだ性格で反応させられる
   /// 画面で寝ていたら、起こす反応になる（[shownAsleep]。Phase 4o）
   Future<PatOutcome?> pat([String? petId, bool shownAsleep = false]) async {
-    final rest = _devEditable && petId == null
+    // 開発メニューの「眠りの固定」はパートナーだけ（ID を渡しても、パートナーなら同じ）
+    final partner = petId == null || petId == _store.snapshot.pet.id;
+    final rest = _devEditable && partner
         ? _ref.read(restOverrideProvider)
         : null;
     final o = await _store.pat(

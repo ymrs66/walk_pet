@@ -25,6 +25,33 @@ final petsProvider = Provider<List<PetGrowth>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.pets)),
 );
 
+/// ホームで見ている子の ID（Ver.2.1 Step 2。報告書 165 §3）。null ならパートナー。
+///
+/// 歩数が入る子（パートナー＝おさんぽ相棒）とは別に持つ。保存しない（開きなおすとパートナーに戻る）。
+/// Step 2 では、まだだれも書き換えない（いつもパートナーと同じ）。切り替えは Step 3
+final viewedPetIdProvider = StateProvider<String?>((ref) => null);
+
+/// ホームで見ている子。指定した子がいない・島で自由に暮らしている子なら、パートナー
+final homePetProvider = Provider<PetGrowth>((ref) {
+  final pets = ref.watch(petsProvider);
+  final PetGrowth partner =
+      pets.where((p) => p.isPartner).firstOrNull ?? ref.watch(growthProvider);
+  final id = ref.watch(viewedPetIdProvider);
+  if (id == null || id == partner.id) return partner;
+  for (final p in pets) {
+    if (p.id == id && !p.isFree) return p;
+  }
+  return partner;
+});
+
+/// ID でペットを探す（いなければ null。ほかの子で代わりにしない）
+PetGrowth? petById(Iterable<PetGrowth> pets, String id) {
+  for (final p in pets) {
+    if (p.id == id) return p;
+  }
+  return null;
+}
+
 /// 図鑑の発見の記録
 final discoveriesProvider = Provider<Set<String>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.discoveries)),
@@ -194,12 +221,7 @@ final petStatusProvider = Provider.autoDispose.family<PetStatus, String>((
     rest: rest,
     mood: dev && forced != null
         ? forced
-        : MoodRules.of(
-            pet,
-            now,
-            rest: rest,
-            personality: personality,
-          ),
+        : MoodRules.of(pet, now, rest: rest, personality: personality),
   );
 });
 

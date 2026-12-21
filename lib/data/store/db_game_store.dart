@@ -234,6 +234,26 @@ class DbGameStore extends GameStore {
   static Future<Pet> _pet(Transaction t) async =>
       await GameDbReader.readPet(t) ?? Pet.defaultPet;
 
+  /// ごはん・名前などの相手（Ver.2.1）。[petId] が null ならパートナー。
+  /// 指定した子がいなければ null（ほかの子で代わりにしない）
+  static Future<Pet?> _target(Transaction t, String? petId) async =>
+      petId == null
+      ? await _pet(t)
+      : await GameDbReader.readPet(t, petId: petId);
+
+  /// ごはんをあげられる子か：パートナー、または育てている子（島で自由に暮らす子は対象にしない。
+  /// 報告書 165 §3-2）
+  static Future<bool> _canFeed(Transaction t, String petId) async {
+    final rows = await t.query(
+      'pets',
+      columns: ['is_partner', 'free_since'],
+      where: 'id = ?',
+      whereArgs: [petId],
+    );
+    if (rows.isEmpty) return false;
+    return rows.first['is_partner'] == 1 || rows.first['free_since'] == null;
+  }
+
   static Future<void> _addItem(Transaction t, String foodId, int n) async {
     final updated = await t.rawUpdate(
       'UPDATE inventory SET count = count + ? WHERE item_id = ?',
@@ -244,21 +264,39 @@ class DbGameStore extends GameStore {
     }
   }
 
+  /// 変身の期限（Ver.2.1）：パートナーだけでなく、育てている子・島で暮らす子の全員を見る。
+  /// 期限の切れた子だけを元のすがたに戻す。姿と期限のほかは変えない（育ち・なかよし度・もちものはそのまま）。
+  /// 書く直前にもう一度確かめるので、同時に呼ばれても二重に戻さない（戻した子は、もう対象にならない）
   @override
   Future<bool> expireFormIfNeeded() async {
-    final pet = _snapshot.pet;
-    // 変身していない・期限前なら書き込まない（同期のたびに版を進めない）
-    if (!pet.isTransformed || !pet.isFormExpired) return false;
+    // 期限の切れた子がいなければ書き込まない（同期のたびに版を進めない）
+    final waiting = await db.read(_expiredForms);
+    if (waiting.value.isEmpty) return false;
     return _write('expireForm', (w) async {
-      final current = await _pet(w.txn);
-      if (!current.isTransformed || !current.isFormExpired) return false;
-      await _savePet(
-        w.txn,
-        current.clearForm(),
-        AppClock.now().toIso8601String(),
-      );
+      final expired = await _expiredForms(w.txn);
+      if (expired.isEmpty) return false;
+      final now = AppClock.now().toIso8601String();
+      for (final pet in expired) {
+        await _savePet(w.txn, pet.clearForm(), now);
+      }
       return true;
     });
+  }
+
+  /// 変身の期限が切れている子（全員）
+  static Future<List<Pet>> _expiredForms(DatabaseExecutor t) async {
+    final rows = await t.query(
+      'pets',
+      columns: ['id'],
+      where: "form != 'normal'",
+      orderBy: 'created_at, id',
+    );
+    return [
+      for (final r in rows)
+        if (await GameDbReader.readPet(t, petId: r['id'] as String)
+            case final p? when p.isTransformed && p.isFormExpired)
+          p,
+    ];
   }
 
   @override
@@ -268,19 +306,25 @@ class DbGameStore extends GameStore {
   Future<FeedResult> offerFood(
     String foodId, {
     Personality? personality,
+    String? petId,
   }) async {
     final food = findFoodById(foodId);
     if (food == null) return FeedResult.unavailable;
     return _write('feed', (w) async {
       final t = w.txn;
       final now = AppClock.now();
+      // 相手を先に確かめる（いない・あげられない子なら、何も減らさない。ほかの子で代わりにしない）
+      if (petId != null && !await _canFeed(t, petId)) {
+        return FeedResult.unavailable;
+      }
       final have = await t.query(
         'inventory',
         where: 'item_id = ? AND count > 0',
         whereArgs: [foodId],
       );
       if (have.isEmpty) return FeedResult.unavailable;
-      final before = await _pet(t);
+      final before = await _target(t, petId);
+      if (before == null) return FeedResult.unavailable;
       final updated = FeedRules.apply(before, food, now, _random);
       if (updated == null) return FeedResult.unavailable;
       // おなかいっぱいなら断る（Phase 4o）。食材・なかよし度・満腹度・最後に食べた時刻は変えない。
@@ -349,17 +393,19 @@ class DbGameStore extends GameStore {
   }
 
   @override
-  Future<String> rename(String input) async {
+  Future<String?> rename(String input, {String? petId}) async {
     final name = PetName.normalize(input);
-    await _write('rename', (w) async {
-      final pet = await _pet(w.txn);
+    final done = await _write('rename', (w) async {
+      final pet = await _target(w.txn, petId);
+      if (pet == null) return false;
       await _savePet(
         w.txn,
         pet.renamed(name),
         AppClock.now().toIso8601String(),
       );
+      return true;
     });
-    return name;
+    return done ? name : null;
   }
 
   // ---------------------------------------------------------------------------

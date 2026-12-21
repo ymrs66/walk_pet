@@ -180,24 +180,35 @@ abstract class GameStore {
   /// 読み直す（日付が変わって「今日」の値が変わったときなど）
   Future<void> reload();
 
-  /// 変身の期限が切れていれば元に戻す。戻したら true
+  /// 変身の期限が切れていれば元に戻す。戻したら true。
+  /// Ver.2.1：パートナーだけでなく、育てている子・島で暮らす子の全員を見る
   Future<bool> expireFormIfNeeded();
 
   /// ごはん（食材を 1 つ減らし、ペットが変わる。最後に食べた時刻も記録）
   Future<bool> feed(String foodId);
 
   /// ごはんを出す（Phase 4o）。おなかいっぱいなら断る（食材は減らない）。
-  /// [personality] は開発用の上書き
+  /// [personality] は開発用の上書き。
+  /// [petId]（Ver.2.1）：あげる子。null ならパートナー。指定した子がいない・あげられない子なら
+  /// 何も減らさず [FeedResult.unavailable]（ほかの子で代わりにあげない）
   Future<FeedResult> offerFood(
     String foodId, {
     Personality? personality,
-  }) async => await feed(foodId) ? FeedResult.fed : FeedResult.unavailable;
+    String? petId,
+  }) async {
+    // 旧データのペットは 1 匹だけ。ほかの子を指定されたら、何も減らさない
+    if (petId != null && petId != snapshot.pet.id) {
+      return FeedResult.unavailable;
+    }
+    return await feed(foodId) ? FeedResult.fed : FeedResult.unavailable;
+  }
 
   /// おみやげを受け取る（[stepsDate] の歩数 [steps] が条件を満たし、今日まだ受け取っていない場合）
   Future<bool> claimReward(String foodId, int steps, String stepsDate);
 
-  /// 名前を変える。保存した名前を返す
-  Future<String> rename(String input);
+  /// 名前を変える。保存した名前を返す。
+  /// [petId]（Ver.2.1）：変える子。null ならパートナー。指定した子がいなければ何も変えず null
+  Future<String?> rename(String input, {String? petId});
 
   /// 取得した**今日の**歩数を記録する（失敗も記録する）。
   ///
