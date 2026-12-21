@@ -660,12 +660,12 @@ class DbGameStore extends GameStore {
         await t.insert('grants', {
           'grant_id': 'streak:${b.runStart}:day$day',
           'kind': 'streak',
-          'item_id': 'kinomi',
+          'item_id': WalkStreak.bonusFood,
           'amount': 1,
           'local_date': b.reachedDate,
           'created_at': nowIso,
         });
-        await _addItem(t, 'kinomi', 1); // きのみ 1 個（従来どおり）
+        await _addItem(t, WalkStreak.bonusFood, 1); // きのみ 1 個（従来どおり）
         granted.add(b.bonus);
       }
       return granted;

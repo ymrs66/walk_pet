@@ -22,6 +22,8 @@ import 'package:walk_pet/presentation/providers/hint_provider.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
 import 'package:walk_pet/presentation/screens/game/pets_screen.dart';
+import 'package:walk_pet/presentation/providers/tab_request.dart';
+import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/presentation/widgets/pet2/home_stage.dart';
 import 'package:walk_pet/presentation/widgets/pet2/lively_pet.dart';
 
@@ -541,6 +543,62 @@ void main() {
       find.textContaining('おさんぽ相棒の ${pet(ids[0]).name}に使います'),
       findsOneWidget,
     );
+    await close(t);
+  });
+
+  testWidgets('ごはん（Ver.2.1）：育つ量・手に入れ方・しまへ。食べると「そだち +N」', (t) async {
+    final ids = await open(t);
+    await t.runAsync(() async {
+      await store().db.rawDatabase.insert('discoveries', {
+        'key': IslandCatalog.discoveryKey('kinomi_s'),
+        'first_at': '2026-12-01T00:00:00.000',
+      });
+      await store().debugAddFood('osakana');
+      await store().debugSetSatiety(20, petId: ids[1]);
+    });
+    await t.tap(icon(ids[1])); // あしぽ（おさかな だいすき）
+    await settle(t, 4);
+    Future<void> openFeed() async {
+      await t.tap(find.text('ごはん').first);
+      await settle(t, 4);
+      await t.pump(const Duration(milliseconds: 400));
+    }
+
+    await openFeed();
+    expect(find.textContaining('そだち +360'), findsOneWidget);
+    expect(
+      t.widget<Text>(find.byKey(const Key('feed-growth-note'))).data,
+      contains('きょう あと 500'),
+    );
+    // 手に入れ方：きのみ（だいすきでなくても、並んでいる）
+    await t.tap(find.byKey(const Key('food-guide-kinomi')));
+    await settle(t, 2);
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('food-guide')), findsOneWidget);
+    expect(find.textContaining('1,000歩 歩くと'), findsOneWidget);
+    expect(find.textContaining('島の「ちいさなきのみ」'), findsWidgets);
+    expect(find.textContaining('？の木の実」とは べつの物'), findsOneWidget);
+    // しまへ：ごはんの画面も閉じて、島のタブを開く
+    await t.tap(find.byKey(const Key('food-guide-island')));
+    await settle(t, 4);
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const Key('food-guide')), findsNothing);
+    expect(c.read(tabRequestProvider)?.tab, ShellTab.island);
+    // ホームへ戻って、あげる
+    await t.tap(find.text('ホーム').last);
+    await settle(t, 4);
+    await t.pump(const Duration(milliseconds: 400));
+    final e1 = pet(ids[1]).energy, e0 = pet(ids[0]).energy;
+    await openFeed();
+    await t.tap(find.textContaining('おさかな ×1'));
+    await settle(t, 10);
+    expect(pet(ids[1]).energy, e1 + 360);
+    expect(pet(ids[0]).energy, e0, reason: '相棒には入らない');
+    await t.pump(
+      LivelyPetController.eatFor + const Duration(milliseconds: 200),
+    );
+    expect(find.byKey(const Key('grow-float')), findsOneWidget);
+    expect(find.byKey(const Key('grow-pulse')), findsOneWidget);
     await close(t);
   });
 

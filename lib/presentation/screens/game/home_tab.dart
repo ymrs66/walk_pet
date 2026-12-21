@@ -44,6 +44,7 @@ import '../../widgets/pet2/home_sky.dart';
 import '../../widgets/pet2/home_stage.dart';
 import '../../widgets/pet2/lively_pet.dart';
 import '../../widgets/home/grow_feedback.dart';
+import '../../widgets/food_guide_dialog.dart';
 import '../../../domain/pets/food_growth.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../widgets/pet2/pet_sprite.dart';
@@ -2444,9 +2445,22 @@ class _FeedSheet extends ConsumerWidget {
     final showFull = pet.satiety != null && pet.stage != GrowthStage.egg;
     final now = AppClock.now();
     if (inv.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.fromLTRB(24, 8, 24, 40),
-        child: Text('食材がありません。おさんぽして見つけよう！', textAlign: TextAlign.center),
+      // 食材がないときこそ、手に入れ方を見られるように（Ver.2.1）
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                '食材がありません。おさんぽして見つけよう！',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              _FoodGuideLinks(speciesId: speciesId),
+            ],
+          ),
+        ),
       );
     }
     return SafeArea(
@@ -2480,6 +2494,7 @@ class _FeedSheet extends ConsumerWidget {
                   textAlign: TextAlign.center,
                 ),
               ),
+            _FoodGuideLinks(speciesId: speciesId),
             const SizedBox(height: 8),
             Wrap(
               spacing: 10,
@@ -2503,6 +2518,54 @@ class _FeedSheet extends ConsumerWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 食材の「手に入れ方」への入口（Ver.2.1）。だいすきな物を先に、目立たせて並べる。
+/// 押すと [showFoodGuide]（もちもの・図鑑からも使える共通の小窓）
+class _FoodGuideLinks extends StatelessWidget {
+  const _FoodGuideLinks({required this.speciesId});
+  final String speciesId;
+
+  @override
+  Widget build(BuildContext context) {
+    final fav = FoodTastes.favorite(speciesId);
+    final foods = [
+      ?findFoodById(fav ?? ''),
+      for (final f in allFoods)
+        if (f.id != fav) f,
+    ];
+    final small = TextStyle(fontSize: 12, color: Colors.blue.shade700);
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 2,
+        children: [
+          Text(
+            '手に入れ方：',
+            style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
+          ),
+          for (final f in foods)
+            TextButton(
+              key: Key('food-guide-${f.id}'),
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.padded,
+              ),
+              onPressed: () => showFoodGuide(context, f),
+              child: Text(
+                '${foodEmoji(f.id)}${f.name}${f.id == fav ? ' ♥' : ''}',
+                style: f.id == fav
+                    ? small.copyWith(fontWeight: FontWeight.w700)
+                    : small,
+              ),
+            ),
+        ],
       ),
     );
   }

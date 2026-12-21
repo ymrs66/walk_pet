@@ -105,6 +105,9 @@ class WalkStreakResult {
 
 /// やさしい連続記録（Phase 1c・6-5、報告書05 F2・121・122）。
 class WalkStreak {
+  /// 連続ボーナスでもらえる食材と、もらえる日（Ver.2.1：保存と「手に入れ方」で同じ値を使う）
+  static const bonusFood = 'kinomi';
+  static const bonusDays = [3, 7];
   /// 当日にアプリを開いて確認した歩数（[days]）から数える。
   ///
   /// - 確認した歩数が 1,000 歩以上の日：連続 +1。[WalkStreakConfig.ticketEvery] 日ごとに
