@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:walk_pet/presentation/screens/game/egg_select_screen.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/domain/home/attention.dart';
 import 'package:walk_pet/domain/home/home_events.dart';
@@ -388,6 +389,31 @@ void main() {
       await close(t);
     });
 
+    testWidgets('たまごを迎えられる（Step 4）：1 回光って「！」。押すと たまご選び。もう光らない', (t) async {
+      await open(
+        t,
+        before: () => store().debugSetGrowth(GrowthStage.adult, 'genki'),
+      );
+      final key = HomeEvents.eggKey(store().snapshot.pets.length);
+      expect(find.text('新しいたまごをむかえられるよ'), findsOneWidget);
+      expect(mark, findsOneWidget);
+      await expectOneGlow(t, playing);
+      expect(c.read(attentionProvider)[key]!.plays, 1);
+      await t.tap(call);
+      await settle(t, 8);
+      expect(find.byType(EggSelectScreen), findsOneWidget);
+      expect(c.read(attentionProvider)[key]!.seen, isTrue);
+      Navigator.of(t.element(find.byType(EggSelectScreen))).pop();
+      await settle(t, 8);
+      expect(call, findsOneWidget, reason: '迎えるまで帯は残る');
+      expect(mark, findsNothing);
+      clock.advance(const Duration(hours: 3));
+      await reopen(t);
+      await t.pump(const Duration(seconds: 2));
+      expect(playing, findsNothing, reason: '見たら、もう光らない');
+      await close(t);
+    });
+
     testWidgets('押して見たら光らない。選ぶまで帯は残る。選ぶと消える', (t) async {
       await open(t, before: partnerReady);
       final id = store().snapshot.growth.id;
@@ -419,10 +445,10 @@ void main() {
       }
       await settle(t, 8);
       expect(store().snapshot.growth.stage, GrowthStage.adult);
-      // 進化の帯は消え、たまごの帯（強調しない・印なし）に替わる
+      // 進化の帯は消え、たまごの帯に替わる（Ver.2.1 Step 4：たまごも用件。「！」が付く）
       expect(find.text('進化のときが来たよ！ どちらに育てる？'), findsNothing);
       expect(find.text('新しいたまごをむかえられるよ'), findsOneWidget);
-      expect(mark, findsNothing);
+      expect(mark, findsOneWidget);
       await settle(t, 4);
       expect(rec(id), isNull, reason: '用が済んだ記録は片づける');
       await close(t);

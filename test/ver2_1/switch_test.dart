@@ -602,6 +602,36 @@ void main() {
     await close(t);
   });
 
+  testWidgets('しまタブの点（Step 4）：新しいエリア・受け取っていないおみやげ。見る・受け取ると消える', (t) async {
+    await open(t);
+    bool dot() =>
+        t.widget<Badge>(find.byKey(const Key('island-tab-dot'))).isLabelVisible;
+    await t.runAsync(() => store().markIslandSeen());
+    await t.runAsync(() => store().claimIslandFinds());
+    await settle(t, 4);
+    expect(dot(), isFalse);
+    // 新しいエリアが開いた（まだ見ていない）
+    await t.runAsync(() => store().debugUnlockArea('forest'));
+    await settle(t, 4);
+    expect(dot(), isTrue);
+    // 点だけ（文字は出さない）
+    expect(
+      t.widget<Badge>(find.byKey(const Key('island-tab-dot'))).label,
+      isNull,
+    );
+    await t.runAsync(() => store().markIslandSeen());
+    await settle(t, 4);
+    expect(dot(), isFalse);
+    // 島のおみやげ（受け取るまで）
+    await t.runAsync(() => store().debugExploreDays(1, 10000, always: true));
+    await settle(t, 4);
+    expect(dot(), isTrue);
+    await t.runAsync(() => store().claimIslandFinds());
+    await settle(t, 4);
+    expect(dot(), isFalse);
+    await close(t);
+  });
+
   testWidgets('なかま：👣 いっしょにおさんぽ中・この子とおさんぽする・ⓘ で説明', (t) async {
     final ids = await open(t, pets: 3);
     await t.pumpWidget(

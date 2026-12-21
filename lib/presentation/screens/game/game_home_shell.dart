@@ -129,6 +129,7 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
       if (r != null && r.tab.index != _tab) _select(r.tab.index);
     });
     final hasSouvenirs = ref.watch(hasSouvenirsProvider).valueOrNull ?? false;
+    final islandDot = ref.watch(islandTabDotProvider);
     return Scaffold(
       body: Stack(
         children: [
@@ -183,18 +184,29 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
             selectedIndex: _tab,
             onDestinationSelected: _select,
             height: 64,
-            destinations: const [
-              NavigationDestination(
+            destinations: [
+              const NavigationDestination(
                 icon: Icon(Icons.home_outlined),
                 selectedIcon: Icon(Icons.home),
                 label: 'ホーム',
               ),
+              // 新しいエリア・受け取っていないおみやげ：点だけ（Ver.2.1 Step 4）
               NavigationDestination(
-                icon: Icon(Icons.landscape_outlined),
-                selectedIcon: Icon(Icons.landscape),
+                icon: Badge(
+                  key: const Key('island-tab-dot'),
+                  isLabelVisible: islandDot,
+                  smallSize: 9,
+                  child: const Icon(Icons.landscape_outlined),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: islandDot,
+                  smallSize: 9,
+                  child: const Icon(Icons.landscape),
+                ),
                 label: 'しま',
+                tooltip: islandDot ? 'しま（新しいこと があります）' : 'しま',
               ),
-              NavigationDestination(
+              const NavigationDestination(
                 icon: Icon(Icons.inventory_2_outlined),
                 selectedIcon: Icon(Icons.inventory_2),
                 label: 'もちもの',

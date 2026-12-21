@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../pets/growth.dart';
+import '../pets/pet_care.dart';
 
 /// ホームで知らせる「大事な用件」の種類（Ver.2.1 Step 1。報告書 165 §4・§5）。
 ///
@@ -9,7 +10,10 @@ import '../pets/growth.dart';
 /// 用件があるかどうかは、毎回いまのデータから決める（用が済めば、自然に消える）
 enum HomeEventKind {
   /// こどもが、おとなの姿を選べるようになった
-  branch('branch');
+  branch('branch'),
+
+  /// 新しいたまごを迎えられる（Ver.2.1 Step 4。報告書 171 §2・172）
+  egg('egg');
 
   const HomeEventKind(this.prefix);
 
@@ -61,8 +65,23 @@ class HomeEvents {
   static String branchKey(String petId) =>
       '${HomeEventKind.branch.prefix}:$petId:${GrowthStage.adult.name}';
 
+  /// 新しいたまごを迎えられる用件（全員がおとな以上で、育てる枠に空きがあるとき）。
+  /// 鍵はペットの数で分ける：迎えたあと、次に迎えられるようになったときは別の用件として、また光る
+  static HomeEvent? eggReady(Iterable<PetGrowth> pets) {
+    final list = pets.toList();
+    if (list.isEmpty) return null;
+    if (!GrowthRules.canAdoptEgg(list.map((p) => p.stage))) return null;
+    if (!PetCare.hasRoom(PetCare.raising(list))) return null;
+    return HomeEvent(kind: HomeEventKind.egg, key: eggKey(list.length));
+  }
+
+  static String eggKey(int petCount) => '${HomeEventKind.egg.prefix}:$petCount';
+
   /// いまある用件すべて（強調の記録の片づけに使う）
-  static List<HomeEvent> all(Iterable<PetGrowth> pets) => branchReady(pets);
+  static List<HomeEvent> all(Iterable<PetGrowth> pets) => [
+    ...branchReady(pets),
+    ?eggReady(pets),
+  ];
 
   /// 迎えた順（作成日時、同じなら ID）
   static List<PetGrowth> byAdoption(Iterable<PetGrowth> pets) =>

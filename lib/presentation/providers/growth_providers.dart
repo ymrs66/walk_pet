@@ -73,6 +73,18 @@ final islandProvider = Provider<IslandState>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.island)),
 );
 
+/// 「しま」タブの点（Ver.2.1 Step 4）：開いたけれど まだ見ていないエリア、または
+/// 受け取っていないおみやげがあるとき。**保存はしない**（いまのデータから決まり、見る・受け取ると消える）。
+/// 点だけで、場所や物の名前は出さない。光らせない（光るのはホームの用件 1 つだけ）
+final islandTabDotProvider = Provider<bool>((ref) {
+  if (!ref.watch(growthSupportedProvider)) return false;
+  final unseen = ref.watch(islandProvider.select((s) => s.unseen.isNotEmpty));
+  final finds = ref.watch(
+    islandFindsProvider.select((l) => l.any((f) => f.claimable)),
+  );
+  return unseen || finds;
+});
+
 /// 島のできごと（直近 7 日と、まだ受け取っていない分）
 final islandFindsProvider = Provider<List<IslandFindRecord>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.islandFinds)),

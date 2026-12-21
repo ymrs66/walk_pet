@@ -826,14 +826,21 @@ class _HomeTabState extends ConsumerState<HomeTab>
       return _Call(Icons.auto_awesome, '$whoが 進化を 待っているよ', event: ready.first);
     }
     if (g.grownUp && canAdopt) {
-      return const _Call(Icons.egg_alt_outlined, '新しいたまごをむかえられるよ');
+      // 光らせる・「！」を出すのは、ほかの用件と同じ決まり（最大 2 回・音なし。Ver.2.1 Step 4）
+      return _Call(
+        Icons.egg_alt_outlined,
+        '新しいたまごをむかえられるよ',
+        event: HomeEvents.eggReady(all),
+      );
     }
     return null;
   }
 
   void _openCall(_Call call) {
     final e = call.event;
-    if (e == null) {
+    if (e == null || e.kind == HomeEventKind.egg) {
+      // 押して中を見た：もう光らせない（帯は、迎えるまで残る）
+      if (e != null) ref.read(attentionProvider.notifier).confirm(e.key);
       Navigator.of(
         context,
       ).push(MaterialPageRoute(builder: (_) => const EggSelectScreen()));
@@ -2174,7 +2181,7 @@ class _Call {
   final IconData icon;
   final String text;
 
-  /// 強調する用件（たまごの帯は、まだ強調しない。Step 4）
+  /// 強調する用件（成長先の選択・たまご）
   final HomeEvent? event;
 }
 
