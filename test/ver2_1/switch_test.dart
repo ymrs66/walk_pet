@@ -335,6 +335,27 @@ void main() {
     await close(t);
   });
 
+  testWidgets('BGM は相棒のまま。タブを移っても、見ている子は変わらない', (t) async {
+    final ids = await open(t, pets: 3);
+    final songs = c.read(mainSongsProvider);
+    await t.tap(icon(ids[1]));
+    await settle(t, 4);
+    expect(viewed(), ids[1]);
+    expect(c.read(mainSongsProvider), songs, reason: '見る子を替えても BGM は替えない');
+    Finder tab(String label) => find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.text(label),
+    );
+    await t.tap(tab('もちもの'));
+    await settle(t, 4);
+    await t.tap(tab('ホーム'));
+    await settle(t, 4);
+    expect(viewed(), ids[1], reason: 'タブを移っても、見ている子のまま');
+    expect(find.byKey(Key('pet-icon-${ids[1]}')), findsOneWidget);
+    expect(partner(), ids[0]);
+    await close(t);
+  });
+
   testWidgets('島で自由に暮らす子は、アイコンにもスワイプにも入らない', (t) async {
     late String free;
     await open(
