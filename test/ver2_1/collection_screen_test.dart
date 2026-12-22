@@ -27,6 +27,7 @@ import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
 import 'package:walk_pet/presentation/screens/game/notice_gate.dart';
 import 'package:walk_pet/presentation/screens/game/profile_screen.dart';
 import 'package:walk_pet/presentation/screens/game/zukan_screen.dart';
+import 'package:walk_pet/presentation/screens/inventory_screen.dart';
 import 'package:walk_pet/presentation/screens/island/island_events_screen.dart';
 import 'package:walk_pet/presentation/widgets/fit_tab.dart';
 
@@ -449,6 +450,31 @@ void main() {
         await t.tap(find.text('とじる'));
         await settle(t, 8);
       }
+      expect(t.takeException(), isNull);
+      await close(t);
+    });
+
+    testWidgets('もちもの：いちばん下の食材まで送れる（$label）', (t) async {
+      await open(
+        t,
+        size: size,
+        text: text,
+        home: const InventoryScreen(),
+        before: () async {
+          for (final f in ['kinomi', 'ninjin', 'osakana', 'mystery_berry']) {
+            await store().debugAddFood(f);
+          }
+        },
+      );
+      expect(t.takeException(), isNull);
+      final list = find
+          .descendant(
+            of: find.byType(CustomScrollView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      await t.scrollUntilVisible(find.text('？の木の実'), 150, scrollable: list);
+      expect(find.text('？の木の実').hitTestable(), findsOneWidget);
       expect(t.takeException(), isNull);
       await close(t);
     });

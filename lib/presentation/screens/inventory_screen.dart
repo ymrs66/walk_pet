@@ -126,168 +126,176 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           ),
           body: _withIslandTab(
             islandTab,
-            Column(
-              children: [
-                // リワード広告ボタン（1日3回まで。手順12）
-                if (AdConfig.adsEnabled)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                    child: Column(
-                      children: [
-                        RewardedAdButton(
-                          remaining: ref.watch(adRewardsRemainingProvider),
-                          onPressed: _watchRewardedAd,
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          rewardedRewardDescription(),
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.grey.shade600,
-                          ),
-                          textAlign: TextAlign.center,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                if (target != null)
-                  _FeedTargetCard(
-                    pet: target,
-                    canSwitch: ref.watch(switchablePetsProvider).length >= 2,
-                  ),
-                if (target != null) AppetiteNotice(pet: target),
-                // 在庫リスト
-                Expanded(
-                  child: inventory.isEmpty
-                      ? Center(
+            // 上の案内も一覧といっしょに送る（狭い画面・大きい文字で、食材まで届かなくなるため）
+            CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    children: [
+                      // リワード広告ボタン（1日3回まで。手順12）
+                      if (AdConfig.adsEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                           child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              const Text('📦', style: TextStyle(fontSize: 60)),
-                              const SizedBox(height: 16),
-                              const Text(
-                                'まだ食材がありません',
-                                style: TextStyle(fontSize: 18),
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'おさんぽして食材をみつけよう！',
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  color: Colors.grey.shade500,
+                              RewardedAdButton(
+                                remaining: ref.watch(
+                                  adRewardsRemainingProvider,
                                 ),
+                                onPressed: _watchRewardedAd,
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                rewardedRewardDescription(),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade600,
+                                ),
+                                textAlign: TextAlign.center,
                               ),
                             ],
                           ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.all(16),
-                          itemCount: inventory.length,
-                          itemBuilder: (context, index) {
-                            final item = inventory[index];
-                            final food = findFoodById(item.foodId);
-                            if (food == null) return const SizedBox.shrink();
-
-                            return _FoodItemTile(
-                              food: food,
-                              count: item.count,
-                              petName: targetName,
-                              enabled: !egg,
-                              // ごはんで育つ量（Ver.2.1）：あげる前に、実際に入る量を出す
-                              growth: target == null || egg
-                                  ? null
-                                  : FoodGrowth.label(
-                                      FoodGrowth.forPet(
-                                        target,
-                                        food.id,
-                                        AppClock.now(),
-                                      ),
-                                    ),
-                              onFeed: () async {
-                                // あげる子＝ホームで見ている子。押した瞬間に決め、確認・保存・
-                                // 結果の表示まで同じ子を使う（Ver.2.1）
-                                final petId = ref.read(homePetProvider).id;
-                                final name = ref.read(homePetProvider).name;
-                                final toPartner =
-                                    petId == ref.read(growthProvider).id;
-                                final previousStage = ref
-                                    .read(petProvider)
-                                    .stage;
-                                final r = await giveFood(
-                                  context,
-                                  ref,
-                                  food,
-                                  petId: petId,
-                                );
-                                if (r == null || !context.mounted) return;
-                                void snack(String text) =>
-                                    ScaffoldMessenger.of(context)
-                                      ..hideCurrentSnackBar()
-                                      ..showSnackBar(
-                                        SnackBar(
-                                          content: Text(text),
-                                          behavior: SnackBarBehavior.floating,
-                                          duration: const Duration(seconds: 3),
-                                        ),
-                                      );
-                                // おなかいっぱいで断った（食材は減らない。広告の条件の操作にも数えない）
-                                if (r.status == FeedStatus.refused) {
-                                  return snack(
-                                    '$name「${r.line}」\n'
-                                    '${Appetite.guide}（食材は へっていません）',
-                                  );
-                                }
-                                if (r.status != FeedStatus.fed) {
-                                  return snack('食べさせられません（食材は へっていません）');
-                                }
-                                // 全画面広告の条件に数えるのは、パートナーへのごはんだけ
-                                // （ほかの子へのごはんで広告を増やさない。報告書 165 §1・10）
-                                if (toPartner) {
-                                  _didAction = true;
-                                  ref
-                                      .read(interstitialControllerProvider)
-                                      .recordAction();
-                                }
-                                final newPet = ref.read(petProvider);
-                                // おさんぽ相棒ではない子が変身した：その子の絵とすがたで知らせる
-                                final fed = petById(
-                                  ref.read(petsProvider),
-                                  petId,
-                                );
-                                if (!toPartner &&
-                                    food.kind != FoodKind.normal &&
-                                    fed != null &&
-                                    fed.form != 'normal') {
-                                  _celebrated = true;
-                                  showDreamDialog(context, fed);
-                                  return;
-                                }
-                                // 変身アイテムの場合は専用ダイアログ
-                                // 変身・段階のお祝いは、パートナーのとき（ほかの子にパートナーの絵を出さない）
-                                if (toPartner &&
-                                    food.kind != FoodKind.normal &&
-                                    newPet.isTransformed) {
-                                  _celebrated = true;
-                                  _showTransformDialog(context, newPet);
-                                  return;
-                                }
-                                snack(
-                                  [
-                                    '${foodEmoji(item.foodId)} ${r.line}',
-                                    if (r.gains.isNotEmpty) r.gains,
-                                  ].join('\n'),
-                                );
-                                if (toPartner &&
-                                    previousStage != newPet.stage) {
-                                  _celebrated = true;
-                                  _showStageUpDialog(context, newPet);
-                                }
-                              },
-                            );
-                          },
                         ),
+
+                      if (target != null)
+                        _FeedTargetCard(
+                          pet: target,
+                          canSwitch:
+                              ref.watch(switchablePetsProvider).length >= 2,
+                        ),
+                      if (target != null) AppetiteNotice(pet: target),
+                    ],
+                  ),
                 ),
+                // 在庫リスト
+                if (inventory.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Text('📦', style: TextStyle(fontSize: 60)),
+                          const SizedBox(height: 16),
+                          const Text(
+                            'まだ食材がありません',
+                            style: TextStyle(fontSize: 18),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'おさんぽして食材をみつけよう！',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Colors.grey.shade500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: const EdgeInsets.all(16),
+                    sliver: SliverList.builder(
+                      itemCount: inventory.length,
+                      itemBuilder: (context, index) {
+                        final item = inventory[index];
+                        final food = findFoodById(item.foodId);
+                        if (food == null) return const SizedBox.shrink();
+
+                        return _FoodItemTile(
+                          food: food,
+                          count: item.count,
+                          petName: targetName,
+                          enabled: !egg,
+                          // ごはんで育つ量（Ver.2.1）：あげる前に、実際に入る量を出す
+                          growth: target == null || egg
+                              ? null
+                              : FoodGrowth.label(
+                                  FoodGrowth.forPet(
+                                    target,
+                                    food.id,
+                                    AppClock.now(),
+                                  ),
+                                ),
+                          onFeed: () async {
+                            // あげる子＝ホームで見ている子。押した瞬間に決め、確認・保存・
+                            // 結果の表示まで同じ子を使う（Ver.2.1）
+                            final petId = ref.read(homePetProvider).id;
+                            final name = ref.read(homePetProvider).name;
+                            final toPartner =
+                                petId == ref.read(growthProvider).id;
+                            final previousStage = ref.read(petProvider).stage;
+                            final r = await giveFood(
+                              context,
+                              ref,
+                              food,
+                              petId: petId,
+                            );
+                            if (r == null || !context.mounted) return;
+                            void snack(String text) =>
+                                ScaffoldMessenger.of(context)
+                                  ..hideCurrentSnackBar()
+                                  ..showSnackBar(
+                                    SnackBar(
+                                      content: Text(text),
+                                      behavior: SnackBarBehavior.floating,
+                                      duration: const Duration(seconds: 3),
+                                    ),
+                                  );
+                            // おなかいっぱいで断った（食材は減らない。広告の条件の操作にも数えない）
+                            if (r.status == FeedStatus.refused) {
+                              return snack(
+                                '$name「${r.line}」\n'
+                                '${Appetite.guide}（食材は へっていません）',
+                              );
+                            }
+                            if (r.status != FeedStatus.fed) {
+                              return snack('食べさせられません（食材は へっていません）');
+                            }
+                            // 全画面広告の条件に数えるのは、パートナーへのごはんだけ
+                            // （ほかの子へのごはんで広告を増やさない。報告書 165 §1・10）
+                            if (toPartner) {
+                              _didAction = true;
+                              ref
+                                  .read(interstitialControllerProvider)
+                                  .recordAction();
+                            }
+                            final newPet = ref.read(petProvider);
+                            // おさんぽ相棒ではない子が変身した：その子の絵とすがたで知らせる
+                            final fed = petById(ref.read(petsProvider), petId);
+                            if (!toPartner &&
+                                food.kind != FoodKind.normal &&
+                                fed != null &&
+                                fed.form != 'normal') {
+                              _celebrated = true;
+                              showDreamDialog(context, fed);
+                              return;
+                            }
+                            // 変身アイテムの場合は専用ダイアログ
+                            // 変身・段階のお祝いは、パートナーのとき（ほかの子にパートナーの絵を出さない）
+                            if (toPartner &&
+                                food.kind != FoodKind.normal &&
+                                newPet.isTransformed) {
+                              _celebrated = true;
+                              _showTransformDialog(context, newPet);
+                              return;
+                            }
+                            snack(
+                              [
+                                '${foodEmoji(item.foodId)} ${r.line}',
+                                if (r.gains.isNotEmpty) r.gains,
+                              ].join('\n'),
+                            );
+                            if (toPartner && previousStage != newPet.stage) {
+                              _celebrated = true;
+                              _showStageUpDialog(context, newPet);
+                            }
+                          },
+                        );
+                      },
+                    ),
+                  ),
               ],
             ),
           ),
@@ -414,118 +422,124 @@ class _FoodItemTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final emoji = foodEmoji(food.id);
+    // 文字が大きいときは、ボタンを下の段へ（横に並べると、名前の幅が残らない）
+    final big = MediaQuery.textScalerOf(context).scale(10) >= 15;
+    final button = ElevatedButton(
+      onPressed: enabled && count > 0 ? onFeed : null,
+      style: ElevatedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        backgroundColor: food.kind == FoodKind.normal
+            ? null
+            : Colors.purple.shade100,
+      ),
+      child: Text(
+        food.kind == FoodKind.normal ? '$petNameに\nあげる' : '使ってみる',
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 13),
+      ),
+    );
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       elevation: 2,
       child: Padding(
         padding: const EdgeInsets.all(16),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: food.kind == FoodKind.normal
-                    ? Colors.grey.shade100
-                    : Colors.purple.shade50,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(emoji, style: const TextStyle(fontSize: 36)),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    food.name,
-                    style: const TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.bold,
-                    ),
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: food.kind == FoodKind.normal
+                        ? Colors.grey.shade100
+                        : Colors.purple.shade50,
+                    borderRadius: BorderRadius.circular(12),
                   ),
-                  if (food.description.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      food.description,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.brown.shade300,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 4),
-                  // 小さい画面・大きい文字では折り返す（Phase 2a の確認で修正）
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  child: Text(emoji, style: const TextStyle(fontSize: 36)),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: food.kind == FoodKind.normal
-                              ? Colors.green.shade50
-                              : Colors.purple.shade50,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          food.kind == FoodKind.normal
-                              ? 'なかよし +${food.expValue}'
-                              : '✨ 変身アイテム',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: food.kind == FoodKind.normal
-                                ? Colors.green.shade700
-                                : Colors.purple.shade700,
-                            fontWeight: FontWeight.w600,
-                          ),
+                      Text(
+                        food.name,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
                         ),
                       ),
-                      if (growth case final g?)
+                      if (food.description.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
-                          g,
-                          key: Key('food-growth-${food.id}'),
+                          food.description,
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.green.shade800,
-                            fontWeight: FontWeight.w600,
+                            color: Colors.brown.shade300,
+                            fontStyle: FontStyle.italic,
                           ),
                         ),
-                      Text(
-                        '×$count',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: Colors.grey.shade600,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      ],
+                      const SizedBox(height: 4),
+                      // 小さい画面・大きい文字では折り返す（Phase 2a の確認で修正）
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: food.kind == FoodKind.normal
+                                  ? Colors.green.shade50
+                                  : Colors.purple.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              food.kind == FoodKind.normal
+                                  ? 'なかよし +${food.expValue}'
+                                  : '✨ 変身アイテム',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: food.kind == FoodKind.normal
+                                    ? Colors.green.shade700
+                                    : Colors.purple.shade700,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          if (growth case final g?)
+                            Text(
+                              g,
+                              key: Key('food-growth-${food.id}'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.green.shade800,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          Text(
+                            '×$count',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Colors.grey.shade600,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
-                ],
-              ),
-            ),
-            ElevatedButton(
-              onPressed: enabled && count > 0 ? onFeed : null,
-              style: ElevatedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 10,
                 ),
-                backgroundColor: food.kind == FoodKind.normal
-                    ? null
-                    : Colors.purple.shade100,
-              ),
-              child: Text(
-                food.kind == FoodKind.normal ? '$petNameに\nあげる' : '使ってみる',
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13),
-              ),
+                if (!big) button,
+              ],
             ),
+            if (big) ...[const SizedBox(height: 12), button],
           ],
         ),
       ),
