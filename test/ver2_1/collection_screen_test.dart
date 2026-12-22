@@ -10,8 +10,10 @@ import 'package:walk_pet/data/models/pet.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/domain/services/ad_policy.dart';
 import 'package:walk_pet/domain/collection/collection.dart';
+import 'package:walk_pet/domain/help/help_topics.dart';
 import 'package:walk_pet/domain/island/island.dart';
 import 'package:walk_pet/domain/pets/growth.dart';
+import 'package:walk_pet/domain/pets/species.dart';
 import 'package:walk_pet/domain/services/interstitial_controller.dart';
 import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
 import 'package:walk_pet/presentation/providers/ad_providers.dart';
@@ -19,6 +21,7 @@ import 'package:walk_pet/presentation/providers/audio_providers.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/game/collection_reveal.dart';
 import 'package:walk_pet/presentation/screens/game/collection_view.dart';
+import 'package:walk_pet/presentation/screens/game/dream_dialog.dart';
 import 'package:walk_pet/presentation/screens/game/evolution_overlay.dart';
 import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
 import 'package:walk_pet/presentation/screens/game/notice_gate.dart';
@@ -387,6 +390,19 @@ void main() {
       await t.tap(find.byKey(const Key('zukan-tab-memories')));
       await settle(t, 10);
       expect(find.text('たからもの  1 / 9'), findsOneWidget);
+      // 題名には数を出さない（種族の数が、思い出の数に見えるため）。種族の数は「いきもの」の見出しだけ
+      expect(find.text('図鑑'), findsOneWidget);
+      expect(find.byKey(const Key('zukan-pets-count')), findsNothing);
+      // 変身の記録がなくても、その姿のたからものを持っていれば「？？？」にしない
+      final fairy = DreamForm.all.firstWhere((f) => f.id == flower.form);
+      expect(find.text('${fairy.emoji} ${fairy.name}'), findsOneWidget);
+      await t.tap(find.byKey(const Key('dream-help')));
+      await settle(t, 6);
+      expect(find.text(HelpTopics.dream.lead), findsOneWidget);
+      expect(find.textContaining('「おさんぽ相棒」のときだけ'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.tap(find.text('わかった'));
+      await settle(t, 8);
       final list = find
           .descendant(
             of: find.byKey(const Key('zukan-memories')),
@@ -422,6 +438,33 @@ void main() {
         await t.tap(find.text('とじる'));
         await settle(t, 8);
       }
+      expect(t.takeException(), isNull);
+      await close(t);
+    });
+
+    testWidgets('変身の案内：言葉と「ゆめのちからって？」。はみ出さない（$label）', (t) async {
+      await open(
+        t,
+        size: size,
+        text: text,
+        home: Consumer(
+          builder: (context, ref, _) => TextButton(
+            onPressed: () => showDreamDialog(context, partner()),
+            child: const Text('ひらく'),
+          ),
+        ),
+      );
+      await t.runAsync(() => store().debugSetForm(PetForm.fairy));
+      await t.tap(find.text('ひらく'));
+      await settle(t, 8);
+      expect(find.text('ゆめのすがたに なったよ！'), findsOneWidget);
+      expect(find.textContaining('変身しました'), findsNothing);
+      expect(find.textContaining('」に なったよ！'), findsOneWidget);
+      await t.ensureVisible(find.byKey(const Key('dream-help')));
+      await settle(t, 3);
+      await t.tap(find.byKey(const Key('dream-help')));
+      await settle(t, 6);
+      expect(find.text(HelpTopics.dream.lead), findsOneWidget);
       expect(t.takeException(), isNull);
       await close(t);
     });
@@ -479,6 +522,7 @@ void main() {
     await settle(t);
     expect(find.textContaining('つかいきったよ'), findsOneWidget);
     expect(line, findsOneWidget);
+    expect(find.byKey(const Key('dream-help')), findsOneWidget);
     await close(t);
   });
 

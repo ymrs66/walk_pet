@@ -353,7 +353,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
           children: [
             const Text('✨', style: TextStyle(fontSize: 28)),
             const SizedBox(width: 8),
-            const Text('変身しました！'),
+            const Expanded(child: Text(DreamWords.title)),
           ],
         ),
         content: Column(
@@ -362,13 +362,13 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             PetDisplay(pet: pet, size: 80),
             const SizedBox(height: 16),
             Text(
-              '${pet.name}が ${pet.formLabel} の姿になりました！',
+              DreamWords.became(pet.name, pet.formLabel),
               style: const TextStyle(fontSize: 16),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
-              '3日間、この姿です。',
+              DreamWords.days,
               style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
               textAlign: TextAlign.center,
             ),

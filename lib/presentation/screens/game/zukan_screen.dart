@@ -40,7 +40,7 @@ class ZukanScreen extends ConsumerWidget {
       length: 3,
       child: Scaffold(
         appBar: AppBar(
-          title: Text('図鑑  $foundCount / ${list.length}'),
+          title: const Text('図鑑'),
           // Ver.2.1：いきもの・島の物・思い出の 3 つに分けた
           bottom: const TabBar(
             labelPadding: EdgeInsets.symmetric(horizontal: 4),
@@ -73,6 +73,17 @@ class ZukanScreen extends ConsumerWidget {
             CustomScrollView(
               key: const PageStorageKey('zukan-pets'),
               slivers: [
+                // 数は、ほかのタブと同じく見出しに出す（題名に出すと、思い出の数に見えるため）
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: Text(
+                      'いきもの  $foundCount / ${list.length}',
+                      key: const Key('zukan-pets-count'),
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
                 SliverPadding(
                   padding: const EdgeInsets.all(12),
                   sliver: SliverGrid.count(

@@ -1,9 +1,19 @@
 import 'package:flutter/material.dart';
 
 import '../../../domain/collection/collection.dart';
+import '../../../domain/help/help_topics.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/species.dart';
 import '../../widgets/pet2/pet_sprite.dart';
+import '../help/help_widgets.dart';
+
+/// 変身したときの言葉（ホーム・もちもの共通。Ver.2.1）
+class DreamWords {
+  static const title = 'ゆめのすがたに なったよ！';
+  static const days = '3日のあいだ、このすがたで いっしょに すごせるよ';
+  static String became(String name, String? form) =>
+      form == null ? '$nameが ゆめのすがたに なったよ！' : '$nameが 「$form」に なったよ！';
+}
 
 /// 変身した直後の案内（Ver.2.1。ホーム・もちもの共通）：姿と「ゆめのちから」
 Future<void> showDreamDialog(BuildContext context, PetGrowth pet) {
@@ -18,7 +28,7 @@ Future<void> showDreamDialog(BuildContext context, PetGrowth pet) {
         children: [
           Text('✨', style: TextStyle(fontSize: 28)),
           SizedBox(width: 8),
-          Text('変身しました！'),
+          Expanded(child: Text(DreamWords.title)),
         ],
       ),
       content: Column(
@@ -33,13 +43,13 @@ Future<void> showDreamDialog(BuildContext context, PetGrowth pet) {
           ),
           const SizedBox(height: 16),
           Text(
-            '${pet.name}が ${form?.name ?? 'ゆめのすがた'} の姿になりました！',
+            DreamWords.became(pet.name, form?.name),
             style: const TextStyle(fontSize: 16),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
-            '3日間、この姿です。',
+            DreamWords.days,
             style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
             textAlign: TextAlign.center,
           ),
@@ -70,12 +80,32 @@ class DreamPowerNote extends StatelessWidget {
       color: const Color(0xFFEFEBFA),
       borderRadius: BorderRadius.circular(12),
     ),
-    child: Text(
-      '🌙 ゆめのちから　${DreamPower.charge}回\n'
-      '${pet.name}と いっしょに歩くと、島の探索で なにも見つからなかったときに、'
-      'たからものを 見つけてくれるかも！'
-      '${pet.isPartner ? '' : '\n（おさんぽ相棒にすると はたらくよ）'}',
-      style: const TextStyle(fontSize: 13, height: 1.6),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '🌙 ゆめのちから　${DreamPower.charge}回\n'
+          '${pet.name}と いっしょに歩くと、島の探索で なにも見つからなかったときに、'
+          'たからものを 見つけてくれるかも！'
+          '${pet.isPartner ? '' : '\n（おさんぽ相棒にすると はたらくよ）'}',
+          style: const TextStyle(fontSize: 13, height: 1.6),
+        ),
+        const DreamHelpButton(),
+      ],
     ),
+  );
+}
+
+/// 「ゆめのちから」のくわしい説明（ヘルプと同じ文）を開く。変身の案内・図鑑の「思い出」・ステータスで使う
+class DreamHelpButton extends StatelessWidget {
+  const DreamHelpButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    key: const Key('dream-help'),
+    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+    onPressed: () => showHelpTopic(context, HelpTopics.dream),
+    icon: const Icon(Icons.info_outline, size: 18),
+    label: const Text('ゆめのちからって？', style: TextStyle(fontSize: 13)),
   );
 }

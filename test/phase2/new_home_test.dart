@@ -193,7 +193,9 @@ void main() {
       if (tab == 'きろく') {
         expect(find.text('この 7 日間'), findsOneWidget);
       }
-      if (tab == '図鑑') expect(find.textContaining('図鑑  '), findsOneWidget);
+      if (tab == '図鑑') {
+        expect(find.byKey(const Key('zukan-pets-count')), findsOneWidget);
+      }
     });
   }
 

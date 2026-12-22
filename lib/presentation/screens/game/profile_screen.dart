@@ -16,6 +16,7 @@ import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../../widgets/pet2/pet_status.dart';
 import '../items/special_items_view.dart' show boostRemainingText;
+import 'dream_dialog.dart';
 import 'feed_flow.dart';
 import 'home_tab.dart' show fmtNumber;
 import 'pet_care.dart';
@@ -122,16 +123,22 @@ class _DreamStatus extends StatelessWidget {
         : 'あと すこし';
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
-      child: Text(
-        [
-          '🌙 ゆめのすがた：$time',
-          pet.dreamLeft > 0
-              ? '✨ ゆめのちから：あと ${pet.dreamLeft}回'
-                    '${pet.isPartner ? '' : '（おさんぽ相棒のときに はたらくよ）'}'
-              : '✨ ゆめのちから：つかいきったよ（つぎの変身で また たまるよ）',
-        ].join('\n'),
-        key: const Key('status-dream'),
-        style: const TextStyle(fontSize: 13, height: 1.6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            [
+              '🌙 ゆめのすがた：$time',
+              pet.dreamLeft > 0
+                  ? '✨ ゆめのちから：あと ${pet.dreamLeft}回'
+                        '${pet.isPartner ? '' : '（おさんぽ相棒のときに はたらくよ）'}'
+                  : '✨ ゆめのちから：つかいきったよ（つぎの変身で また たまるよ）',
+            ].join('\n'),
+            key: const Key('status-dream'),
+            style: const TextStyle(fontSize: 13, height: 1.6),
+          ),
+          const DreamHelpButton(),
+        ],
       ),
     );
   }

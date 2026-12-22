@@ -7,6 +7,7 @@ import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/collect_art.dart';
+import 'dream_dialog.dart';
 
 /// 図鑑の「思い出」（Ver.2.1。報告書 178 §7）：たからもの（姿ごとに 3 つ）と、きねんひん。
 /// まだの物は影だけ。押すと、入手のヒントを出す
@@ -45,11 +46,12 @@ class CollectionView extends ConsumerWidget {
           Collection.treasures.length,
         ),
         const _Note('ゆめのすがたの子と 歩くと、島の探索で 見つかることがあるよ'),
+        const Align(alignment: Alignment.centerLeft, child: DreamHelpButton()),
         for (final f in DreamForm.all) ...[
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 10, 4, 6),
             child: Text(
-              found.contains(DiscoveryKey.form(f.id))
+              formKnown(f.id, found, have.values)
                   ? '${f.emoji} ${f.name}'
                   : '？？？の すがた',
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
@@ -70,6 +72,12 @@ class CollectionView extends ConsumerWidget {
     );
   }
 }
+
+/// その姿に会ったことがあるか。変身の記録か、その姿で見つけたたからものがあれば「ある」
+/// （持っているのに「？？？」と出ないように）
+bool formKnown(String form, Set<String> found, Iterable<CollectRecord> have) =>
+    found.contains(DiscoveryKey.form(form)) ||
+    have.any((r) => r.item.form == form);
 
 class _Head extends StatelessWidget {
   const _Head(this.title, this.count, this.total);
@@ -154,9 +162,11 @@ Future<void> showCollectDetail(BuildContext context, CollectItem item) =>
               .firstOrNull;
           final formFound =
               item.form != null &&
-              ref
-                  .watch(discoveriesProvider)
-                  .contains(DiscoveryKey.form(item.form!));
+              formKnown(
+                item.form!,
+                ref.watch(discoveriesProvider),
+                ref.watch(collectionProvider),
+              );
           return AlertDialog(
             key: const Key('memory-detail'),
             scrollable: true,

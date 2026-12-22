@@ -438,7 +438,7 @@ void main() {
         DiscoveryKey.species('fairy'),
       };
       await pump(tester, const ZukanScreen(), found: found, reveal: true);
-      expect(find.text('図鑑  1 / $released'), findsOneWidget);
+      expect(find.text('いきもの  1 / $released'), findsOneWidget);
       expect(find.text(SpeciesCatalog.byId('fairy').name), findsNothing);
       expect(find.text('？？？'), findsWidgets, reason: '公開中の未発見は残る');
       expect(find.byKey(const Key('zukan-reveal-all')), findsNothing);
@@ -447,7 +447,7 @@ void main() {
       addTearDown(() => DevSandbox.active.value = false);
       await pump(tester, const ZukanScreen(), found: found);
       expect(
-        find.text('図鑑  2 / ${SpeciesCatalog.all.length}'),
+        find.text('いきもの  2 / ${SpeciesCatalog.all.length}'),
         findsOneWidget,
         reason: '開発用データでは 11 種族',
       );
