@@ -319,14 +319,22 @@ class SpeciesCatalog {
 
 /// 既存の一時変身（ゆめのすがた）。種族とは別に扱う
 class DreamForm {
-  const DreamForm(this.id, this.name, this.emoji);
+  const DreamForm(this.id, this.name, this.emoji, this.idle);
   final String id;
   final String name;
   final String emoji;
 
+  /// 変身中の動きの癖（Ver.2.1。もとの種族ではなく、このすがたに合わせる）
+  final IdleStyle idle;
+
+  /// いまのすがたの動きの癖：変身中はそのすがた、ふだんは種族
+  static IdleStyle idleOf(String speciesId, String form) =>
+      all.where((f) => f.id == form).firstOrNull?.idle ??
+      SpeciesCatalog.byId(speciesId).idle;
+
   static const all = [
-    DreamForm('fairy', 'かわいい妖精', '🧚'),
-    DreamForm('werewolf', '優しい狼男', '🐺'),
-    DreamForm('dwarf', 'おしゃべりな小人', '🧝'),
+    DreamForm('fairy', 'かわいい妖精', '🧚', IdleStyle.float),
+    DreamForm('werewolf', '優しい狼男', '🐺', IdleStyle.sway),
+    DreamForm('dwarf', 'おしゃべりな小人', '🧝', IdleStyle.waddle),
   ];
 }

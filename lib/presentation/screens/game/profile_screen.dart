@@ -5,6 +5,7 @@ import '../../../data/models/food.dart';
 import '../../../domain/island/island.dart';
 import '../../../domain/pets/bond.dart';
 import '../../../domain/pets/gift_taste.dart';
+import '../../../domain/pets/egg_care.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/personality.dart';
 import '../../../domain/pets/profile.dart';
@@ -139,9 +140,19 @@ class _StatusSection extends ConsumerWidget {
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 6),
-          if (egg)
-            const Text('🍙 たまごのあいだは、おなかがすきません')
-          else if (pet.isFree)
+          if (egg) ...[
+            const Text(
+              '🥚 きょうのお世話',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            Text(
+              EggCare.leftToday(pet),
+              key: const Key('status-egg-care'),
+              style: const TextStyle(fontSize: 13, height: 1.5),
+            ),
+            const SizedBox(height: 4),
+            const Text('🍙 たまごのあいだは、おなかがすきません'),
+          ] else if (pet.isFree)
             const Text('🍙 島で すきなときに 食べているので、おなかは すきません')
           else if (pet.satiety != null)
             StatusGauge(

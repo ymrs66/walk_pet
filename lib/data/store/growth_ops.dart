@@ -635,7 +635,13 @@ class GrowthOps {
       isPartner: r['is_partner'] == 1,
       form: r['form'] as String,
       createdAt: r['created_at'] as String,
-      touchesToday: r['touch_date'] == today ? r['touch_count'] as int : 0,
+      touchesToday:
+          r['touch_date'] == today ||
+              // たまごは、日付を戻しても数えなおさない（[pat] と同じ）
+              r['growth_stage'] == GrowthStage.egg.name &&
+                  EggCare.doneToday(r['touch_date'] as String?, today)
+          ? r['touch_count'] as int
+          : 0,
       patStreak: (r['pat_streak'] as int?) ?? 0,
       patAt: r['pat_at'] as String?,
       sulkedToday: r['sulk_date'] == today,

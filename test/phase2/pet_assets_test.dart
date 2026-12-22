@@ -85,14 +85,16 @@ void main() {
     );
   });
 
-  test('一時変身（ゆめのすがた）：どの表情でも、別の人物の絵に入れ替わらない', () {
+  // 正式素材がまだない間の決まり。正式素材が届いたあとは test/ver2_1/dream_form_test.dart
+  test('一時変身（ゆめのすがた）の仮素材：どの表情でも、別の人物の絵に入れ替わらない', () {
     for (final f in DreamForm.all) {
       final normal = c.resolveForm(f.id, PetExpression.normal);
       expect(normal.match, PetImageMatch.exact);
       for (final x in PetExpression.values) {
         final img = c.resolveForm(f.id, x);
-        // 例外は、ふつうの絵の目を閉じた「眠り」だけ
-        if (x == PetExpression.sleep && img.match == PetImageMatch.exact) {
+        // 例外は、ふつうの絵の目を閉じた「眠り」だけ（あくびも、この絵で出す）
+        if ((x == PetExpression.sleep || x == PetExpression.yawn) &&
+            c.has('sanpodori', GrowthStage.adult, null, PetExpression.sleep, form: f.id)) {
           expect(img.path, contains('${f.id}__sleep'));
         } else {
           expect(img.path, normal.path, reason: '${f.id} $x');

@@ -120,7 +120,7 @@ void main() {
 
   test('種族：歩く速さがちがう（あしぽ ＞ さんぽどり ＞ あるきのこ）', () {
     double v(String id) => HomeLife.speed(
-      SpeciesCatalog.byId(id),
+      SpeciesCatalog.byId(id).idle,
       GrowthStage.child,
       Personalities.of(id),
     );

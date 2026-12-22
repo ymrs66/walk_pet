@@ -192,10 +192,12 @@ void main() {
       ),
     );
     await tester.tap(find.text('go'));
-    Future<void> finish() async {
+    Future<void> finish(String says, {required String not}) async {
       for (var i = 0; i < 60; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
+      expect(find.textContaining(says), findsOneWidget);
+      expect(find.textContaining(not), findsNothing);
       await tester.tapAt(const Offset(400, 300));
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 100));
@@ -204,10 +206,11 @@ void main() {
 
     await tester.pump();
     expect(steps, [GrowthStage.egg]);
-    await finish();
+    // かえったときは「うまれたよ」、そのあとの成長は「進化した」（Ver.2.1）
+    await finish('ぴよが うまれたよ！', not: '進化した');
     expect(steps, [GrowthStage.egg, GrowthStage.baby]);
     expect(done, isFalse);
-    await finish();
+    await finish('進化した！', not: 'うまれたよ');
     expect(done, isTrue);
     expect(tester.takeException(), isNull);
   });

@@ -209,6 +209,7 @@ Future<PetGrowth?> pickGiftTarget(
                   speciesId: p.speciesId,
                   stage: p.stage,
                   branch: p.branch,
+                  form: p.form,
                   size: 44,
                   showBadge: false,
                 ),
@@ -288,6 +289,7 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                 speciesId: pet.speciesId,
                 stage: pet.stage,
                 branch: pet.branch,
+                form: pet.form,
                 expression:
                     _pat?.expression ??
                     (asleep ? PetExpression.sleep : PetExpression.normal),

@@ -327,8 +327,8 @@ class HomeLife {
   static HomeTemper temper(Personality p) => tempers[p]!;
 
   /// 歩く速さ（1 秒に、自分の大きさの何倍進むか）。種族の歩き方・段階・性格で変わる
-  static double speed(SpeciesDef s, GrowthStage stage, Personality p) {
-    final base = switch (s.idle) {
+  static double speed(IdleStyle idle, GrowthStage stage, Personality p) {
+    final base = switch (idle) {
       IdleStyle.hop => 0.34,
       IdleStyle.waddle => 0.28,
       IdleStyle.float => 0.26,

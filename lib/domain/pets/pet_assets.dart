@@ -281,10 +281,22 @@ class PetAssetCatalog {
       for (final e in finals)
         if (e.expression == PetExpression.normal.name) e.look,
     };
+    // ゆめのすがたの「目を閉じた絵」だけは、正式の sleep か blink が届くまで仮の絵を残す
+    // （ふつうの絵と同じ人物・同じ姿勢。眠っているのに、目を開けた絵にしない。Ver.2.1）
+    final eyes = {
+      for (final e in finals)
+        if (e.expression == PetExpression.sleep.name ||
+            e.expression == PetExpression.blink.name)
+          e.look,
+    };
     return PetAssetCatalog(
       [
         for (final e in base)
-          if (!ready.contains(e.look)) e,
+          if (!ready.contains(e.look) ||
+              e.form != null &&
+                  e.expression == PetExpression.sleep.name &&
+                  !eyes.contains(e.look))
+            e,
         for (final e in finals)
           if (ready.contains(e.look)) e,
       ],
@@ -356,7 +368,7 @@ class PetAssetCatalog {
     String form = 'normal',
   }) {
     if (form != 'normal') {
-      return _formFaces.contains(x) && _forms.containsKey('$form/${x.name}');
+      return _formArt(form, x) != null;
     }
     final b = branchKey(stage, branch);
     return _byKey.containsKey(
@@ -422,19 +434,35 @@ class PetAssetCatalog {
         : _img(best, PetImageMatch.substitute, aura: aura);
   }
 
-  /// 変身中に使ってよい絵。うれしい顔・おなかすいた顔の絵は、ふつうの絵と別の人物に
+  /// 変身中に使ってよい**仮素材**の絵。うれしい顔・おなかすいた顔の絵は、ふつうの絵と別の人物に
   /// 見えるため使わない（報告書 134）。sleep は、ふつうの絵の目を閉じたもの。
-  /// 気持ちは、動き・記号・セリフで伝わる
+  /// 気持ちは、動き・記号・セリフで伝わる。
+  /// 正式素材は、同じ人物でそろえて作るので、どの表情も使う（Ver.2.1。報告書 175・177）
   static const _formFaces = {PetExpression.normal, PetExpression.sleep};
 
-  /// 一時変身（ゆめのすがた）の画像。表情が変わっても、同じ人物の絵だけを出す
+  /// 変身中に、その表情でそのまま出してよい絵（なければ null）
+  PetAssetEntry? _formArt(String form, PetExpression x) {
+    final e = _forms['$form/${x.name}'];
+    return e != null && (e.isFinal || _formFaces.contains(x)) ? e : null;
+  }
+
+  /// 一時変身（ゆめのすがた）の画像。表情が変わっても、同じ人物の絵だけを出す。
+  /// その表情の絵がまだなければ、近い表情（[PetExpression.fallbacks]）→ ふつうの絵
   PetImage resolveForm(String form, PetExpression expression) {
-    if (_formFaces.contains(expression)) {
-      final e = _forms['$form/${expression.name}'];
-      if (e != null) return _img(e, PetImageMatch.exact);
+    for (final x in [
+      expression,
+      ...expression.fallbacks,
+      // 眠りの絵だけがまだないとき：まばたきの絵（目を閉じている）
+      if (expression == PetExpression.sleep) PetExpression.blink,
+      PetExpression.normal,
+    ]) {
+      if (_formArt(form, x) case final e?) {
+        return _img(
+          e,
+          x == expression ? PetImageMatch.exact : PetImageMatch.otherExpression,
+        );
+      }
     }
-    final n = _forms['$form/normal'];
-    if (n != null) return _img(n, PetImageMatch.otherExpression);
     return const PetImage.none();
   }
 

@@ -169,7 +169,9 @@ class _EvolutionViewState extends State<_EvolutionView>
                     child: Column(
                       children: [
                         Text(
-                          '${p.name}は$beforeから\n$afterに進化した！',
+                          widget.from == GrowthStage.egg
+                              ? '${p.name}が うまれたよ！\n$after'
+                              : '${p.name}は$beforeから\n$afterに進化した！',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: Colors.white,

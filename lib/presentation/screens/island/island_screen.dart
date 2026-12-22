@@ -398,6 +398,7 @@ class _Map extends StatelessWidget {
                     speciesId: p.speciesId,
                     stage: p.stage,
                     branch: p.branch,
+                    form: p.form,
                     size: w * 0.13,
                     showBadge: false,
                   ),
@@ -633,6 +634,7 @@ class _RevealOverlay extends StatelessWidget {
                           speciesId: partner!.speciesId,
                           stage: partner!.stage,
                           branch: partner!.branch,
+                          form: partner!.form,
                           expression: t < 0.6
                               ? PetExpression.surprised
                               : PetExpression.happy,

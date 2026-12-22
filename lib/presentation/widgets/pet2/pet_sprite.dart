@@ -75,7 +75,21 @@ class PetSprite extends ConsumerWidget {
         cacheWidth: decodeWidth,
         gaplessPlayback: true,
         filterQuality: FilterQuality.medium,
-        errorBuilder: (_, _, _) => _fallback(species),
+        errorBuilder: (_, _, _) {
+          // その表情の絵だけが読めないとき：同じすがたの ふつうの絵で出す
+          final plain = form == 'normal'
+              ? null
+              : catalog?.resolveForm(form, PetExpression.normal).path;
+          if (plain == null || plain == img.path) return _fallback(species);
+          return Image.asset(
+            plain,
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+            alignment: Alignment.bottomCenter,
+            errorBuilder: (_, _, _) => _fallback(species),
+          );
+        },
       );
     } else {
       child = _fallback(species);

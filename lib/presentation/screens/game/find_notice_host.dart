@@ -287,6 +287,7 @@ class FindNoticeCard extends ConsumerWidget {
                     speciesId: finder.speciesId,
                     stage: pet?.stage ?? GrowthStage.child,
                     branch: pet?.branch,
+                    form: pet?.form ?? 'normal',
                     expression: normal
                         ? PetExpression.happy
                         : PetExpression.delighted,

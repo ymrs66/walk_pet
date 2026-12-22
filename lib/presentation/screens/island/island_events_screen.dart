@@ -196,6 +196,7 @@ class _FindCard extends StatelessWidget {
                 speciesId: find.speciesId,
                 stage: pet?.stage ?? GrowthStage.child,
                 branch: pet?.branch,
+                form: pet?.form ?? 'normal',
                 expression: find.abilityUsed || kind != null || !find.found
                     ? PetExpression.happy
                     : PetExpression.normal,

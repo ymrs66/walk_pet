@@ -26,6 +26,7 @@ import 'package:walk_pet/presentation/providers/growth_providers.dart';
 import 'package:walk_pet/presentation/providers/hint_provider.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 import 'package:walk_pet/presentation/screens/game/game_home_shell.dart';
+import 'package:walk_pet/presentation/screens/game/profile_screen.dart';
 import 'package:walk_pet/presentation/screens/inventory_screen.dart';
 
 import '../db/db_test_support.dart';
@@ -523,6 +524,52 @@ void main() {
         await t.tap(warm);
         await settle(t);
         expect(pet(partner()).energy, 200);
+        expect(t.takeException(), isNull);
+        await close(t);
+      });
+    }
+
+    for (final (w, h, x) in [(390.0, 844.0, 1.0), (320.0, 568.0, 2.0)]) {
+      testWidgets('ステータス：きょうの残り回数（$w×$h・文字 $x 倍）', (t) async {
+        await open(
+          t,
+          size: Size(w, h),
+          text: x,
+          home: Consumer(
+            builder: (context, ref, _) => ProfileScreen(
+              speciesId: ref.watch(petsProvider).first.speciesId,
+              petId: ref.watch(petsProvider).first.id,
+            ),
+          ),
+        );
+        String left() =>
+            t.widget<Text>(find.byKey(const Key('status-egg-care'))).data!;
+        expect(left(), 'なでる：あと 3回（1日3回まで）\nあたためる：あと 1回（1日1回）');
+        Future<void> act(Future<void> Function() f) async {
+          await t.runAsync(f);
+          await settle(t, 2);
+        }
+
+        final id = partner();
+        await act(() => actions().pat(id));
+        expect(left(), startsWith('なでる：あと 2回'));
+        await act(() async {
+          for (var i = 0; i < 4; i++) {
+            await actions().pat(id);
+          }
+          await actions().warmEgg(id);
+        });
+        expect(left(), 'なでる：きょうは おしまい（1日3回まで）\nあたためる：きょうは おしまい（1日1回）');
+        // 日付を戻しても、残りは増えて見えない。翌日には戻る
+        clock.setTo(_t0.subtract(const Duration(days: 1)));
+        await act(() => store().debugCalmPet(null));
+        expect(left(), startsWith('なでる：きょうは おしまい'));
+        clock.setTo(_t0.add(const Duration(days: 1)));
+        await act(() => store().debugCalmPet(null));
+        expect(left(), 'なでる：あと 3回（1日3回まで）\nあたためる：あと 1回（1日1回）');
+        // 生まれたあとは出さない
+        await act(() => setRow(id, {'growth_stage': 'baby'}));
+        expect(find.byKey(const Key('status-egg-care')), findsNothing);
         expect(t.takeException(), isNull);
         await close(t);
       });

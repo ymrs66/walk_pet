@@ -24,6 +24,13 @@ class EggCare {
   /// この回から、なかよし度 −1（1 日 1 回まで・0 未満にはしない）。成長は減らない
   static const tiredFrom = 8;
 
+  /// きょうの残り（ステータスに出す。ホームには出さない）
+  static String leftToday(PetGrowth p) {
+    final pats = (patLimit - p.touchesToday).clamp(0, patLimit);
+    return 'なでる：${pats == 0 ? 'きょうは おしまい' : 'あと $pats回'}（1日$patLimit回まで）\n'
+        'あたためる：${p.warmedToday ? 'きょうは おしまい' : 'あと 1回'}（1日1回）';
+  }
+
   /// きょうの上限の中で、実際に入る量
   static int amount(int gain, int usedToday) =>
       gain.clamp(0, (FoodGrowth.dailyCap - usedToday).clamp(0, gain)).toInt();

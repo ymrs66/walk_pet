@@ -307,12 +307,12 @@ class _HomeStageState extends ConsumerState<HomeStage>
 
   /// 歩く速さ・足ぶみを、大きさと種族に合わせる
   void _setPace(HomeActor a, PetGrowth p, double size) {
-    final def = SpeciesCatalog.byId(p.speciesId);
-    final v = HomeLife.speed(def, p.stage, Personalities.of(p.speciesId));
+    final idle = DreamForm.idleOf(p.speciesId, p.form);
+    final v = HomeLife.speed(idle, p.stage, Personalities.of(p.speciesId));
     final cadence = _has(p, PetExpression.walk) && _has(p, PetExpression.walk2)
         // 歩きの絵：前の足と後ろの足の間（体の大きさの約 0.2 倍）を 2 歩で進む。足がすべって見えない
         ? v / _stepLength
-        : switch (def.idle) {
+        : switch (idle) {
             IdleStyle.waddle => 2.8,
             IdleStyle.hop => 2.3,
             IdleStyle.roll => 2.0,

@@ -266,10 +266,24 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _smile = true;
   }
 
+  /// 変身した・もとにもどった（同じ子）：前のすがたの まばたき・ふとした表情・しぐさは終わらせる。
+  /// 食べた・なでたなどの反応はこの子の気持ちなので続ける（絵は、新しいすがたの物になる）
+  void _changedForm() {
+    _whimEnd?.cancel();
+    _whimX = null;
+    _blink = false;
+    _smile = true;
+    _poseC.value = 0;
+  }
+
   @override
   void didUpdateWidget(LivelyPet old) {
     super.didUpdateWidget(old);
-    if (old.pet.id != widget.pet.id) _reset();
+    if (old.pet.id != widget.pet.id) {
+      _reset();
+    } else if (old.pet.form != widget.pet.form) {
+      _changedForm();
+    }
     // 状態が変わったら、前の状態のときの表情を残さない
     if (old.expression != widget.expression ||
         old.sleeping != widget.sleeping) {
@@ -625,6 +639,18 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         : PetExpression.blink;
   }
 
+  /// まばたきの絵。目を閉じている間（[_blink]）に顔が変わって、ふつうの顔のまばたきしか
+  /// 残っていないときは null（いまの顔のまま。すねた子に、笑った口のまばたきをはさまない）
+  PetExpression? _blinkFace(PetPose? pose) {
+    if (!_blink) return null;
+    final x = _closedFace;
+    if (x != PetExpression.blink) return x;
+    final open = pose == null
+        ? _plain
+        : (pose.wearing(_mind, _has) ?? pose.plain) == pose.plain;
+    return open ? x : null;
+  }
+
   /// 歩き・座りの絵を使ってよいか。一時的な表情（なでた・食べた・あくび）や、眠っている間は使わない。
   /// いまの状態の顔（ごきげん・満腹の笑顔など）のときは使う：笑った立ち絵のまま横へすべらせない
   bool get _posable => !_asleep && _moodX == null && !_happyBoost;
@@ -659,14 +685,14 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (pose == null) return _expression;
     if (!_posable) return pose.wearing(_expression, _has) ?? _expression;
     final state = _mind;
-    final face = _blink
-        ? _closedFace
+    final face =
+        _blinkFace(pose) ??
         // 走りまわっている間は、楽しそうに（ふとした困り顔のまま走らない）
-        : widget.actor!.running &&
-              (widget.expression == PetExpression.normal ||
-                  _merry(widget.expression))
-        ? PetExpression.happy
-        : state;
+        (widget.actor!.running &&
+                (widget.expression == PetExpression.normal ||
+                    _merry(widget.expression))
+            ? PetExpression.happy
+            : state);
     // 目を閉じた絵がない形（眠い顔で歩くなど）では、いまの顔のまま
     return pose.wearing(face, _has) ?? pose.wearing(state, _has) ?? pose.plain;
   }
@@ -723,8 +749,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (_asleep) return PetExpression.sleep;
     if (_moodX != null) return _moodX!;
     if (_happyBoost) return PetExpression.happy;
-    if (_blink) return _has(_closedFace) ? _closedFace : _mind;
-    return _mind;
+    final closed = _blinkFace(null);
+    return closed != null && _has(closed) ? closed : _mind;
   }
 
   /// 先読みしたすがた（同じすがたでは、くり返さない）
@@ -758,7 +784,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     _known.clear();
     if (catalog != null) _warm(catalog);
     final p = widget.pet;
-    final style = SpeciesCatalog.byId(p.speciesId).idle;
+    final style = DreamForm.idleOf(p.speciesId, p.form);
     final size = widget.size;
     // 同じ絵は、同じ部品を使いまわす（毎コマ作り直さない）
     final made = <PetExpression, PetSprite>{};

@@ -155,6 +155,7 @@ Future<void> _celebrate(
           speciesId: pet.speciesId,
           stage: pet.stage,
           branch: pet.branch,
+          form: pet.form,
           expression: PetExpression.delighted,
           size: 120,
           showBadge: false,

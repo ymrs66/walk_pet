@@ -39,6 +39,7 @@ class GiftReaction extends StatelessWidget {
         speciesId: pet.speciesId,
         stage: pet.stage,
         branch: pet.branch,
+        form: pet.form,
         expression: taste.expression,
         size: size,
         showBadge: false,
