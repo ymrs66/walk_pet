@@ -457,7 +457,7 @@ void main() {
       await t.runAsync(() => store().debugSetForm(PetForm.fairy));
       await t.tap(find.text('ひらく'));
       await settle(t, 8);
-      expect(find.text('ゆめのすがたに なったよ！'), findsOneWidget);
+      expect(find.text('ゆめのすがたに\nなったよ！'), findsOneWidget);
       expect(find.textContaining('変身しました'), findsNothing);
       expect(find.textContaining('」に なったよ！'), findsOneWidget);
       await t.ensureVisible(find.byKey(const Key('dream-help')));

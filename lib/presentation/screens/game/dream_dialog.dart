@@ -7,12 +7,12 @@ import '../../../domain/pets/species.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../help/help_widgets.dart';
 
-/// 変身したときの言葉（ホーム・もちもの共通。Ver.2.1）
+/// 変身したときの言葉。単語の途中で折り返さないように、切れ目で改行する（ホーム・もちもの共通。Ver.2.1）
 class DreamWords {
-  static const title = 'ゆめのすがたに なったよ！';
-  static const days = '3日のあいだ、このすがたで いっしょに すごせるよ';
+  static const title = 'ゆめのすがたに\nなったよ！';
+  static const days = '3日のあいだ、このすがたで\nいっしょに すごせるよ';
   static String became(String name, String? form) =>
-      form == null ? '$nameが ゆめのすがたに なったよ！' : '$nameが 「$form」に なったよ！';
+      form == null ? '$nameが\nゆめのすがたに なったよ！' : '$nameが\n「$form」に なったよ！';
 }
 
 /// 変身した直後の案内（Ver.2.1。ホーム・もちもの共通）：姿と「ゆめのちから」
