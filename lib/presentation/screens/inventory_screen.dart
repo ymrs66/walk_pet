@@ -262,9 +262,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                   .recordAction();
                             }
                             final newPet = ref.read(petProvider);
-                            // おさんぽ相棒ではない子が変身した：その子の絵とすがたで知らせる
+                            // 変身した：その子の絵とすがたで知らせる（ホームと同じ案内）
                             final fed = petById(ref.read(petsProvider), petId);
-                            if (!toPartner &&
+                            if (islandTab &&
                                 food.kind != FoodKind.normal &&
                                 fed != null &&
                                 fed.form != 'normal') {
@@ -272,9 +272,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               showDreamDialog(context, fed);
                               return;
                             }
-                            // 変身アイテムの場合は専用ダイアログ
-                            // 変身・段階のお祝いは、パートナーのとき（ほかの子にパートナーの絵を出さない）
-                            if (toPartner &&
+                            // ここから下の変身・段階のお祝いは、旧データで動いているときだけ（旧ホームの絵）。
+                            // 新しいデータの進化は、ホームに戻ったときの演出で知らせる
+                            if (!islandTab &&
                                 food.kind != FoodKind.normal &&
                                 newPet.isTransformed) {
                               _celebrated = true;
@@ -287,7 +287,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                 if (r.gains.isNotEmpty) r.gains,
                               ].join('\n'),
                             );
-                            if (toPartner && previousStage != newPet.stage) {
+                            if (!islandTab && previousStage != newPet.stage) {
                               _celebrated = true;
                               _showStageUpDialog(context, newPet);
                             }
@@ -352,7 +352,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     );
   }
 
-  /// 変身成功ダイアログ
+  /// 変身成功ダイアログ（旧データのとき。ふだんは showDreamDialog）
   void _showTransformDialog(BuildContext context, Pet pet) {
     showDialog(
       context: context,
@@ -382,8 +382,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
               textAlign: TextAlign.center,
             ),
-            if (ref.read(growthSupportedProvider))
-              DreamPowerNote(pet: ref.read(growthProvider)),
           ],
         ),
         actions: [

@@ -30,6 +30,8 @@ import 'package:walk_pet/presentation/screens/game/zukan_screen.dart';
 import 'package:walk_pet/presentation/screens/inventory_screen.dart';
 import 'package:walk_pet/presentation/screens/island/island_events_screen.dart';
 import 'package:walk_pet/presentation/widgets/fit_tab.dart';
+import 'package:walk_pet/presentation/widgets/pet2/pet_sprite.dart';
+import 'package:walk_pet/presentation/widgets/pet_display.dart';
 
 import '../db/db_test_support.dart';
 import '../phase4/audio_service_test.dart' show FakeAudioBackend;
@@ -139,6 +141,48 @@ void main() {
     await t.pump(const Duration(seconds: 30));
     await t.runAsync(() => closeDbContainer(c));
   }
+
+  testWidgets('もちもので おさんぽ相棒が変身：ホームと同じ案内と、いまの絵（旧版の絵を出さない）', (t) async {
+    await open(
+      t,
+      home: const InventoryScreen(),
+      before: () => store().debugAddFood('mystery_berry'),
+    );
+    await t.tap(find.text('使ってみる'));
+    await settle(t, 12);
+    final dialog = find.byKey(const Key('dream-dialog'));
+    expect(dialog, findsOneWidget);
+    expect(partner().form, isNot('normal'));
+    final art = t.widget<PetSprite>(
+      find.descendant(of: dialog, matching: find.byType(PetSprite)),
+    );
+    expect(art.form, partner().form);
+    expect(find.byType(PetDisplay), findsNothing);
+    expect(find.byKey(const Key('dream-help')), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('もちもののごはんで育ったとき：旧版の「成長しました！」は出さない（ホームの演出で知らせる）', (t) async {
+    await open(
+      t,
+      home: const InventoryScreen(),
+      before: () async {
+        await store().debugSetGrowth(GrowthStage.baby, null);
+        final p = store().snapshot.pets.firstWhere((p) => p.isPartner);
+        final child = GrowthConfig.of(p.speciesId).child;
+        await store().debugAddEnergy(child - p.energy - 10);
+        await store().debugAddFood('osakana');
+      },
+    );
+    expect(partner().stage, GrowthStage.baby);
+    await t.tap(find.textContaining('に\nあげる'));
+    await settle(t, 12);
+    expect(partner().stage, GrowthStage.child, reason: 'ごはんで育った');
+    expect(find.text('🎉 成長しました！'), findsNothing);
+    expect(find.byType(PetDisplay), findsNothing);
+    expect(NoticeGate.celebrationWaiting(store().snapshot.pets), isTrue);
+    await close(t);
+  });
 
   final reveal = find.byKey(const Key('treasure-reveal'));
   final past = find.byKey(const Key('past-keepsakes'));
