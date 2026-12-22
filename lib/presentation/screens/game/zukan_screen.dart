@@ -9,6 +9,7 @@ import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/profile.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
+import '../../widgets/fit_tab.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/material_detail.dart';
 import 'collection_view.dart';
@@ -45,9 +46,9 @@ class ZukanScreen extends ConsumerWidget {
           bottom: const TabBar(
             labelPadding: EdgeInsets.symmetric(horizontal: 4),
             tabs: [
-              Tab(key: Key('zukan-tab-pets'), text: 'いきもの'),
-              Tab(key: Key('zukan-tab-items'), text: '素材・どうぐ'),
-              Tab(key: Key('zukan-tab-memories'), text: '思い出'),
+              FitTab('いきもの', key: Key('zukan-tab-pets')),
+              FitTab('素材・どうぐ', key: Key('zukan-tab-items')),
+              FitTab('思い出', key: Key('zukan-tab-memories')),
             ],
           ),
           actions: [

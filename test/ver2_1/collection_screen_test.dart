@@ -28,6 +28,7 @@ import 'package:walk_pet/presentation/screens/game/notice_gate.dart';
 import 'package:walk_pet/presentation/screens/game/profile_screen.dart';
 import 'package:walk_pet/presentation/screens/game/zukan_screen.dart';
 import 'package:walk_pet/presentation/screens/island/island_events_screen.dart';
+import 'package:walk_pet/presentation/widgets/fit_tab.dart';
 
 import '../db/db_test_support.dart';
 import '../phase4/audio_service_test.dart' show FakeAudioBackend;
@@ -387,6 +388,16 @@ void main() {
         home: const ZukanScreen(),
         before: () => addItem(flower, seen: true),
       );
+      // タブの名前は、いちばん大きい文字でも切れない（枠の中に収まる）
+      for (final name in ['いきもの', '素材・どうぐ', '思い出']) {
+        final tab = find.widgetWithText(FitTab, name);
+        final box = t.getRect(tab);
+        final word = t.getRect(
+          find.descendant(of: tab, matching: find.text(name)),
+        );
+        expect(word.left, greaterThanOrEqualTo(box.left - 0.5), reason: name);
+        expect(word.right, lessThanOrEqualTo(box.right + 0.5), reason: name);
+      }
       await t.tap(find.byKey(const Key('zukan-tab-memories')));
       await settle(t, 10);
       expect(find.text('たからもの  1 / 9'), findsOneWidget);

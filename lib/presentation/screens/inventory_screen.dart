@@ -17,6 +17,7 @@ import 'game/feed_flow.dart';
 import 'island/island_items.dart';
 import 'items/special_items_view.dart';
 import 'game/dream_dialog.dart';
+import '../widgets/fit_tab.dart';
 import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
 import '../../data/models/food.dart';
@@ -113,11 +114,12 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
             // 島の素材（Phase 3-3）は食材とは別のタブ・別の ID
             bottom: islandTab
                 ? const TabBar(
+                    labelPadding: EdgeInsets.symmetric(horizontal: 4),
                     tabs: [
-                      Tab(text: '食材'),
-                      Tab(text: '島の素材'),
+                      FitTab('食材'),
+                      FitTab('島の素材'),
                       // 特殊アイテム（Phase 4d）
-                      Tab(text: 'どうぐ'),
+                      FitTab('どうぐ'),
                     ],
                   )
                 : null,
