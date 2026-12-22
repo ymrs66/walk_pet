@@ -758,6 +758,10 @@ class GameActions {
   /// 達成記録のお知らせを見た（Phase 4f）
   Future<void> markAchievementsSeen() => _store.markAchievementsSeen();
 
+  /// 思い出の品の演出・お知らせを見せた（Ver.2.1）
+  Future<void> markCollectionSeen(Iterable<String> keys) =>
+      _store.markCollectionSeen(keys);
+
   /// 開発用データのときだけ：達成記録を消して、いまのデータで認定し直す
   Future<void> devResetAchievements() async {
     if (_devEditable) await _store.debugResetAchievements();

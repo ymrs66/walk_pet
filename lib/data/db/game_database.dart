@@ -129,6 +129,7 @@ class GameDatabase {
             ...DbSchema.gameV12,
             ...DbSchema.gameV13,
             ...DbSchema.gameV14,
+            ...DbSchema.gameV15,
           ]) {
             await db.execute(sql);
           }
@@ -203,6 +204,11 @@ class GameDatabase {
           }
           if (oldVersion < 14) {
             for (final sql in DbSchema.gameV14) {
+              await db.execute(sql);
+            }
+          }
+          if (oldVersion < 15) {
+            for (final sql in DbSchema.gameV15) {
               await db.execute(sql);
             }
           }
@@ -490,6 +496,7 @@ class GameDatabase {
         'souvenir_seen_rowid': null,
         'island_points': 0,
         'daily_rule_from': today,
+        'dream_settled_at': null,
       });
     });
   }

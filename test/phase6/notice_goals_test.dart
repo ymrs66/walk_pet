@@ -683,6 +683,9 @@ void main() {
       );
       await t.tap(find.text('図鑑'));
       await settle(t, 4);
+      // 素材は 2 つめのタブ（Ver.2.1）
+      await t.tap(find.byKey(const Key('zukan-tab-items')));
+      await settle(t, 8);
       final cell = find.byKey(const Key('zukan-hane'));
       await t.scrollUntilVisible(
         cell,

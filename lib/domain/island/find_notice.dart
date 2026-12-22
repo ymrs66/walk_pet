@@ -1,3 +1,4 @@
+import '../collection/collection.dart';
 import '../items/special_items.dart';
 import 'island.dart';
 
@@ -35,11 +36,13 @@ class FindNotice {
 
   static const maxItems = 3;
 
-  /// [areas] はまだ知らせていない新しいエリア。知らせることがなければ null
+  /// [areas] はまだ知らせていない新しいエリア。知らせることがなければ null。
+  /// [treasures] は、もう持っているたからもの（`CollectItem.key`。Ver.2.1）
   static FindNotice? of({
     required List<IslandFindRecord> finds,
     required List<String> areas,
     required Set<String> discoveries,
+    Set<String> treasures = const {},
   }) {
     final fresh = [
       for (final f in finds)
@@ -54,7 +57,28 @@ class FindNotice {
       }
       if (f.giftItem case final g?) gifts[g] = (gifts[g] ?? 0) + 1;
     }
+    final found = <String, int>{};
+    for (final f in fresh) {
+      if (f.treasureId case final id?) found[id] = (found[id] ?? 0) + 1;
+    }
     final items = [
+      // たからもの：はじめての物は、受け取ったときの楽しみに、名前を書かない
+      for (final e in found.entries)
+        if (Collection.treasure(e.key) case final i?)
+          treasures.contains(i.key)
+              ? NoticeItem(
+                  icon: i.emoji,
+                  name: i.name,
+                  count: e.value,
+                  special: true,
+                )
+              : NoticeItem(
+                  icon: '🎁',
+                  name: 'たからもの',
+                  count: e.value,
+                  isNew: true,
+                  special: true,
+                ),
       for (final e in gifts.entries)
         if (SpecialItems.byId(e.key) case final i?)
           NoticeItem(

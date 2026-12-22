@@ -214,13 +214,13 @@ def check_art(r, files, where, fix):
         r.bad(x)
     if len(bad) > 10:
         r.bad(f"ほかに {len(bad) - 10} 件")
-    (a, b), (wa, wb) = art_pack.count(files), art_pack.count(want)
-    text = f"{where}の正式素材：キャラクター {a}/{wa} 枚・ホーム背景 {b}/{wb} 枚・manifest"
+    (a, b, c), (wa, wb, wc) = art_pack.count(files), art_pack.count(want)
+    text = f"{where}の正式素材：キャラクター {a}/{wa} 枚・ホーム背景 {b}/{wb} 枚・思い出の品 {c}/{wc} 枚・manifest"
     r.check(not bad, f"{text}（名前・中身とも一覧と同じ）", f"{text}。{fix}")
 
 
 def check_pets(r):
-    print("正式素材（assets/pets_final・assets/home_final）")
+    print("正式素材（assets/pets_final・assets/home_final・assets/items_final）")
     check_art(r, art_pack.on_disk(), "手元", "python tool/art_pack.py unpack <素材の ZIP> で置き直す")
     try:
         import pet_art
@@ -228,11 +228,13 @@ def check_pets(r):
         r.warn(f"画像の中身（大きさ・位置）は調べていない（{e.name} がない）。一覧との照合は上のとおり")
         return
 
-    bad = pet_art.problems()
+    bad = pet_art.problems() + pet_art.item_problems()
     for x in bad:
         r.bad(x)
     if not bad:
         r.ok("名前・中身・一覧が合っている。Git にも入っていない")
+    n, all_items = len(pet_art.item_load()["items"]), len(pet_art.item_names())
+    r.check(n == all_items, f"思い出の品 {n} 枚がそろっている", f"思い出の品が {n}/{all_items} 枚（python tool/pet_art.py items <フォルダ> で取り込む。足りない分は絵文字で出る）")
     done, need = pet_art.progress()
     s, all_ = done["S"], done["S"] + done["A"]
     r.check(s == need["S"], f"最初の {s} 枚がそろっている", f"最初の {need['S']} 枚のうち {need['S'] - s} 枚がまだ（python tool/pet_art.py status）")

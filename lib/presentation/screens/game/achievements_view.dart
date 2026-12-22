@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/achievements/achievements.dart';
+import '../../../domain/collection/collection.dart';
 import '../../../domain/items/special_items.dart';
 import '../../providers/growth_providers.dart';
 import 'badge_collection_screen.dart';
@@ -169,8 +170,30 @@ class _AchievementTile extends StatelessWidget {
 
 /// 新しく達成したときのお知らせの文（ホームで 1 回出す）。
 /// 前からのユーザーがまとめて認定されたときは、数をまとめて伝える
-String achievementNotice(List<AchievementRecord> fresh) {
+///
+/// [collection]：手に入れた思い出の品。同じ目標で届いたきねんひんがあれば、一緒に知らせる
+/// （前からの達成分は、まとめの 1 枚で知らせるので書かない。Ver.2.1）
+String achievementNotice(
+  List<AchievementRecord> fresh, {
+  List<CollectRecord> collection = const [],
+}) {
   if (fresh.isEmpty) return '';
+  final ids = {for (final r in fresh) r.id};
+  final keepsakes = [
+    for (final r in collection)
+      if (r.source == CollectRecord.achieved &&
+          ids.contains(r.item.achievement))
+        r.item,
+  ];
+  final text = _achievementText(fresh);
+  return switch (keepsakes.length) {
+    0 => text,
+    1 => '$text\n🎁 きねんひん「${keepsakes.single.name}」が 図鑑に とどいたよ',
+    _ => '$text\n🎁 きねんひんが ${keepsakes.length}こ 図鑑に とどいたよ',
+  };
+}
+
+String _achievementText(List<AchievementRecord> fresh) {
   String rewardOf(AchievementRecord r) {
     final i = r.reward == null ? null : SpecialItems.byId(r.reward!);
     return i == null ? '' : '（${i.emoji} ${i.name}をもらった）';

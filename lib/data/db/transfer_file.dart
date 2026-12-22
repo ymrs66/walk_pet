@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../../core/clock.dart';
+import '../../domain/collection/collection.dart';
 import '../../domain/island/island.dart';
 import '../../domain/pets/growth.dart';
 import 'db_schema.dart';
@@ -102,6 +103,13 @@ class TransferFile {
     'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
     'satiety', 'satiety_at', 'free_since',
     'bond_max', // 「最高の相棒」の演出を新しい端末でくり返さない（日付は入れない）
+    'dream_left', 'dream_miss', // ゆめのちから（Ver.2.1。0〜15 の回数だけ）
+  ];
+
+  /// 思い出の品（Ver.2.1）で引き継ぐ列。はじめて手に入れた日（歩いた日が分かる）は入れない
+  static const _collectColumns = [
+    'item_id', 'kind', 'count', 'pet_id', 'pet_name', 'species_id', //
+    'form', 'area_id',
   ];
   static const _itemTables = ['inventory', 'island_items', 'special_items'];
 
@@ -135,6 +143,34 @@ class TransferFile {
         add('island_items', r['material_id'] as String, r['count'] as int);
       }
       add('special_items', r['gift_item'] as String?, 1);
+    }
+    // 思い出の品（まだ受け取っていないたからものも、受け取ったことにして入れる）
+    final collected = <String, Map<String, Object?>>{
+      for (final r in await t.query('collectibles', orderBy: 'item_id'))
+        r['item_id'] as String: {for (final c in _collectColumns) c: r[c]},
+    };
+    for (final r in await t.query(
+      'island_finds',
+      where: 'claimed_at IS NULL AND treasure_id IS NOT NULL',
+      orderBy: 'local_date, slot',
+    )) {
+      final kind = CollectKind.treasure.name;
+      final key = '$kind:${r['treasure_id']}';
+      final have = collected[key];
+      if (have != null) {
+        have['count'] = (have['count'] as int) + 1;
+        continue;
+      }
+      collected[key] = {
+        'item_id': key,
+        'kind': kind,
+        'count': 1,
+        'pet_id': r['pet_id'],
+        'pet_name': r['pet_name'],
+        'species_id': r['species_id'],
+        'form': Collection.treasure(r['treasure_id'] as String)?.form,
+        'area_id': r['area_id'],
+      };
     }
     // 使いはじめたばかりで、まだ 1 歩も効いていないどうぐだけ 1 個に戻す。
     // 少しでも効いた物は戻さない（保存と復元をくり返して、効果を何度も得られないように）
@@ -170,6 +206,7 @@ class TransferFile {
         for (final r in await t.query('achievements', orderBy: 'id'))
           r['id'] as String: r['reward_item'],
       },
+      'collectibles': collected.values.toList(),
       'island': CoarseProgress.islandLevel(meta['island_points'] as int),
       'areas': [
         for (final r in await t.query('island_areas', orderBy: 'area_id'))
@@ -284,6 +321,19 @@ class TransferFile {
           'reward_item': e.value,
           'seen': 1,
         });
+      }
+      // 思い出の品（前の版が作ったファイルにはない。その分は、達成からあとで登録する）
+      for (final r in (d['collectibles'] as List? ?? const [])) {
+        if (r is! Map || r['item_id'] is! String || r['kind'] is! String) {
+          continue;
+        }
+        final n = r['count'];
+        await t.insert('collectibles', {
+          for (final c in _collectColumns) c: r[c],
+          'count': n is int && n >= 1 ? n : 1,
+          'source': CollectRecord.transfer,
+          'seen': 1,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
       for (final id in d['areas'] as List) {
         await t.insert('island_areas', {

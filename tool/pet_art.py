@@ -10,8 +10,9 @@
   python tool/pet_art.py faces                        取り込みずみの絵から、顔をかえた絵（座る＋笑顔など）を作り直す
   python tool/pet_art.py dream  <フォルダ>            ゆめのすがた（fairy__normal.png など）を、位置と顔をそろえて取り込む（--write で書く）
   python tool/pet_art.py home   <フォルダ>            ホームの背景（<種族ID>_home.png）を WebP にして取り込む
+  python tool/pet_art.py items  <フォルダ>            思い出の品（treasure__fairy__moon_flower.png など）を調べる（--write で取り込む）
 
-- 取り込み先は assets/pets_final/・assets/home_final/（.gitignore。リポジトリは公開なので、Git に入れない）
+- 取り込み先は assets/pets_final/・assets/home_final/・assets/items_final/（.gitignore。リポジトリは公開なので、Git に入れない）
 - もとの画像（フォルダの中）は、読むだけで変えない
 - 素材を変えたあとは python tool/art_pack.py lock（正しい素材の一覧）も更新する（報告書 117）
 - まばたき（blink）は、取り込むときに「取り込みずみの normal ＋ 閉じた目だけ」に作り直す（目のほかは 1 画素も変わらない）
@@ -45,6 +46,8 @@ ROOT = Path(__file__).resolve().parent.parent
 FINAL = ROOT / "assets/pets_final"
 REL = "assets/pets_final/"
 HOME = ROOT / "assets/home_final"
+ITEMS = ROOT / "assets/items_final"
+ITEM_SIZE, ITEM_FIT, ITEM_SOURCE = 384, 0.8, 1024  # 絵の大きさ・物の大きさ（まわりを 10% ずつ空ける）・原画の最低の大きさ
 HOME_QUALITY, HOME_MAX_W, HOME_GROUND = 82, 1536, 0.68
 CANVAS = 512
 # lib/domain/pets/asset_check.dart の AssetRules と同じ
@@ -893,6 +896,137 @@ def home(folder, write=True):
     return 0
 
 
+def item_names():
+    """アプリの一覧（lib/domain/collection/collection.dart）にある、思い出の品の画像の名前"""
+    src = (ROOT / "lib/domain/collection/collection.dart").read_text(encoding="utf-8")
+    out = []
+    for kind, item, body in re.findall(r"CollectItem\.(treasure|keepsake)\(\s*'(\w+)',(.*?)\n    \)", src, re.S):
+        form = re.search(r"\bform: '(\w+)'", body)
+        out.append("__".join(x for x in (kind, form and form[1], item) if x))
+    return out
+
+
+def item_load():
+    p = ITEMS / "manifest.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"version": 1, "items": []}
+
+
+def item_art(data):
+    """原画 → (384×384 の絵, だめな点, 気になる点)。物を まん中・同じ大きさにそろえる"""
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except Exception as e:
+        return None, [f"画像として読めない（{e}）"], []
+    has_alpha = "A" in im.getbands() or "transparency" in im.info
+    im, dust = clean(im)
+    a = np.array(im)[..., 3]
+    errors, warnings = [], []
+    if im.width != im.height or im.width < ITEM_SOURCE:
+        errors.append(f"大きさが {im.width}×{im.height}（正方形の {ITEM_SOURCE}×{ITEM_SOURCE} 以上にする）")
+    if not has_alpha or any(a[y, x] > ALPHA_MIN for y in (0, -1) for x in (0, -1)):
+        errors.append("背景が透明ではない")
+    if not (a > ALPHA_MIN).any():
+        errors.append("何も描かれていない")
+    if errors:
+        return None, errors, warnings
+    x0, y0, x1, y1 = bbox(im)
+    if min(x0, y0) <= 0 or x1 >= im.width or y1 >= im.height:
+        warnings.append("絵が画像の端に届いている（切れていないか確かめる）")
+    if dust:
+        warnings.append(f"離れた薄い点を消した（{dust} 画素）")
+    k = ITEM_SIZE * ITEM_FIT / max(x1 - x0, y1 - y0)
+    if k > 1:
+        warnings.append("物が小さすぎる（広げるので、ぼやける）")
+    part = im.crop((x0, y0, x1, y1))
+    part = part.resize((max(1, round(part.width * k)), max(1, round(part.height * k))), Image.LANCZOS)
+    out = Image.new("RGBA", (ITEM_SIZE, ITEM_SIZE))
+    out.paste(part, ((ITEM_SIZE - part.width) // 2, (ITEM_SIZE - part.height) // 2))
+    return out, errors, warnings
+
+
+def items(folder, write=False):
+    """思い出の品を調べて取り込む。だめな物が 1 つでもあれば、何も書かない"""
+    if not folder.is_dir():
+        sys.exit(f"フォルダがない：{folder}")
+    folder = folder.resolve()
+    if folder.is_relative_to(ROOT):
+        sys.exit("原画はリポジトリの外に置く（公開リポジトリに入れないため）")
+    known, m = item_names(), item_load()
+    keep = {Path(e["file"]).stem: e for e in m["items"]}
+    ng, new = 0, {}
+    for p in sorted(folder.glob("*.png")):
+        if p.stem not in known:
+            print(f"  NG    {p.name}：一覧にない名前")
+            ng += 1
+            continue
+        data = p.read_bytes()
+        im, errors, warnings = item_art(data)
+        for x in errors:
+            print(f"  NG    {p.name}：{x}")
+        for x in warnings:
+            print(f"  注意  {p.name}：{x}")
+        if errors:
+            ng += 1
+            continue
+        out = encode(im)
+        new[p.stem] = out, {
+            "file": f"{p.stem}.webp",
+            "source": p.name,
+            "source_bytes": len(data),
+            "source_sha256": sha(data),
+            "sha256": sha(out),
+            "size_bytes": len(out),
+            "status": "final",
+        }
+        print(f"  OK    {p.name}：{len(data) // 1024}KB → {len(out) // 1024}KB")
+    left = [n for n in known if n not in keep and n not in new]
+    if left:
+        print(f"まだない {len(left)}：{' '.join(left)}")
+    if ng or not write:
+        print(f"調べた {len(new) + ng}・NG {ng}（何も書いていない{'' if ng else '。--write で取り込む'}）")
+        return 1 if ng else 0
+    ITEMS.mkdir(parents=True, exist_ok=True)
+    for stem, (out, e) in new.items():
+        (ITEMS / e["file"]).write_bytes(out)
+        keep[stem] = e
+    if new:
+        m["items"] = [keep[k] for k in sorted(keep)]
+        tmp = ITEMS / "manifest.json.tmp"
+        tmp.write_text(json.dumps(m, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n")
+        tmp.replace(ITEMS / "manifest.json")
+    print(f"取り込んだ {len(new)}（{len(keep)}/{len(known)} 枚）")
+    return 0
+
+
+def item_problems():
+    """思い出の品のまちがい（check_release.py からも使う）。まだ届いていない分は、まちがいに数えない"""
+    out, known, listed, seen = [], item_names(), set(), {}
+    for e in item_load()["items"]:
+        name = e["file"]
+        listed.add(name)
+        p = ITEMS / name
+        if Path(name).stem not in known:
+            out.append(f"{name}：アプリの一覧にない")
+        if not p.exists():
+            out.append(f"{name}：一覧にあるのに、ファイルがない")
+            continue
+        data = p.read_bytes()
+        if sha(data) != e["sha256"]:
+            out.append(f"{name}：取り込んだときと中身がちがう")
+            continue
+        if sha(data) in seen:
+            out.append(f"{name}：{seen[sha(data)]} とまったく同じ絵")
+        seen[sha(data)] = name
+        im = Image.open(io.BytesIO(data))
+        if im.size != (ITEM_SIZE, ITEM_SIZE) or im.mode != "RGBA":
+            out.append(f"{name}：大きさ・透明がちがう（{im.size}・{im.mode}）")
+    if ITEMS.exists():
+        out += [f"{p.name}：一覧にない（アプリに入ってしまう）" for p in sorted(ITEMS.iterdir()) if p.name not in listed | {".gitkeep", "manifest.json", ".DS_Store"}]
+    r = subprocess.run(["git", "ls-files", "assets/items_final"], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+    return out + [f"{f}：Git に登録されている（公開される）" for f in r.stdout.split() if not f.endswith(".gitkeep")]
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -916,7 +1050,12 @@ def main(argv=None):
     q = sub.add_parser("dream")
     q.add_argument("folder", type=Path)
     q.add_argument("--write", action="store_true")
+    q = sub.add_parser("items")
+    q.add_argument("folder", type=Path)
+    q.add_argument("--write", action="store_true")
     a = p.parse_args(argv)
+    if a.cmd == "items":
+        return items(a.folder, a.write)
     if a.cmd == "dream":
         return dream(a.folder, a.write)
     if a.cmd == "home":

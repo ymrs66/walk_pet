@@ -32,6 +32,9 @@ class PetArt(unittest.TestCase):
         oldh = a.HOME
         a.HOME = Path(t.name) / "home"
         self.addCleanup(lambda: setattr(a, "HOME", oldh))
+        oldi = a.ITEMS
+        a.ITEMS = Path(t.name) / "items"
+        self.addCleanup(lambda: setattr(a, "ITEMS", oldi))
 
     def put(self, name, im=None):
         (im or art()).save(self.src / name)
@@ -370,6 +373,42 @@ class PetArt(unittest.TestCase):
         self.assertEqual(Image.open(a.HOME / "sanpodori.webp").size, (1536, 1024))
         with self.assertRaises(SystemExit):
             self.run_("home", a.ROOT / "assets")
+
+    def test_items(self):
+        names = a.item_names()
+        self.assertEqual((len(names), len(set(names))), (15, 15))
+        self.assertIn("treasure__fairy__moon_flower", names)
+        self.assertIn("keepsake__first_eggshell", names)
+
+        def draw(name, box, size=1254, mode="RGBA"):
+            im = Image.new(mode, (size, size))
+            ImageDraw.Draw(im).ellipse(box, fill=(200, 120, 60, 255)[: len(mode)])
+            im.save(self.src / f"{name}.png")
+
+        draw(names[0], (100, 300, 700, 1100))  # かたよっていて、小さめ
+        code, out = self.run_("items", self.src)
+        self.assertEqual(code, 0)
+        self.assertIn("まだない 14", out)
+        self.assertFalse(a.ITEMS.exists(), "調べるだけのときは書かない")
+        self.assertEqual(self.run_("items", self.src, "--write")[0], 0)
+        im = Image.open(a.ITEMS / f"{names[0]}.webp")
+        self.assertEqual((im.size, im.mode), ((384, 384), "RGBA"))
+        x0, y0, x1, y1 = a.bbox(im)
+        self.assertLessEqual(abs((x0 + x1) - 384), 3)  # まん中・まわりを 10% 空ける
+        self.assertLessEqual(abs((y1 - y0) - 307), 3)
+        self.assertEqual(a.item_problems(), [])
+        # だめな物が 1 つでもあれば、良い物も書かない
+        draw(names[1], (100, 100, 900, 900))
+        for bad in (lambda: draw("treasure__fairy__nobody", (9, 9, 900, 900)), lambda: draw(names[2], (9, 9, 500, 500), 512), lambda: draw(names[2], (99, 99, 900, 900), mode="RGB")):
+            bad()
+            self.assertEqual(self.run_("items", self.src, "--write")[0], 1)
+            self.assertEqual(len(a.item_load()["items"]), 1)
+            for f in ("treasure__fairy__nobody", names[2]):
+                (self.src / f"{f}.png").unlink(missing_ok=True)
+        (a.ITEMS / "extra.webp").write_bytes(b"x")
+        self.assertEqual(len(a.item_problems()), 1)
+        with self.assertRaises(SystemExit):
+            self.run_("items", a.ROOT / "assets")
 
     def test_dream_needs_normal_and_big_originals(self):
         self.put("fairy__smile.png", art(1254))

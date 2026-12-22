@@ -16,6 +16,7 @@ import '../../domain/pets/appetite.dart';
 import 'game/feed_flow.dart';
 import 'island/island_items.dart';
 import 'items/special_items_view.dart';
+import 'game/dream_dialog.dart';
 import '../widgets/pet_display.dart';
 import '../widgets/food_helpers.dart';
 import '../../data/models/food.dart';
@@ -23,7 +24,6 @@ import '../widgets/home/home_dialogs.dart';
 import '../widgets/pet2/pet_sprite.dart';
 import '../widgets/pet2/pet_status.dart';
 import '../../domain/pets/growth.dart';
-import '../../domain/pets/species.dart';
 
 /// インベントリ画面
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -258,7 +258,7 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                                     fed != null &&
                                     fed.form != 'normal') {
                                   _celebrated = true;
-                                  _showDreamDialog(context, fed);
+                                  showDreamDialog(context, fed);
                                   return;
                                 }
                                 // 変身アイテムの場合は専用ダイアログ
@@ -342,56 +342,6 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     );
   }
 
-  /// 変身のお知らせ（おさんぽ相棒ではない子。Ver.2.1）：ホームと同じ絵で出す
-  void _showDreamDialog(BuildContext context, PetGrowth pet) {
-    final form = DreamForm.all.where((f) => f.id == pet.form).firstOrNull;
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        key: const Key('dream-dialog'),
-        scrollable: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Row(
-          children: [
-            Text('✨', style: TextStyle(fontSize: 28)),
-            SizedBox(width: 8),
-            Text('変身しました！'),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            PetSprite(
-              speciesId: pet.speciesId,
-              stage: pet.stage,
-              branch: pet.branch,
-              form: pet.form,
-              size: 96,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              '${pet.name}が ${form?.name ?? 'ゆめのすがた'} の姿になりました！',
-              style: const TextStyle(fontSize: 16),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '3日間、この姿です。',
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('すごい！', style: TextStyle(fontSize: 16)),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// 変身成功ダイアログ
   void _showTransformDialog(BuildContext context, Pet pet) {
     showDialog(
@@ -422,6 +372,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
               style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
               textAlign: TextAlign.center,
             ),
+            if (ref.read(growthSupportedProvider))
+              DreamPowerNote(pet: ref.read(growthProvider)),
           ],
         ),
         actions: [

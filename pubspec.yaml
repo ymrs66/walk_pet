@@ -61,6 +61,8 @@ flutter:
     # Phase 5：正式素材（リポジトリに入れない。なければ上の仮素材で動く。tool/pet_art.py で取り込む）
     - assets/pets_final/
     - assets/home_final/
+    # Ver.2.1：思い出の品（たからもの・きねんひん）の正式画像。なければ絵文字で動く
+    - assets/items_final/
     # Phase 4c：BGM・SE（正式音源はリポジトリに入れない。なければ鳴らさないだけ）
     - assets/audio/
 

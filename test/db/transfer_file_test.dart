@@ -104,11 +104,13 @@ void main() {
     expect(d.keys.toSet(), {
       'format', 'count_from', 'pets', 'inventory', 'island_items', //
       'special_items', 'discoveries', 'achievements', 'island', 'areas',
+      'collectibles', // 思い出の品（Ver.2.1。日付なし。報告書180）
     });
     expect(((d['pets'] as List).first as Map).keys.toSet(), {
       'id', 'species_id', 'nickname', 'growth_stage', 'branch', 'stage_seen', //
       'affinity', 'form', 'form_until', 'last_fed_at', 'is_partner',
       'satiety', 'satiety_at', 'free_since', 'bond_max', 'growth',
+      'dream_left', 'dream_miss', // ゆめのちから（0〜15 の回数。報告書180）
     });
     // 47,777 = おとなのエネルギー（20,000〜）の 10 のうち 0。歩数と同じ単位の値は書かない
     expect(((d['pets'] as List).first as Map)['growth'], 30);

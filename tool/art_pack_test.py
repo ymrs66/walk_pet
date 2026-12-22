@@ -57,6 +57,21 @@ class ArtPack(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("キャラクター 0/2 枚・背景 0/1 枚", out)
 
+    def test_items(self):
+        d = a.ROOT / a.DIRS[2]  # 届くまでは 1 枚もなくてよい（setUp）
+        d.mkdir()
+        (d / ".gitkeep").touch()
+        self.assertEqual(self.run_("verify")[0], 0)
+        (d / "t.webp").write_bytes(b"t")
+        self.assertIn("manifest.json：ない", self.run_("verify")[1])
+        (d / "manifest.json").write_text(json.dumps({"items": [{"file": "t.webp", "sha256": a.sha(b"t")}]}))
+        self.assertEqual(self.run_("verify")[0], 1, "一覧を更新するまでは通さない")
+        self.assertEqual(self.run_("lock")[0], 0)
+        self.assertIn("思い出の品 1/1 枚", self.run_("verify")[1])
+        for p in d.iterdir():
+            p.unlink()
+        self.assertEqual(self.run_("verify")[0], 1, "取り込んだあとに忘れたら通さない")
+
     def test_lock_refuses_mismatched_manifest(self):
         (a.ROOT / a.DIRS[1] / "h.webp").write_bytes(b"new")
         before = (a.ROOT / a.LOCK).read_bytes()

@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../domain/collection/collection.dart';
 import '../../../domain/island/island.dart';
 import '../../../domain/items/special_items.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/providers.dart';
+import '../../widgets/collect_art.dart';
 import '../../widgets/pet2/joy_pet.dart';
 import '../../widgets/pet2/pet_sprite.dart';
+import '../game/collection_reveal.dart';
 
 /// 受け取りの表示中（この間は全画面広告を出さない）
 final islandRewardShowing = ValueNotifier<bool>(false);
@@ -56,10 +59,19 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
     try {
       final claim = await ref.read(gameActionsProvider).claimIslandFinds();
       if (!mounted || claim.isEmpty) return;
-      await showDialog<void>(
-        context: context,
-        builder: (c) => _ClaimDialog(claim: claim),
-      );
+      // はじめてのたからもの（Ver.2.1）は、先に 1 つずつ見せる
+      if (claim.newTreasures.isNotEmpty) {
+        await showWaitingCollection(context, ref);
+        if (!mounted) return;
+      }
+      if (claim.items.isNotEmpty ||
+          claim.specialItems.isNotEmpty ||
+          claim.treasures.length > claim.newTreasures.length) {
+        await showDialog<void>(
+          context: context,
+          builder: (c) => _ClaimDialog(claim: claim),
+        );
+      }
       if (mounted) {
         cheerPet(ref.read(petJoyProvider.notifier), '島のおみやげ、たのしみ！');
       }
@@ -73,6 +85,7 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
   Widget build(BuildContext context) {
     final finds = ref.watch(islandFindsProvider);
     final pets = {for (final p in ref.watch(petsProvider)) p.id: p};
+    final have = {for (final r in ref.watch(collectionProvider)) r.item.key};
     final unclaimed = finds.where((f) => f.claimable).toList();
     final byDate = <String, List<IslandFindRecord>>{};
     for (final f in finds) {
@@ -88,7 +101,7 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
                 for (final e in byDate.entries) ...[
                   _DateHeader(date: e.key, finds: e.value),
                   for (final f in e.value)
-                    _FindCard(find: f, pet: pets[f.petId]),
+                    _FindCard(find: f, pet: pets[f.petId], have: have),
                 ],
               ],
             ),
@@ -103,7 +116,7 @@ class _IslandEventsScreenState extends ConsumerState<IslandEventsScreen> {
                   icon: const Icon(Icons.inventory_2_outlined),
                   label: Text(
                     'まとめて受け取る（${unclaimed.length}件・'
-                    '${unclaimed.fold(0, (n, f) => n + f.count + (f.giftItem == null ? 0 : 1))}こ）',
+                    '${unclaimed.fold(0, (n, f) => n + f.count + (f.giftItem == null ? 0 : 1) + (f.treasureId == null ? 0 : 1))}こ）',
                   ),
                 ),
               ),
@@ -144,7 +157,7 @@ class _DateHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final d = DateTime.parse(date);
     final open = finds.where((f) => f.claimable).length;
-    final got = finds.where((f) => f.found).length;
+    final got = finds.where((f) => f.found || f.treasureId != null).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
       child: Row(
@@ -159,7 +172,10 @@ class _DateHeader extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
           ),
           const Spacer(),
-          if (open == 0 && finds.any((f) => f.found || f.giftItem != null))
+          if (open == 0 &&
+              finds.any(
+                (f) => f.found || f.giftItem != null || f.treasureId != null,
+              ))
             Text(
               '受け取りずみ',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
@@ -171,15 +187,21 @@ class _DateHeader extends StatelessWidget {
 }
 
 class _FindCard extends StatelessWidget {
-  const _FindCard({required this.find, required this.pet});
+  const _FindCard({required this.find, required this.pet, required this.have});
   final IslandFindRecord find;
   final PetGrowth? pet;
+
+  /// 持っている思い出の品（`CollectItem.key`）
+  final Set<String> have;
 
   @override
   Widget build(BuildContext context) {
     // 見つからなかった回は、その子の 1 日の話だけ（Phase 6-3a）
     final m = IslandCatalog.materialOrNull(find.materialId);
     final kind = find.eventKind;
+    // たからもの（Ver.2.1）：はじめての物は、受け取るまで名前を出さない
+    final treasure = Collection.treasure(find.treasureId);
+    final known = treasure != null && have.contains(treasure.key);
     return Card(
       elevation: 0,
       color: find.claimable ? const Color(0xFFFFFBEF) : Colors.grey.shade50,
@@ -196,7 +218,7 @@ class _FindCard extends StatelessWidget {
                 speciesId: find.speciesId,
                 stage: pet?.stage ?? GrowthStage.child,
                 branch: pet?.branch,
-                form: pet?.form ?? 'normal',
+                form: treasure?.form ?? pet?.form ?? 'normal',
                 expression: find.abilityUsed || kind != null || !find.found
                     ? PetExpression.happy
                     : PetExpression.normal,
@@ -218,9 +240,14 @@ class _FindCard extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 4,
                     children: [
+                      if (treasure != null)
+                        _Chip(
+                          known ? '🎁 たからもの　${treasure.name}' : '🎁 たからもの　？？？',
+                          color: const Color(0xFFE2DAF8),
+                        ),
                       if (m != null)
                         _Chip('${m.icon} ${m.name} ×${find.count}')
-                      else if (find.giftItem == null)
+                      else if (find.giftItem == null && treasure == null)
                         const _Chip('おさんぽ', color: Color(0xFFE3F1DC)),
                       if (SpecialItems.byId(find.giftItem ?? '')
                           case final gift?)
@@ -306,6 +333,21 @@ class _ClaimDialog extends StatelessWidget {
                 ],
               ),
             ),
+          // もう持っているたからものに、また出会った（Ver.2.1。はじめての物は演出で見せた）
+          for (final e in claim.treasures.entries)
+            if (Collection.treasure(e.key) case final i?
+                when !claim.newTreasures.contains(e.key))
+              Padding(
+                key: Key('claim-treasure-${e.key}'),
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  children: [
+                    CollectArt(i, size: 32),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text('また「${i.name}」に 出会った！')),
+                  ],
+                ),
+              ),
           // 特別な発見（Phase 4f）：特殊アイテム
           for (final e in claim.specialItems.entries)
             Padding(

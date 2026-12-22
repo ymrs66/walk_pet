@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 14;
+  static const gameVersion = 15;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -293,6 +293,40 @@ CREATE TABLE achievements (
   /// 引き継ぎファイルには書かない（たまごの進みと同じ）
   static const gameV14 = <String>['ALTER TABLE pets ADD COLUMN warm_date TEXT'];
 
+  /// ゲーム用 DB（版 15、Ver.2.1）：ゆめのちから・たからもの・きねんひん（報告書 178・180）。
+  /// 表と列を足すだけ。今のデータは書きかえない（はじめの登録は `CollectionOps.start`）
+  /// - `collectibles`：思い出の品。1 種類につき 1 行。`item_id` は `treasure:…`・`keepsake:…`。
+  ///   日付・ペットは、分からなければ NULL（想像で入れない）。知らない `item_id` の行も消さない
+  /// - `pets.dream_left`・`dream_miss`：その子の「ゆめのちから」の残りの回数・続けて見つからなかった回数。
+  ///   `dream_from` は変身を始めた時刻（UTC）。`dream_form`・`dream_until` は、元に戻した変身の記録
+  ///   （変身中に歩いた分を、期限のあとに開いても数えるため）
+  /// - `island_finds.treasure_id`：その回に見つけたたからもの（作ったあとは変えない）
+  /// - `meta.dream_settled_at`：最後に歩数を数えた時刻（UTC）。`collection_from`：はじめの登録をした時刻
+  static const gameV15 = <String>[
+    '''
+CREATE TABLE collectibles (
+  item_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 1 CHECK (count >= 1),
+  first_date TEXT,
+  pet_id TEXT,
+  pet_name TEXT,
+  species_id TEXT,
+  form TEXT,
+  area_id TEXT,
+  source TEXT NOT NULL,
+  seen INTEGER NOT NULL DEFAULT 0
+)''',
+    'ALTER TABLE pets ADD COLUMN dream_form TEXT',
+    'ALTER TABLE pets ADD COLUMN dream_from TEXT',
+    'ALTER TABLE pets ADD COLUMN dream_until TEXT',
+    'ALTER TABLE pets ADD COLUMN dream_left INTEGER',
+    'ALTER TABLE pets ADD COLUMN dream_miss INTEGER',
+    'ALTER TABLE island_finds ADD COLUMN treasure_id TEXT',
+    'ALTER TABLE meta ADD COLUMN dream_settled_at TEXT',
+    'ALTER TABLE meta ADD COLUMN collection_from TEXT',
+  ];
+
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[
     '''
@@ -356,5 +390,6 @@ CREATE TABLE health.energy_grants (
     'boost_grants',
     'achievements',
     'rest_days',
+    'collectibles',
   ];
 }

@@ -283,7 +283,7 @@ void main() {
       expect(store().snapshot.inventory.single.count, 1);
     });
 
-    test('DB 版 12 → 14：前のデータは変わらず、新しい列は 0。そのまま育つ', () async {
+    test('DB 版 12 → いまの版：前のデータは変わらず、新しい列は 0。そのまま育つ', () async {
       final id = partner();
       final db = store().db.rawDatabase;
       await db.update(
@@ -298,7 +298,7 @@ void main() {
       final v = await store().db.rawDatabase.rawQuery(
         'PRAGMA main.user_version',
       );
-      expect(v.first.values.first, 14);
+      expect(v.first.values.first, DbSchema.gameVersion);
       final row = (await store().db.rawDatabase.query(
         'pets',
         where: 'id = ?',

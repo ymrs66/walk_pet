@@ -69,6 +69,7 @@ void main() {
         'boost_grants',
         'achievements',
         'rest_days', // Phase 6-5（DB 版 12）
+        'collectibles', // Ver.2.1（DB 版 15。思い出の品）
       });
       expect(await tables('health'),
           {'health_meta', 'step_days', 'step_windows', 'energy_grants'});

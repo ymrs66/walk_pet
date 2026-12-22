@@ -1021,6 +1021,7 @@ class IslandFindRecord {
     this.abilityUsed = false,
     this.boost,
     this.giftItem,
+    this.treasureId,
     this.notified = true,
   });
   final String date;
@@ -1043,6 +1044,9 @@ class IslandFindRecord {
   /// 特別な発見でもらえる特殊アイテムの ID（なければ null）
   final String? giftItem;
 
+  /// この回に見つけたたからもの（Ver.2.1。`Collection.treasures` の ID。なければ null）
+  final String? treasureId;
+
   /// 発見のお知らせを出した（受け取ったかどうか [claimed] とは別。Phase 6-3d）
   final bool notified;
 
@@ -1050,7 +1054,8 @@ class IslandFindRecord {
   bool get found => materialId.isNotEmpty;
 
   /// まだ受け取れる物がある
-  bool get claimable => !claimed && (found || giftItem != null);
+  bool get claimable =>
+      !claimed && (found || giftItem != null || treasureId != null);
 }
 
 /// 受け取った結果（受け取りの表示用）
@@ -1059,15 +1064,22 @@ class IslandClaim {
     this.items = const {},
     this.newMaterials = const [],
     this.specialItems = const {},
+    this.treasures = const {},
+    this.newTreasures = const [],
   });
   final Map<String, int> items;
+
+  /// 見つけたたからもの（ID → 出会った回数。Ver.2.1）と、そのうち はじめての物
+  final Map<String, int> treasures;
+  final List<String> newTreasures;
 
   /// 特別な発見でもらった特殊アイテム（Phase 4f）
   final Map<String, int> specialItems;
 
   /// はじめて手に入れた（図鑑に登録した）素材
   final List<String> newMaterials;
-  bool get isEmpty => items.isEmpty && specialItems.isEmpty;
+  bool get isEmpty =>
+      items.isEmpty && specialItems.isEmpty && treasures.isEmpty;
 }
 
 /// 素材を使った結果
@@ -1101,6 +1113,11 @@ class IslandGift {
     int slot, {
     double chance = IslandBalance.specialFindChance,
   }) => _Rng('$date#$slot#gift').next() < chance ? itemId : null;
+}
+
+/// 島の探索と同じ乱数（ゆめのちから用。`lib/domain/collection`）
+class StableRandom extends _Rng {
+  StableRandom(super.seed);
 }
 
 /// 端末・版で変わらない、文字列から決まる乱数（FNV-1a ＋ xorshift）

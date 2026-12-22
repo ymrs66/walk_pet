@@ -16,6 +16,7 @@ import '../island/island_events_screen.dart';
 import '../island/island_screen.dart';
 import '../inventory_screen.dart';
 import 'bond_overlay.dart';
+import 'collection_reveal.dart';
 import 'evolution_overlay.dart';
 import 'find_notice_host.dart';
 import 'home_tab.dart';
@@ -84,12 +85,15 @@ class _GameHomeShellState extends ConsumerState<GameHomeShell> {
             islandRevealShowing.value ||
             islandRewardShowing.value ||
             bondShowing.value ||
+            collectionShowing.value ||
+            collectionWaiting(ref.read(collectionProvider)) ||
             NoticeGate.celebrationWaiting(ref.read(petsProvider)),
         canStillShow: () =>
             WidgetsBinding.instance.lifecycleState ==
                 AppLifecycleState.resumed &&
             !evolutionShowing.value &&
-            !bondShowing.value,
+            !bondShowing.value &&
+            !collectionShowing.value,
       );
 
   /// メイン BGM（Phase 4o）。**タブでは変えない**。変わるのは、パートナーの交代と曲の設定だけ

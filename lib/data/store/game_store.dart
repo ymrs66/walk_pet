@@ -7,6 +7,7 @@ import '../models/step_state.dart';
 import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
 import '../../domain/achievements/achievements.dart';
+import '../../domain/collection/collection.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/egg_care.dart';
@@ -42,6 +43,7 @@ class GameSnapshot {
     this.specialItems = const {},
     this.boosts = const [],
     this.achievements = const [],
+    this.collection = const [],
   });
 
   final Pet pet;
@@ -86,6 +88,9 @@ class GameSnapshot {
   /// 達成した記録（Phase 4f。達成した順）
   final List<AchievementRecord> achievements;
 
+  /// 手に入れた思い出の品（Ver.2.1。手に入れた順）
+  final List<CollectRecord> collection;
+
   /// パートナーの育成の状態。旧データで動くときは旧 EXP の段階から作る（表示だけ）
   PetGrowth get growth {
     for (final p in pets) {
@@ -126,6 +131,7 @@ class GameSnapshot {
     specialItems: specialItems,
     boosts: boosts,
     achievements: achievements,
+    collection: collection,
   );
 }
 
@@ -358,6 +364,9 @@ abstract class GameStore {
 
   /// 達成記録のお知らせを見た（Phase 4f）
   Future<void> markAchievementsSeen() async {}
+
+  /// 思い出の品の演出・お知らせを見せた（Ver.2.1）。[keys] は `CollectItem.key`
+  Future<void> markCollectionSeen(Iterable<String> keys) async {}
 
   /// 達成記録を消す（開発用データ。すぐにいまのデータで認定し直す）
   Future<void> debugResetAchievements() async {}

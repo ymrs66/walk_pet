@@ -1,3 +1,4 @@
+import '../collection/collection.dart';
 import '../island/island.dart';
 import '../items/special_items.dart';
 import '../pets/egg_care.dart';
@@ -92,6 +93,27 @@ class HelpTopics {
       'お世話で育った分は、ごはんで育つ 1日 ${FoodGrowth.dailyCap} までの分に ふくみます。歩数・連続記録・おみやげは ふえません',
     ],
     hint: 'なでる（1日${EggCare.patLimit}回）・あたためる（1日1回）で そだつよ。歩かなくても だいじょうぶ',
+  );
+
+  /// ゆめのすがた・たからもの・きねんひん（Ver.2.1。報告書 180）
+  static const dream = HelpTopic(
+    id: 'dream_power',
+    emoji: '🌙',
+    title: 'ゆめのすがたと 思い出の品',
+    lead: '「？の木の実」で変身した子は、島の探索で「たからもの」を 見つけることがあります。',
+    points: [
+      '変身すると「ゆめのちから」が ${DreamPower.charge}回分 たまります。'
+          '変身した子が おさんぽ相棒のとき、島の探索で なにも見つからなかった回に 1回ずつ使います',
+      '素材が見つかった回や、歩かなかった日には へりません。'
+          'つづけて ${DreamPower.guarantee}回 使うまでに、かならず 1つは 見つかります'
+          '（いちばん はじめの1つは ${DreamPower.firstWithin}回まで）',
+      '見つからなかった回数は、もとのすがたに もどっても そのまま。つぎに変身したとき、つづきから数えます',
+      'たからものは 1日に 1つまでです。どのすがたになるかで、見つかる物が ちがいます',
+      '変身しなおすと、ゆめのちからは ${DreamPower.charge}回に もどります（たし算は しません）',
+      '「きねんひん」は、はじめて たまごが かえった日など、うれしい日に ひとりでに 届きます',
+      'どちらも 図鑑の「思い出」で 見られます。使ったり なくなったりは しません。'
+          '集めなくても、いつもどおり 遊べます',
+    ],
   );
 
   static final affinity = HelpTopic(
@@ -286,6 +308,7 @@ class HelpTopics {
     steps,
     growth,
     egg,
+    dream,
     affinity,
     food,
     island,

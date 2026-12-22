@@ -18,7 +18,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DIRS = ("assets/pets_final", "assets/home_final")
+DIRS = ("assets/pets_final", "assets/home_final", "assets/items_final")  # 思い出の品は Ver.2.1 から（報告書 180）
 LOCK = "tool/official_art.json"
 IGNORE = {".gitkeep", ".DS_Store"}  # .DS_Store は Mac が作る。アプリの表示には関係しない
 
@@ -54,9 +54,11 @@ def compare(files, want):
 def manifest_problems(files):
     """manifest.json の中身と、画像のファイルが合っているか"""
     out = []
-    for d, key in zip(DIRS, ("images", "scenes")):
+    for d, key in zip(DIRS, ("images", "scenes", "items")):
         name = f"{d}/manifest.json"
         if name not in files:
+            if d == DIRS[2] and not any(n.startswith(d + "/") for n in files):
+                continue  # 思い出の品は、届くまで 1 枚もなくてよい（足りないことは check_release.py が知らせる）
             out.append(f"{name}：ない")
             continue
         try:
@@ -76,7 +78,7 @@ def problems(files, want):
 
 
 def count(names):
-    """(キャラクター, 背景) の枚数"""
+    """(キャラクター, 背景, 思い出の品) の枚数"""
     return tuple(sum(n.startswith(d + "/") and n.endswith(".webp") for n in names) for d in DIRS)
 
 
@@ -84,9 +86,9 @@ def report(files, want, where):
     bad = problems(files, want)
     for x in bad:
         print(f"  NG    {x}")
-    a, b = count(files)
-    wa, wb = count(want)
-    print(f"{where}：キャラクター {a}/{wa} 枚・背景 {b}/{wb} 枚・manifest　→ {'OK' if not bad else f'NG {len(bad)} 件'}")
+    a, b, c = count(files)
+    wa, wb, wc = count(want)
+    print(f"{where}：キャラクター {a}/{wa} 枚・背景 {b}/{wb} 枚・思い出の品 {c}/{wc} 枚・manifest　→ {'OK' if not bad else f'NG {len(bad)} 件'}")
     return 1 if bad else 0
 
 
@@ -103,7 +105,7 @@ def lock():
         return 1
     text = json.dumps({"version": 1, "files": {n: sha(files[n]) for n in sorted(files)}}, ensure_ascii=False, indent=1)
     (ROOT / LOCK).write_text(text + "\n", encoding="utf-8", newline="\n")
-    print(f"書いた：{LOCK}（キャラクター {count(files)[0]} 枚・背景 {count(files)[1]} 枚）")
+    print(f"書いた：{LOCK}（キャラクター {count(files)[0]} 枚・背景 {count(files)[1]} 枚・思い出の品 {count(files)[2]} 枚）")
     return 0
 
 

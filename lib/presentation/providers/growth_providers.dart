@@ -4,6 +4,7 @@ import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
 import '../../data/db/dev_sandbox.dart';
 import '../../domain/achievements/achievements.dart';
+import '../../domain/collection/collection.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
 import '../../domain/pets/growth.dart';
@@ -108,6 +109,11 @@ final boostsProvider = Provider<List<ActiveBoost>>(
 /// 達成した記録（Phase 4f）
 final achievementsProvider = Provider<List<AchievementRecord>>(
   (ref) => ref.watch(gameStateProvider.select((s) => s.achievements)),
+);
+
+/// 手に入れた思い出の品（Ver.2.1。たからもの・きねんひん）
+final collectionProvider = Provider<List<CollectRecord>>(
+  (ref) => ref.watch(gameStateProvider.select((s) => s.collection)),
 );
 
 /// 達成の判定に使う、いまのデータ（進み具合の表示用。認定は DB の書き込みのときに行う）

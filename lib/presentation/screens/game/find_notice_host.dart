@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/audio/audio_catalog.dart';
+import '../../../domain/collection/collection.dart';
 import '../../../domain/island/find_notice.dart';
 import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/pet_assets.dart';
@@ -14,6 +15,7 @@ import '../../providers/providers.dart';
 import '../../providers/tab_request.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/island_events_screen.dart';
+import 'collection_reveal.dart';
 import 'notice_gate.dart';
 
 /// 島の発見のお知らせ（Phase 6-3d）。どのタブでも、画面の上に重ねて出す。
@@ -91,6 +93,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
         if (!_shown.contains(id)) id,
     ],
     discoveries: ref.read(discoveriesProvider),
+    treasures: {for (final r in ref.read(collectionProvider)) r.item.key},
   );
 
   bool get _clear {
@@ -102,6 +105,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
     if (widget.tab == ShellTab.home) {
       // パートナー以外の進化・最高の相棒の演出も、先に（Ver.2.1）
       if (NoticeGate.celebrationWaiting(ref.read(petsProvider))) return false;
+      if (collectionWaiting(ref.read(collectionProvider))) return false;
     }
     // しまのタブでは、霧が晴れる演出がそのまま始まる
     if (widget.tab == ShellTab.island &&
@@ -158,6 +162,7 @@ class _FindNoticeHostState extends ConsumerState<FindNoticeHost>
     ref.watch(islandFindsProvider);
     ref.watch(islandProvider);
     ref.watch(petsProvider.select(NoticeGate.celebrationWaiting));
+    ref.watch(collectionProvider.select(collectionWaiting));
     ModalRoute.of(context);
     WidgetsBinding.instance.addPostFrameCallback((_) => _check());
     final n = _notice;
@@ -287,7 +292,11 @@ class FindNoticeCard extends ConsumerWidget {
                     speciesId: finder.speciesId,
                     stage: pet?.stage ?? GrowthStage.child,
                     branch: pet?.branch,
-                    form: pet?.form ?? 'normal',
+                    // たからものは、変身していた子の姿で（もう元に戻っていても）
+                    form:
+                        Collection.treasure(finder.treasureId)?.form ??
+                        pet?.form ??
+                        'normal',
                     expression: normal
                         ? PetExpression.happy
                         : PetExpression.delighted,

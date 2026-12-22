@@ -164,6 +164,8 @@ class PetGrowth {
     this.bondMax = 0,
     this.foodGrowthToday = 0,
     this.warmedToday = false,
+    this.formUntil,
+    this.dreamLeft = 0,
   });
 
   final String id;
@@ -184,6 +186,10 @@ class PetGrowth {
 
   /// 一時変身（normal / fairy / werewolf / dwarf）
   final String form;
+
+  /// 変身の終わる時刻（変身していなければ null）と、ゆめのちからの残りの回数（Ver.2.1。`DreamPower`）
+  final DateTime? formUntil;
+  final int dreamLeft;
   final String createdAt;
   final int touchesToday;
 

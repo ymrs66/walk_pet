@@ -52,7 +52,9 @@ import '../../widgets/pet2/pet_sprite.dart';
 import '../../widgets/pet2/pet_status.dart';
 import 'bond_overlay.dart';
 import 'branch_select_screen.dart';
+import 'collection_reveal.dart';
 import 'dev_menu_screen.dart';
+import 'dream_dialog.dart';
 import 'egg_select_screen.dart';
 import 'evolution_overlay.dart';
 import 'feed_flow.dart';
@@ -669,6 +671,24 @@ class _HomeTabState extends ConsumerState<HomeTab>
     }
   }
 
+  /// 思い出の品（Ver.2.1）：前からの達成分のまとめ・受け取ったのにまだ見ていないたからもの。
+  /// 進化・最高の相棒の演出のあとに。広告・ほかのお知らせとは重ねない
+  Future<void> _maybeShowCollection() async {
+    if (_collecting || _bonding || _noticing || !_stageClear()) return;
+    if (findNoticeShowing.value || NoticeGate.fullScreenBusy(ref)) return;
+    if (ref.read(petsProvider).any((p) => p.bondMaxPending)) return;
+    _collecting = true;
+    _stopScene();
+    try {
+      await showWaitingCollection(context, ref);
+    } finally {
+      _collecting = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  bool _collecting = false;
+
   /// なでる（Phase 4e）：性格・なかよし度・続けてなでた回数で反応が変わる
   Future<void> _touch() async {
     _userActed();
@@ -790,6 +810,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
       if (!ok) _afterMeal = taste;
     }
     if (r.gains.isNotEmpty) _snack(r.gains);
+    if (food.kind != FoodKind.normal) _tellDream(petId);
     // ごはんで育った（Ver.2.1）：食べ終わるころに「そだち +N」とゲージの光りで知らせる。
     // 段階が進んだときは、今までの進化の演出が（食べ終わってから）出る
     if (r.growth > 0) {
@@ -797,6 +818,21 @@ class _HomeTabState extends ConsumerState<HomeTab>
         if (mounted) _showGrow(petId, r.growth);
       });
     }
+  }
+
+  /// 木の実で変身した（Ver.2.1）：はじめては「ゆめのちから」の案内を 1 枚。2 回目からは短い文だけ
+  Future<void> _tellDream(String petId) async {
+    // 食べおわって、姿が見えてから
+    await Future<void>.delayed(LivelyPetController.eatFor);
+    if (!mounted) return;
+    final pet = petById(ref.read(petsProvider), petId);
+    if (pet == null || pet.form == 'normal' || pet.dreamLeft <= 0) return;
+    if (ref.read(hintsProvider).contains(HelpTopics.dream.id) ||
+        !_stageClear()) {
+      return _snack('🌙 ゆめのちから：あと ${pet.dreamLeft}回。たからものが 見つかるかも！');
+    }
+    await ref.read(hintsProvider.notifier).markSeen(HelpTopics.dream.id);
+    if (mounted) await showDreamDialog(context, pet);
   }
 
   /// 舞台の上に「そだち +N」を重ねる（押せない。見ている子が育ったときだけ）
@@ -1222,7 +1258,10 @@ class _HomeTabState extends ConsumerState<HomeTab>
     final evolutionWaiting = ref.watch(
       petsProvider.select(NoticeGate.evolutionWaiting),
     );
-    final calm = clear && !_noticing && !bondPending && !evolutionWaiting;
+    // 思い出の品の演出・まとめのお知らせを待っている（Ver.2.1）
+    final memories = ref.watch(collectionProvider.select(collectionWaiting));
+    final calm =
+        clear && !_noticing && !bondPending && !evolutionWaiting && !memories;
     // 2 匹目の説明（一度だけ）。ほかのお知らせ・演出・広告と重ねない。
     // 出すまでは、帯の強調も始めない（強調が説明の下に隠れて、1 回分むだにならないように）
     final introPending =
@@ -1281,7 +1320,13 @@ class _HomeTabState extends ConsumerState<HomeTab>
         _notice(
           SnackBar(
             key: const Key('achievement-done'),
-            content: Text(achievementNotice(freshDone)),
+            content: Text(
+              achievementNotice(
+                freshDone,
+                // 一緒に届いたきねんひん（Ver.2.1）
+                collection: ref.read(collectionProvider),
+              ),
+            ),
             duration: const Duration(seconds: 5),
           ),
           () => ref.read(gameActionsProvider).markAchievementsSeen(),
@@ -1303,6 +1348,17 @@ class _HomeTabState extends ConsumerState<HomeTab>
         !eating) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _maybeShowBond();
+      });
+    }
+    if (memories &&
+        clear &&
+        !bondPending &&
+        !_collecting &&
+        !_noticing &&
+        !findNoticeShowing.value &&
+        !eating) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _maybeShowCollection();
       });
     }
     // 状態のひとこと：状態が変わったら 1 回だけ（合わなくなった自発の演出は、すぐ終わらせる）

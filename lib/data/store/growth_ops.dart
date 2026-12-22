@@ -660,6 +660,8 @@ class GrowthOps {
         today,
       ),
       warmedToday: EggCare.doneToday(r['warm_date'] as String?, today),
+      formUntil: DateTime.tryParse((r['form_until'] as String?) ?? ''),
+      dreamLeft: (r['dream_left'] as int?) ?? 0,
     );
   }
 

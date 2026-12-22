@@ -1,10 +1,12 @@
 import 'package:sqflite/sqflite.dart';
 
+import '../../domain/collection/collection.dart';
 import '../../domain/island/island.dart';
 import '../../domain/pets/gift_taste.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/satiety.dart';
 import '../db/db_schema.dart';
+import 'collection_ops.dart';
 import 'growth_ops.dart';
 import 'rest_ops.dart';
 import 'satiety_ops.dart';
@@ -177,6 +179,8 @@ class IslandOps {
       for (final b in await ItemOps.activeFindBoosts(t))
         Map<String, Object?>.of(b),
     ];
+    // ゆめのちから（Ver.2.1）：これから作る回のうち、何も見つからなかった回だけで抽選する
+    final dreams = await DreamDraws.load(t, DateTime.parse(nowIso));
     var made = 0;
     for (final date in steps.keys.toList()..sort()) {
       final have =
@@ -239,7 +243,27 @@ class IslandOps {
         baseFind: baseFind,
         giftChance: giftChance,
       );
+      final dream = await dreams?.day(t, date);
+      final taken = dream == null
+          ? const <int>{}
+          : {
+              for (final r in await t.query(
+                'island_finds',
+                columns: ['slot'],
+                where: 'local_date = ?',
+                whereArgs: [date],
+              ))
+                r['slot'] as int,
+            };
       for (final f in finds) {
+        final treasure = f.found || f.giftItem != null || taken.contains(f.slot)
+            ? null
+            : dream?.tryFind(f.slot, f.areaId);
+        if (treasure != null) {
+          await _insertTreasure(t, date, f, dream!, treasure, nowIso);
+          made++;
+          continue;
+        }
         made +=
             await t.rawInsert(
                   'INSERT OR IGNORE INTO island_finds (local_date, slot, area_id, '
@@ -302,8 +326,35 @@ class IslandOps {
         bag['used'] = (bag['used'] as int) + bagged.length;
       }
     }
+    await dreams?.save(t);
     return made;
   }
+
+  /// たからものを見つけた回（ほかの列の決まりは、ふつうの回と同じ）。
+  /// もう持っている物なら、ふつうの素材を 1 つ持ち帰る
+  static Future<void> _insertTreasure(
+    Transaction t,
+    String date,
+    ExplorationFind f,
+    DreamDay dream,
+    ({CollectItem item, IslandMaterial? souvenir, String story}) got,
+    String nowIso,
+  ) => t.insert('island_finds', {
+    'local_date': date,
+    'slot': f.slot,
+    'area_id': f.areaId,
+    'pet_id': dream.petId,
+    'pet_name': dream.petName,
+    'species_id': dream.speciesId,
+    'material_id': got.souvenir?.id ?? '',
+    'count': 1,
+    'ability': 0,
+    'story': got.story,
+    'created_at': nowIso,
+    'found': got.souvenir == null ? 0 : 1,
+    'notified': 0,
+    'treasure_id': got.item.id,
+  });
 
   static String? _boostLabel(
     ExplorationFind f,
@@ -348,6 +399,7 @@ class IslandOps {
             abilityUsed: r['ability'] == 1,
             boost: r['boost'] as String?,
             giftItem: r['gift_item'] as String?,
+            treasureId: r['treasure_id'] as String?,
             notified: r['notified'] == 1,
           ),
     ];
@@ -368,11 +420,16 @@ class IslandOps {
   static Future<IslandClaim> claim(Transaction t, String nowIso) async {
     final rows = await t.query(
       'island_finds',
-      columns: ['material_id', 'count', 'gift_item', 'found'],
+      columns: [
+        'material_id', 'count', 'gift_item', 'found', //
+        'treasure_id', 'local_date', 'pet_id', 'pet_name', 'species_id',
+        'area_id',
+      ],
       where: 'claimed_at IS NULL',
       orderBy: 'local_date, slot',
     );
     if (rows.isEmpty) return const IslandClaim();
+    final treasures = await CollectionOps.claim(t, rows);
     final gifts = <String, int>{};
     for (final r in rows) {
       final g = r['gift_item'] as String?;
@@ -384,7 +441,7 @@ class IslandOps {
     final found = await GrowthOps.readDiscoveries(t);
     final items = <String, int>{};
     for (final r in rows) {
-      if (r['found'] == 0) continue; // 特別な発見だけの回
+      if (r['found'] == 0) continue; // 特別な発見・たからものだけの回
       final id = r['material_id'] as String;
       items[id] = (items[id] ?? 0) + (r['count'] as int);
     }
@@ -401,7 +458,13 @@ class IslandOps {
       'claimed_at': nowIso,
       'notified': 1,
     }, where: 'claimed_at IS NULL');
-    return IslandClaim(items: items, newMaterials: fresh, specialItems: gifts);
+    return IslandClaim(
+      items: items,
+      newMaterials: fresh,
+      specialItems: gifts,
+      treasures: treasures.all,
+      newTreasures: treasures.fresh,
+    );
   }
 
   static Future<void> addItem(Transaction t, String id, int n) => t.rawInsert(

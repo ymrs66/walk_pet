@@ -1,3 +1,4 @@
+import '../../../core/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -104,6 +105,38 @@ class _PetHeader extends StatelessWidget {
   }
 }
 
+/// 変身中だけ（Ver.2.1）：もとのすがたに戻るまでの時間と、ゆめのちからの残り
+class _DreamStatus extends StatelessWidget {
+  const _DreamStatus({required this.pet});
+  final PetGrowth pet;
+
+  @override
+  Widget build(BuildContext context) {
+    final left = pet.formUntil?.difference(AppClock.now());
+    final time = left == null || left.isNegative
+        ? 'もうすぐ'
+        : left.inHours >= 24
+        ? 'あと ${left.inDays}日と ${left.inHours % 24}時間'
+        : left.inHours >= 1
+        ? 'あと ${left.inHours}時間くらい'
+        : 'あと すこし';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        [
+          '🌙 ゆめのすがた：$time',
+          pet.dreamLeft > 0
+              ? '✨ ゆめのちから：あと ${pet.dreamLeft}回'
+                    '${pet.isPartner ? '' : '（おさんぽ相棒のときに はたらくよ）'}'
+              : '✨ ゆめのちから：つかいきったよ（つぎの変身で また たまるよ）',
+        ].join('\n'),
+        key: const Key('status-dream'),
+        style: const TextStyle(fontSize: 13, height: 1.6),
+      ),
+    );
+  }
+}
+
 /// いまの状態（Phase 4m）：機嫌・満腹度・なかよし度・そだち・使用中のどうぐ。
 /// 性格・好み・得意・ヒントは、下の [ProfileDetails] にある（重複して持たない）
 class _StatusSection extends ConsumerWidget {
@@ -192,6 +225,7 @@ class _StatusSection extends ConsumerWidget {
                 style: const TextStyle(fontSize: 12, height: 1.5),
               ),
             ),
+          if (pet.form != 'normal') _DreamStatus(pet: pet),
           StatusGauge(
             label: '🌱 そだち',
             value: pet.stageProgress,

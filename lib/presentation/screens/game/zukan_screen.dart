@@ -11,6 +11,7 @@ import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/material_detail.dart';
+import 'collection_view.dart';
 import 'egg_select_screen.dart';
 import 'profile_screen.dart';
 
@@ -30,168 +31,205 @@ class ZukanScreen extends ConsumerWidget {
     final foundCount = list
         .where((s) => found.contains(DiscoveryKey.species(s.id)))
         .length;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('図鑑  $foundCount / ${list.length}'),
-        actions: [
-          // 開発用データだけ（本番ビルドでは、この部品ごと取り除かれる）
-          if (BuildFlags.devTools &&
-              DevSandbox.active.value &&
-              !ref.watch(hideDevMarksProvider))
-            Row(
-              children: [
-                const Text('全部見る', style: TextStyle(fontSize: 12)),
-                Switch(
-                  key: const Key('zukan-reveal-all'),
-                  value: reveal,
-                  onChanged: (v) =>
-                      ref.read(revealSwitchProvider.notifier).state = v,
+    // 大きい文字では、ます目を少し縦に長くする（はみ出さないように）
+    final tall =
+        1 +
+        (MediaQuery.textScalerOf(context).scale(10) / 10 - 1).clamp(0, 2) *
+            0.25;
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text('図鑑  $foundCount / ${list.length}'),
+          // Ver.2.1：いきもの・島の物・思い出の 3 つに分けた
+          bottom: const TabBar(
+            labelPadding: EdgeInsets.symmetric(horizontal: 4),
+            tabs: [
+              Tab(key: Key('zukan-tab-pets'), text: 'いきもの'),
+              Tab(key: Key('zukan-tab-items'), text: '素材・どうぐ'),
+              Tab(key: Key('zukan-tab-memories'), text: '思い出'),
+            ],
+          ),
+          actions: [
+            // 開発用データだけ（本番ビルドでは、この部品ごと取り除かれる）
+            if (BuildFlags.devTools &&
+                DevSandbox.active.value &&
+                !ref.watch(hideDevMarksProvider))
+              Row(
+                children: [
+                  const Text('全部見る', style: TextStyle(fontSize: 12)),
+                  Switch(
+                    key: const Key('zukan-reveal-all'),
+                    value: reveal,
+                    onChanged: (v) =>
+                        ref.read(revealSwitchProvider.notifier).state = v,
+                  ),
+                ],
+              ),
+          ],
+        ),
+        body: TabBarView(
+          children: [
+            CustomScrollView(
+              key: const PageStorageKey('zukan-pets'),
+              slivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.all(12),
+                  sliver: SliverGrid.count(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 10,
+                    crossAxisSpacing: 10,
+                    childAspectRatio: 0.8 / tall,
+                    children: [
+                      for (final s in list)
+                        _SpeciesCard(
+                          species: s,
+                          known:
+                              reveal ||
+                              found.contains(DiscoveryKey.species(s.id)),
+                          // 見たことのある、いちばん先の段階（こどもまで）。まだ見ていない姿は出さない
+                          stage: reveal
+                              ? GrowthStage.child
+                              : [
+                                  GrowthStage.child,
+                                  GrowthStage.baby,
+                                ].firstWhere(
+                                  (g) => found.contains(
+                                    DiscoveryKey.stage(s.id, g, null),
+                                  ),
+                                  orElse: () => GrowthStage.egg,
+                                ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Text(
+                      'ゆめのすがた（ふしぎな食材での一時的な変身）',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                    child: Row(
+                      children: [
+                        for (final f in DreamForm.all)
+                          Expanded(
+                            child: Column(
+                              children: [
+                                PetSprite(
+                                  speciesId: 'sanpodori',
+                                  stage: GrowthStage.child,
+                                  branch: null,
+                                  form: f.id,
+                                  size: 90,
+                                  silhouette:
+                                      !reveal &&
+                                      !found.contains(DiscoveryKey.form(f.id)),
+                                ),
+                                Text(
+                                  reveal ||
+                                          found.contains(
+                                            DiscoveryKey.form(f.id),
+                                          )
+                                      ? f.name
+                                      : '？？？',
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                if (found.contains(DiscoveryKey.form(f.id)))
+                                  const Text(
+                                    '変身できた！',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: Color(0xFF6A9F3C),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 ),
               ],
             ),
-        ],
-      ),
-      body: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.all(12),
-            sliver: SliverGrid.count(
-              crossAxisCount: 3,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.8,
-              children: [
-                for (final s in list)
-                  _SpeciesCard(
-                    species: s,
-                    known: reveal || found.contains(DiscoveryKey.species(s.id)),
-                    // 見たことのある、いちばん先の段階（こどもまで）。まだ見ていない姿は出さない
-                    stage: reveal
-                        ? GrowthStage.child
-                        : [GrowthStage.child, GrowthStage.baby].firstWhere(
-                            (g) => found.contains(
-                              DiscoveryKey.stage(s.id, g, null),
-                            ),
-                            orElse: () => GrowthStage.egg,
-                          ),
-                  ),
-              ],
-            ),
-          ),
-          // 島の素材（Phase 3-3）：受け取ったときに登録。まだの素材は「？」
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Text(
-                '島の素材  ${IslandCatalog.materials.where((m) => found.contains(IslandCatalog.discoveryKey(m.id))).length}'
-                ' / ${IslandCatalog.materials.length}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            sliver: SliverGrid.count(
-              crossAxisCount: 4,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              childAspectRatio: 0.9,
-              children: [
-                for (final m in IslandCatalog.materials)
-                  _ItemCell(
-                    key: Key('zukan-${m.id}'),
-                    icon: m.icon,
-                    name: m.name,
-                    known:
-                        reveal ||
-                        found.contains(IslandCatalog.discoveryKey(m.id)),
-                    onOpen: () => showMaterialDetail(context, m),
-                  ),
-              ],
-            ),
-          ),
-          // 特別などうぐ（Phase 6-3b）：手に入れたときに登録
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text(
-                '特別などうぐ  ${SpecialItems.all.where((i) => found.contains(SpecialItems.discoveryKey(i.id))).length}'
-                ' / ${SpecialItems.all.length}',
-                style: const TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            sliver: SliverGrid.count(
-              crossAxisCount: 4,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              childAspectRatio: 0.9,
-              children: [
-                for (final i in SpecialItems.all)
-                  _ItemCell(
-                    key: Key('zukan-special-${i.id}'),
-                    icon: i.emoji,
-                    name: i.name,
-                    known:
-                        reveal ||
-                        found.contains(SpecialItems.discoveryKey(i.id)),
-                    onOpen: () => showSpecialItemDetail(context, i),
-                  ),
-              ],
-            ),
-          ),
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
-              child: Text(
-                'ゆめのすがた（ふしぎな食材での一時的な変身）',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-            ),
-          ),
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-              child: Row(
-                children: [
-                  for (final f in DreamForm.all)
-                    Expanded(
-                      child: Column(
-                        children: [
-                          PetSprite(
-                            speciesId: 'sanpodori',
-                            stage: GrowthStage.child,
-                            branch: null,
-                            form: f.id,
-                            size: 90,
-                            silhouette:
-                                !reveal &&
-                                !found.contains(DiscoveryKey.form(f.id)),
-                          ),
-                          Text(
-                            reveal || found.contains(DiscoveryKey.form(f.id))
-                                ? f.name
-                                : '？？？',
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          if (found.contains(DiscoveryKey.form(f.id)))
-                            const Text(
-                              '変身できた！',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: Color(0xFF6A9F3C),
-                              ),
-                            ),
-                        ],
-                      ),
+            CustomScrollView(
+              key: const PageStorageKey('zukan-items'),
+              slivers: [
+                // 島の素材（Phase 3-3）：受け取ったときに登録。まだの素材は「？」
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Text(
+                      '島の素材  ${IslandCatalog.materials.where((m) => found.contains(IslandCatalog.discoveryKey(m.id))).length}'
+                      ' / ${IslandCatalog.materials.length}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                ],
-              ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  sliver: SliverGrid.count(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 0.9 / tall,
+                    children: [
+                      for (final m in IslandCatalog.materials)
+                        _ItemCell(
+                          key: Key('zukan-${m.id}'),
+                          icon: m.icon,
+                          name: m.name,
+                          known:
+                              reveal ||
+                              found.contains(IslandCatalog.discoveryKey(m.id)),
+                          onOpen: () => showMaterialDetail(context, m),
+                        ),
+                    ],
+                  ),
+                ),
+                // 特別などうぐ（Phase 6-3b）：手に入れたときに登録
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                    child: Text(
+                      '特別などうぐ  ${SpecialItems.all.where((i) => found.contains(SpecialItems.discoveryKey(i.id))).length}'
+                      ' / ${SpecialItems.all.length}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  sliver: SliverGrid.count(
+                    crossAxisCount: 4,
+                    mainAxisSpacing: 6,
+                    crossAxisSpacing: 6,
+                    childAspectRatio: 0.9 / tall,
+                    children: [
+                      for (final i in SpecialItems.all)
+                        _ItemCell(
+                          key: Key('zukan-special-${i.id}'),
+                          icon: i.emoji,
+                          name: i.name,
+                          known:
+                              reveal ||
+                              found.contains(SpecialItems.discoveryKey(i.id)),
+                          onOpen: () => showSpecialItemDetail(context, i),
+                        ),
+                    ],
+                  ),
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 24)),
+              ],
             ),
-          ),
-        ],
+            const CollectionView(),
+          ],
+        ),
       ),
     );
   }

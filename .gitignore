@@ -133,6 +133,8 @@ assets/pets_final/*
 !assets/pets_final/.gitkeep
 assets/home_final/*
 !assets/home_final/.gitkeep
+assets/items_final/*
+!assets/items_final/.gitkeep
 # 元画像・制作中のファイルを、まちがってここに置いたときのため
 /art_source/
 *.psd

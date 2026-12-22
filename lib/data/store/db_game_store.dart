@@ -32,6 +32,7 @@ import '../models/streak_state.dart';
 import '../repositories/health_repository.dart';
 import 'game_store.dart';
 import 'achievement_ops.dart';
+import 'collection_ops.dart';
 import 'growth_ops.dart';
 import 'island_ops.dart';
 import 'item_ops.dart';
@@ -106,6 +107,14 @@ class DbGameStore extends GameStore {
         (w) => SatietyOps.start(w.txn, AppClock.now()),
       );
     }
+    // 思い出の品（Ver.2.1）：前からの達成分のきねんひんと、いま変身中の子のゆめのちからを、
+    // 1 回だけ登録する（目標の認定・ごほうびは、今までどおり最初の書き込みのとき）
+    if (!(await db.read(CollectionOps.started)).value) {
+      await db.write('startCollection', (w) async {
+        await CollectionOps.start(w.txn, AppClock.now());
+        w.checkpoint('done');
+      });
+    }
     final r = await db.read(store._readSnapshot);
     store._gate.accept(r.revision);
     store._snapshot = r.value.withRevision(r.revision);
@@ -141,7 +150,7 @@ class DbGameStore extends GameStore {
       await GrowthOps.markBondMax(w.txn);
       // 達成記録（Phase 4f）：どの書き込みのあとでも同じトランザクションで判定する。
       // 達成の行を初めて書けたときだけごほうびを足すので、二重にならない
-      await AchievementOps.evaluate(
+      final achieved = await AchievementOps.evaluate(
         w.txn,
         _nowIso,
         speciesPool: {
@@ -149,6 +158,8 @@ class DbGameStore extends GameStore {
             s.id,
         },
       );
+      // きねんひん（Ver.2.1）：目標の認定と同じトランザクションで登録する
+      await CollectionOps.award(w.txn, achieved, AppClock.now());
       await ItemOps.discoverOwned(w.txn, _nowIso);
       return (value, await _readSnapshot(w.txn));
     });
@@ -199,6 +210,7 @@ class DbGameStore extends GameStore {
       specialItems: await ItemOps.readItems(t),
       boosts: await ItemOps.readBoosts(t),
       achievements: await AchievementOps.read(t),
+      collection: await CollectionOps.read(t),
     );
   }
 
@@ -217,6 +229,7 @@ class DbGameStore extends GameStore {
     String nowIso, {
     DateTime? lastFedAt,
   }) async {
+    if (!pet.isTransformed) await CollectionOps.keepLastForm(t, pet.id);
     await t.update(
       'pets',
       {
@@ -376,6 +389,15 @@ class DbGameStore extends GameStore {
         await RestOps.cheerUp(t, updated.id, now);
       }
       await _savePet(t, updated, now.toIso8601String(), lastFedAt: now);
+      // 木の実で変身した（変身しなおした）：ゆめのちからを満タンに（Ver.2.1）
+      if (food.kind != FoodKind.normal && updated.isTransformed) {
+        await CollectionOps.charge(
+          t,
+          updated.id,
+          wasActive: before.isTransformed && !before.isFormExpired,
+          now: now,
+        );
+      }
       // なかよし度（歩数の成長とは別。育成エネルギーは下で、1 日の上限の中だけ少し増える）。
       // 種族ごとの好みで小さく増減する（最低 +1。Phase 4）
       final species = await t.query(
@@ -558,6 +580,14 @@ class DbGameStore extends GameStore {
         nowIso: nowIso,
         since: start,
       );
+
+      // きょうの歩数を確認できたときだけ、ここまでの時間を「数えた」とする（Ver.2.1。ゆめのちから用）。
+      // 確認できなかった時間の変身は、つぎに確認できたときに数える
+      if (todaySteps != null) {
+        await t.update('meta', {
+          'dream_settled_at': now.toUtc().toIso8601String(),
+        });
+      }
 
       // 1. 歩数のおみやげ：台帳の日ごと（台帳を始めた日〜今日）、まだ付与していない分だけ。
       //    取得できていない日（steps が NULL で、前に取れた値もない）は max_steps = 0 → 付与しない
@@ -1207,6 +1237,10 @@ class DbGameStore extends GameStore {
       _write('achievementSeen', (w) => AchievementOps.markSeen(w.txn));
 
   @override
+  Future<void> markCollectionSeen(Iterable<String> keys) =>
+      _write('collectionSeen', (w) => CollectionOps.markSeen(w.txn, keys));
+
+  @override
   Future<void> debugResetAchievements() =>
       _write('debugAchievements', (w) => w.txn.delete('achievements'));
 
@@ -1420,6 +1454,14 @@ class DbGameStore extends GameStore {
       ),
       now.toIso8601String(),
     );
+    if (form != PetForm.normal) {
+      await CollectionOps.charge(
+        w.txn,
+        pet.id,
+        wasActive: pet.isTransformed && !pet.isFormExpired,
+        now: now,
+      );
+    }
   });
 
   @override

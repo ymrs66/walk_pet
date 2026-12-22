@@ -347,17 +347,21 @@ void main() {
     });
 
     for (final from in [12, 13]) {
-      test('DB 版 $from → 14：前のデータは変わらず、そのままお世話できる', () async {
+      test('DB 版 $from → いまの版：前のデータは変わらず、そのままお世話できる', () async {
         final egg = await addEgg(energy: 640);
         await setRow(partner(), {'energy': 777, 'affinity': 9});
         final db = store().db.rawDatabase;
-        const added = {'warm_date', 'food_growth_date', 'food_growth_today'};
+        const added = {
+          'warm_date', 'food_growth_date', 'food_growth_today', //
+          'collection_from',
+        };
         Future<Map<String, List<Map<String, Object?>>>> dump() async {
           final d = store().db.rawDatabase;
           return {
             for (final t in await d.rawQuery(
               "SELECT name FROM main.sqlite_master WHERE type = 'table' "
-              "AND name NOT LIKE 'sqlite_%'",
+              // 思い出の品（版 15）は collection_test で確かめる
+              "AND name NOT LIKE 'sqlite_%' AND name != 'collectibles'",
             ))
               t['name']! as String: [
                 for (final r in await d.query(t['name']! as String))
@@ -377,7 +381,7 @@ void main() {
         final v = await store().db.rawDatabase.rawQuery(
           'PRAGMA main.user_version',
         );
-        expect(v.first.values.first, 14);
+        expect(v.first.values.first, DbSchema.gameVersion);
         expect(await dump(), before);
         expect(pet(egg).warmedToday, isFalse);
         expect((await actions().warmEgg(egg)).growth, 200);

@@ -489,6 +489,8 @@ void main() {
       ]) {
         await raw.execute('ALTER TABLE pets DROP COLUMN $col');
       }
+      // 版 12 からあとの分（版 15 は island_finds にも列を足すので、表を消す前に）
+      await dropGameV12(raw);
       await raw.execute('DROP TABLE discoveries');
       // 版 4・5（島）の分も消して、版 2 の DB にそろえる（版 4・5 を足したので）
       await raw.execute('DROP TABLE island_areas');
@@ -502,7 +504,6 @@ void main() {
       await raw.execute('DROP TABLE island_items');
       await raw.execute('ALTER TABLE meta DROP COLUMN island_points');
       await raw.execute('ALTER TABLE health.energy_grants DROP COLUMN applied');
-      await dropGameV12(raw);
       await raw.execute('PRAGMA health.user_version = 1');
       await raw.execute('PRAGMA main.user_version = 2');
       await raw.close();
