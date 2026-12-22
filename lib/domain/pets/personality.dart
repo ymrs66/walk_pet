@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'egg_care.dart';
 import 'growth.dart';
 import 'pet_assets.dart';
 
@@ -330,6 +331,11 @@ class PatLines {
   /// たまごのとき
   static const egg = ['……（ことこと ゆれた）', '……（あったかい）'];
 
+  /// たまごを、きょうの回数より多くなでたとき（弱い順。Ver.2.1。[EggCare]）
+  static const eggEnough = '……（もう じゅうぶん みたい）';
+  static const eggRest = 'そろそろ そっとしてあげよう';
+  static const eggTired = '……（ぷるぷる。すこし そっとしてほしいみたい）';
+
   /// 機嫌がなおったとき
   static const recovered = ['……もう、おこってないよ', 'きげん なおったよ'];
 
@@ -352,6 +358,8 @@ class PatOutcome {
     this.sulked = false,
     this.recovered = false,
     this.line = '',
+    this.growth = 0,
+    this.evolved = false,
   });
 
   final PatReaction reaction;
@@ -370,6 +378,25 @@ class PatOutcome {
   /// しばらく時間をあけたので、困っていた・怒っていた機嫌がなおった
   final bool recovered;
   final String line;
+
+  /// 入った育成エネルギー（たまごのときだけ。Ver.2.1）
+  final int growth;
+
+  /// なでて、かえった
+  final bool evolved;
+
+  PatOutcome grown(int growth, {required bool evolved}) => PatOutcome(
+    reaction: reaction,
+    personality: personality,
+    closeness: closeness,
+    streak: streak,
+    gained: gained,
+    sulked: sulked,
+    recovered: recovered,
+    line: line,
+    growth: growth,
+    evolved: evolved,
+  );
 
   PetExpression get expression => reaction.expression;
 }
@@ -419,14 +446,29 @@ class PatRules {
     final profile = Personalities.profile(personality);
     final closeness = Closeness.of(affinity);
     if (egg) {
-      // たまご：まだ性格は出さない（困る・怒るもない）
+      // たまご：まだ性格は出さない。きょうの回数を使い切ったあと、続けてなでたときだけ
+      // 反応が変わる（Ver.2.1。[EggCare]）
+      final gained = touchesToday < dailyLimit;
+      final tired = !gained && streak >= EggCare.tiredFrom;
+      final rest = !gained && streak >= EggCare.restFrom;
       return PatOutcome(
-        reaction: PatReaction.calm,
+        reaction: tired
+            ? PatReaction.troubled
+            : rest
+            ? PatReaction.wary
+            : PatReaction.calm,
         personality: personality,
         closeness: closeness,
         streak: streak,
-        gained: touchesToday < dailyLimit,
-        line: PatLines.egg[seed % PatLines.egg.length],
+        gained: gained,
+        sulked: tired && !sulkedToday && affinity > 0,
+        line: gained
+            ? PatLines.egg[seed % PatLines.egg.length]
+            : tired
+            ? PatLines.eggTired
+            : rest
+            ? PatLines.eggRest
+            : PatLines.eggEnough,
       );
     }
     final tol = tolerance(personality, closeness);

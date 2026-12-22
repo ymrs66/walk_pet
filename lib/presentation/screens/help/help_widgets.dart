@@ -90,7 +90,11 @@ class FirstHint extends ConsumerWidget {
                 const Text('💡', style: TextStyle(fontSize: 18)),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(hint, style: const TextStyle(fontSize: 12)),
+                  child: Padding(
+                    // 3 行になっても、ふちに付かないように（2 行までは高さが変わらない）
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Text(hint, style: const TextStyle(fontSize: 12)),
+                  ),
                 ),
                 TextButton(
                   key: Key('hint-ok-${topic.id}'),

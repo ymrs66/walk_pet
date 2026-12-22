@@ -98,6 +98,8 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
     // ごはんをあげる子＝ホームで見ている子（Ver.2.1。旧データでは、いままでどおり 1 匹）
     final target = islandTab ? ref.watch(homePetProvider) : null;
     final targetName = target?.name ?? pet.name;
+    // たまごは食べない（Ver.2.1）：あげるボタンを止め、お世話の仕方を案内する
+    final egg = target?.stage == GrowthStage.egg;
 
     return PopScope(
       onPopInvokedWithResult: (didPop, _) {
@@ -189,8 +191,9 @@ class _InventoryScreenState extends ConsumerState<InventoryScreen> {
                               food: food,
                               count: item.count,
                               petName: targetName,
+                              enabled: !egg,
                               // ごはんで育つ量（Ver.2.1）：あげる前に、実際に入る量を出す
-                              growth: target == null
+                              growth: target == null || egg
                                   ? null
                                   : FoodGrowth.label(
                                       FoodGrowth.forPet(
@@ -439,6 +442,9 @@ class _FoodItemTile extends StatelessWidget {
   final String petName;
   final VoidCallback onFeed;
 
+  /// false：あげられない（たまご）
+  final bool enabled;
+
   /// 「そだち +120」など（Ver.2.1）。null なら出さない
   final String? growth;
 
@@ -447,6 +453,7 @@ class _FoodItemTile extends StatelessWidget {
     required this.count,
     required this.petName,
     required this.onFeed,
+    this.enabled = true,
     this.growth,
   });
 
@@ -549,7 +556,7 @@ class _FoodItemTile extends StatelessWidget {
               ),
             ),
             ElevatedButton(
-              onPressed: count > 0 ? onFeed : null,
+              onPressed: enabled && count > 0 ? onFeed : null,
               style: ElevatedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -725,7 +732,9 @@ class _FeedTargetCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${pet.name}に あげる',
+                    pet.stage == GrowthStage.egg
+                        ? '${pet.name}は まだ たまご'
+                        : '${pet.name}に あげる',
                     key: const Key('feed-target-name'),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
@@ -736,6 +745,12 @@ class _FeedTargetCard extends StatelessWidget {
                   ),
                   if (pet.isPartner)
                     const Text('👣 いっしょにおさんぽ中', style: TextStyle(fontSize: 12)),
+                  if (pet.stage == GrowthStage.egg)
+                    const Text(
+                      'たまごは ごはんを 食べません。ホームで なでたり あたためたりしてね',
+                      key: Key('feed-target-egg'),
+                      style: TextStyle(fontSize: 12),
+                    ),
                   if (pet.satiety != null)
                     Align(
                       alignment: Alignment.centerLeft,

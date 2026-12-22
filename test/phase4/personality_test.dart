@@ -234,8 +234,19 @@ void main() {
       expect(back.reaction.negative, isFalse);
     });
 
-    test('たまごは困らない・怒らない', () {
+    test('たまごは怒らない。困るのは、上限のあとも続けてなでたときだけ（Ver.2.1）', () {
       final o = PatRules.react(
+        personality: Personality.wary,
+        affinity: 10,
+        streak: 30,
+        touchesToday: 2,
+        sulkedToday: false,
+        egg: true,
+      );
+      expect(o.reaction.negative, isFalse);
+      expect(o.sulked, isFalse);
+      // 上限のあとの細かい決まりは test/ver2_1/egg_care_test.dart
+      final t = PatRules.react(
         personality: Personality.wary,
         affinity: 10,
         streak: 30,
@@ -243,8 +254,8 @@ void main() {
         sulkedToday: false,
         egg: true,
       );
-      expect(o.reaction.negative, isFalse);
-      expect(o.sulked, isFalse);
+      expect(t.reaction, PatReaction.troubled);
+      expect(t.reaction, isNot(PatReaction.angry));
     });
 
     test('表情 ID は素材の命名どおり。画像がないときの代わりの表情', () {

@@ -25,6 +25,7 @@ import '../../data/store/game_store.dart';
 import '../../data/db/dev_sandbox.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
+import '../../domain/pets/egg_care.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/appetite.dart';
@@ -630,6 +631,9 @@ class GameActions {
     }
     return o;
   }
+
+  /// たまごをあたためる（Ver.2.1。1 匹 1 日 1 回）
+  Future<WarmOutcome> warmEgg(String petId) => _store.warmEgg(petId);
 
   /// 目をさます（ごほうび・おみやげを受け取ったとき）
   Future<void> wakePet(String petId) async {

@@ -78,9 +78,14 @@ Future<Map<String, Object?>?> stepDay(GameDatabase db, String date) async {
   return rows.isEmpty ? null : rows.first;
 }
 
-/// 版 13（Ver.2.1・ごはんで少し育つ）で足した列を消す。前の版の DB を作るテスト用。
+/// 版 14（Ver.2.1・たまごのお世話）で足した列を消す。前の版の DB を作るテスト用
+Future<void> dropGameV14(DatabaseExecutor raw) =>
+    raw.execute('ALTER TABLE pets DROP COLUMN warm_date');
+
+/// 版 13（Ver.2.1・ごはんで少し育つ）で足した列を消す（その後の版 14 の分も先に消す）。前の版の DB を作るテスト用。
 /// このあと `PRAGMA user_version` を前の版に戻す
 Future<void> dropGameV13(DatabaseExecutor raw) async {
+  await dropGameV14(raw);
   await raw.execute('ALTER TABLE pets DROP COLUMN food_growth_date');
   await raw.execute('ALTER TABLE pets DROP COLUMN food_growth_today');
 }

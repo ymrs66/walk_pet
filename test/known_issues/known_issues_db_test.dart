@@ -13,6 +13,7 @@ import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
 import 'package:walk_pet/domain/services/reward_service.dart';
 import 'package:walk_pet/domain/services/step_sync_coordinator.dart';
+import 'package:walk_pet/domain/pets/growth.dart';
 import 'package:walk_pet/presentation/providers/providers.dart';
 
 import '../db/db_test_support.dart';
@@ -104,6 +105,8 @@ void main() {
 
     for (final point in ['feed:pet', 'feed:beforeCommit']) {
       test('R2 ごはん（$point）：EXP・最後に食べた時刻と食材は両方か、どちらもなし', () async {
+        // たまごは食べないので、生まれた子で（Ver.2.1）
+        await c.read(gameStoreProvider).debugSetGrowth(GrowthStage.baby, null);
         await c.read(gameStoreProvider).debugAddFood('kinomi');
         await crashAt(point, () => actions().feedPet('kinomi'));
         await launch();

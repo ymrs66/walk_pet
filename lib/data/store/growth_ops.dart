@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../domain/pets/bond.dart';
+import '../../domain/pets/egg_care.dart';
 import '../../domain/pets/food_growth.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
@@ -172,8 +173,12 @@ class GrowthOps {
         'stage': GrowthRules.toLegacyStage(stage),
         'updated_at': nowIso,
         // かえったときから、おなかがすきはじめる（Phase 4m）
-        if (current == GrowthStage.egg && stage != current)
+        if (current == GrowthStage.egg && stage != current) ...{
           'satiety_at': DateTime.parse(nowIso).toUtc().toIso8601String(),
+          // たまごを続けてなでた回数を持ちこさない（生まれてすぐ「困り顔」にしない。Ver.2.1）
+          'pat_streak': 0,
+          'pat_at': null,
+        },
       },
       where: 'id = ?',
       whereArgs: [petId],
@@ -326,7 +331,8 @@ class GrowthOps {
   /// - なかよし度 +1 は 1 日 [GrowthConfig.touchDailyLimit] 回まで（困っている・怒っているときは増えない）
   /// - 怒ったとき、一部の性格だけ −1（1 匹 1 日 1 回まで・0 未満にはしない）。
   ///   下がった日は `sulk_date` に残すので、再起動・パートナー交代では元に戻らない
-  /// - 育成エネルギー・成長段階は変えない
+  /// - 育成エネルギー・成長段階は変えない（たまごだけは、なかよし度と同じ回数まで少し育つ。
+  ///   Ver.2.1。[EggCare]。日付を戻しても、回数は数えなおさない）
   /// - [personality] は開発用の上書き（ふだんは種族のマスターデータ）
   /// - 画面で寝ていた（[shownAsleep]）ときは、起きるか・まだ寝ているかだけ（Phase 4o）。
   ///   なかよし度・きょうなでた回数は変えない。連打しても、起きたあとはふつうの反応になる
@@ -346,11 +352,14 @@ class GrowthOps {
     if (rows.isEmpty) return null;
     final r = rows.first;
     final at = now ?? DateTime.now();
-    final count = r['touch_date'] == today ? r['touch_count'] as int : 0;
+    final egg = r['growth_stage'] == GrowthStage.egg.name;
+    bool isToday(String column) => egg
+        ? EggCare.doneToday(r[column] as String?, today)
+        : r[column] == today;
+    final count = isToday('touch_date') ? r['touch_count'] as int : 0;
     final prev = (r['pat_streak'] as int?) ?? 0;
     final lastAt = DateTime.tryParse((r['pat_at'] as String?) ?? '');
     final streak = PatRules.nextStreak(prev, lastAt, at);
-    final egg = r['growth_stage'] == GrowthStage.egg.name;
     final p = personality ?? Personalities.of(r['species_id'] as String);
     final state = egg
         ? PetRest.awake
@@ -393,7 +402,7 @@ class GrowthOps {
       prevStreak: prev,
       wasReset: streak == 1 && prev > 0,
       touchesToday: count,
-      sulkedToday: r['sulk_date'] == today,
+      sulkedToday: isToday('sulk_date'),
       dailyLimit: GrowthConfig.touchDailyLimit,
       seed: streak + count + petId.hashCode.abs(),
       egg: egg,
@@ -404,7 +413,10 @@ class GrowthOps {
         'pat_streak': streak,
         'pat_at': at.toIso8601String(),
         'awake_at': at.toUtc().toIso8601String(),
-        if (outcome.gained) ...{'touch_date': today, 'touch_count': count + 1},
+        if (outcome.gained) ...{
+          'touch_date': count > 0 ? r['touch_date'] : today,
+          'touch_count': count + 1,
+        },
         if (outcome.sulked) 'sulk_date': today,
       },
       where: 'id = ?',
@@ -412,7 +424,68 @@ class GrowthOps {
     );
     if (outcome.gained) await addAffinity(t, petId, 1);
     if (outcome.sulked) await addAffinity(t, petId, -1);
+    if (egg && outcome.gained) {
+      final g = await _careGrowth(t, r, EggCare.patGrowth, today, at);
+      return outcome.grown(g.amount, evolved: g.evolved);
+    }
     return outcome;
+  }
+
+  /// たまごをあたためる（Ver.2.1。[EggCare]）。1 匹 1 日 1 回。2 回目からは何も変えない
+  static Future<WarmOutcome> warm(
+    Transaction t,
+    String petId, {
+    required String today,
+    required DateTime now,
+  }) async {
+    final rows = await t.query('pets', where: 'id = ?', whereArgs: [petId]);
+    if (rows.isEmpty || rows.first['growth_stage'] != GrowthStage.egg.name) {
+      return WarmOutcome.unavailable;
+    }
+    final r = rows.first;
+    if (EggCare.doneToday(r['warm_date'] as String?, today)) {
+      return WarmOutcome.already;
+    }
+    await t.update(
+      'pets',
+      {'warm_date': today},
+      where: 'id = ?',
+      whereArgs: [petId],
+    );
+    await addAffinity(t, petId, EggCare.warmAffinity);
+    final g = await _careGrowth(t, r, EggCare.warmGrowth, today, now);
+    return WarmOutcome(WarmStatus.warmed, growth: g.amount, evolved: g.evolved);
+  }
+
+  /// お世話の分を育成エネルギーに足し、ごはんと同じ「きょう入った量」にも数える。
+  /// [r]：お世話の前の行
+  static Future<({int amount, bool evolved})> _careGrowth(
+    Transaction t,
+    Map<String, Object?> r,
+    int gain,
+    String today,
+    DateTime now,
+  ) async {
+    final id = r['id'] as String;
+    final date = r['food_growth_date'] as String?;
+    final used = FoodGrowth.usedToday(
+      date,
+      (r['food_growth_today'] as int?) ?? 0,
+      today,
+    );
+    final amount = EggCare.amount(gain, used);
+    if (amount <= 0) return (amount: 0, evolved: false);
+    await t.update(
+      'pets',
+      {
+        'food_growth_date': FoodGrowth.saveDate(date, today),
+        'food_growth_today': used + amount,
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    final evolved = await addEnergy(t, id, amount, now.toIso8601String());
+    return (amount: amount, evolved: evolved);
   }
 
   /// 開発用：機嫌をもどす（続けてなでた回数を 0 に）
@@ -580,6 +653,7 @@ class GrowthOps {
         (r['food_growth_today'] as int?) ?? 0,
         today,
       ),
+      warmedToday: EggCare.doneToday(r['warm_date'] as String?, today),
     );
   }
 

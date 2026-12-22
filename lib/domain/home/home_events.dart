@@ -13,7 +13,10 @@ enum HomeEventKind {
   branch('branch'),
 
   /// 新しいたまごを迎えられる（Ver.2.1 Step 4。報告書 171 §2・172）
-  egg('egg');
+  egg('egg'),
+
+  /// おさんぽ相棒ではないたまごが、もうすぐかえる（Ver.2.1。報告書 174 §7-4）
+  hatch('hatch');
 
   const HomeEventKind(this.prefix);
 
@@ -77,9 +80,22 @@ class HomeEvents {
 
   static String eggKey(int petCount) => '${HomeEventKind.egg.prefix}:$petCount';
 
+  /// もうすぐかえる、おさんぽ相棒ではないたまご（相棒の分は、つぎのお楽しみで伝えている）
+  static List<HomeEvent> hatchSoon(Iterable<PetGrowth> pets) => [
+    for (final p in byAdoption(pets))
+      if (p.stage == GrowthStage.egg && !p.isPartner && p.nearGrowth)
+        HomeEvent(
+          kind: HomeEventKind.hatch,
+          key: '${HomeEventKind.hatch.prefix}:${p.id}',
+          petId: p.id,
+          petName: p.name,
+        ),
+  ];
+
   /// いまある用件すべて（強調の記録の片づけに使う）
   static List<HomeEvent> all(Iterable<PetGrowth> pets) => [
     ...branchReady(pets),
+    ...hatchSoon(pets),
     ?eggReady(pets),
   ];
 

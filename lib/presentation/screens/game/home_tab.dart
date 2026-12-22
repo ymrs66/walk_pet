@@ -45,6 +45,7 @@ import '../../widgets/pet2/home_stage.dart';
 import '../../widgets/pet2/lively_pet.dart';
 import '../../widgets/home/grow_feedback.dart';
 import '../../widgets/food_guide_dialog.dart';
+import '../../../domain/pets/egg_care.dart';
 import '../../../domain/pets/food_growth.dart';
 import '../../../data/db/dev_sandbox.dart';
 import '../../widgets/pet2/pet_sprite.dart';
@@ -170,7 +171,10 @@ class _HomeTabState extends ConsumerState<HomeTab>
   /// 大事なお知らせ（目標の達成・どうぐの効果の終わり）を出している間
   bool _noticing = false;
 
-  /// ごはんで育った量と、その子（Ver.2.1）。[_grewTick] を進めるたびに、浮く数字・ゲージの光りを 1 回
+  /// たまごをあたためている途中（連打で、二重にはじめない）
+  bool _warming = false;
+
+  /// ごはん・たまごのお世話で育った量と、その子（Ver.2.1）。[_grewTick] を進めるたびに、浮く数字・ゲージの光りを 1 回
   int _grew = 0;
   int _grewTick = 0;
   String? _grewPet;
@@ -681,9 +685,46 @@ class _HomeTabState extends ConsumerState<HomeTab>
       return _respond(PetLines.pick(PetLines.touched), (_) => _pet.hop());
     }
     _respond(o.line, (d) => _pet.react(o.reaction, hold: d));
+    _showGrow(id, o.growth);
     if (o.sulked) {
-      _snack('すねちゃった……　なかよし度 −1（時間をあけると、きげんがなおるよ）');
+      _snack(
+        petById(ref.read(petsProvider), id)?.stage == GrowthStage.egg
+            ? 'なですぎちゃったみたい……　なかよし度 −1（そだちは へりません）'
+            : 'すねちゃった……　なかよし度 −1（時間をあけると、きげんがなおるよ）',
+      );
     }
+  }
+
+  /// たまごをあたためる（Ver.2.1。[EggCare]）。かえったときは、今までの孵化の演出が出る
+  Future<void> _warmEgg() async {
+    if (_warming) return;
+    _warming = true;
+    try {
+      _userActed();
+      _scene.dropFrom(SceneRank.visit);
+      // あたためる子は、押した瞬間に決める
+      final id = ref.read(homePetProvider).id;
+      final o = await ref.read(gameActionsProvider).warmEgg(id);
+      if (!mounted || o.status == WarmStatus.unavailable) return;
+      final warmed = o.status == WarmStatus.warmed;
+      if (warmed) playSe(ref, SoundEffect.love);
+      _respond(o.line, (_) {
+        if (warmed) _pet.warmGlow();
+      });
+      _showGrow(id, o.growth);
+    } finally {
+      _warming = false;
+    }
+  }
+
+  /// 「そだち +N」とゲージの光を 1 回（育っていなければ何もしない）
+  void _showGrow(String petId, int amount) {
+    if (amount <= 0) return;
+    setState(() {
+      _grew = amount;
+      _grewPet = petId;
+      _grewTick++;
+    });
   }
 
   Future<void> _openFeed() async {
@@ -753,12 +794,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
     // 段階が進んだときは、今までの進化の演出が（食べ終わってから）出る
     if (r.growth > 0) {
       Future.delayed(LivelyPetController.eatFor, () {
-        if (!mounted) return;
-        setState(() {
-          _grew = r.growth;
-          _grewPet = petId;
-          _grewTick++;
-        });
+        if (mounted) _showGrow(petId, r.growth);
       });
     }
   }
@@ -817,7 +853,8 @@ class _HomeTabState extends ConsumerState<HomeTab>
       !(ModalRoute.of(context)?.isCurrent ?? true);
 
   /// 呼びかけの帯（報告書 165 §2-3）。1 本だけ：
-  /// ホームの子が成長先を選べる → ほかの子が選べる（迎えた順で最初の子へ） → たまごを迎えられる
+  /// ホームの子が成長先を選べる → ほかの子が選べる（迎えた順で最初の子へ） →
+  /// 相棒ではないたまごが もうすぐかえる → たまごを迎えられる
   _Call? _callFor(PetGrowth g, List<PetGrowth> all, {required bool canAdopt}) {
     final ready = HomeEvents.branchReady(all);
     for (final e in ready) {
@@ -833,6 +870,15 @@ class _HomeTabState extends ConsumerState<HomeTab>
         _ => '${names[0]} ほか${names.length - 1}匹',
       };
       return _Call(Icons.auto_awesome, '$whoが 進化を 待っているよ', event: ready.first);
+    }
+    // 相棒ではないたまごが、あと少し（見ている子なら、たまごのひとことで伝わる）
+    for (final e in HomeEvents.hatchSoon(all)) {
+      if (e.petId == g.id) continue;
+      return _Call(
+        Icons.egg_alt_outlined,
+        '${e.petName}が もうすぐ うまれそう',
+        event: e,
+      );
     }
     if (g.grownUp && canAdopt) {
       // 光らせる・「！」を出すのは、ほかの用件と同じ決まり（最大 2 回・音なし。Ver.2.1 Step 4）
@@ -854,6 +900,13 @@ class _HomeTabState extends ConsumerState<HomeTab>
         context,
       ).push(MaterialPageRoute(builder: (_) => const EggSelectScreen()));
       return;
+    }
+    // もうすぐかえるたまご：その子を見せるだけ（見たので、もう光らせない）
+    if (e.kind == HomeEventKind.hatch) {
+      final egg = petById(ref.read(switchablePetsProvider), e.petId!);
+      if (egg == null) return;
+      ref.read(attentionProvider.notifier).confirm(e.key);
+      return _selectPet(egg);
     }
     // ほかの子が待っている（Ver.2.1 Step 3）：その子に切り替える（選ぶのは、その子の帯から）。
     // 島で自由に暮らす子は切り替えられないので、いままでどおり選択画面を開く
@@ -895,6 +948,7 @@ class _HomeTabState extends ConsumerState<HomeTab>
       !_introShowing &&
       _scene.rank != SceneRank.eating &&
       !feedingNow(ref) &&
+      !_warming &&
       _stageClear();
 
   /// [p] を見る。[dir]：+1 なら右から、-1 なら左から入ってくる（0 は並びで決める）。
@@ -1321,7 +1375,13 @@ class _HomeTabState extends ConsumerState<HomeTab>
               final call = _callFor(g, all, canAdopt: canAdopt);
               final calling = call != null;
               _pruneAttention(all);
-              final goals = _goalsFor(room) - (calling ? 1 : 0);
+              // たまごのお世話の、はじめての説明（1 回だけ。呼びかけの帯があるときは待つ）
+              final egg = g.stage == GrowthStage.egg;
+              final eggHint =
+                  egg &&
+                  !calling &&
+                  !ref.watch(hintsProvider).contains(HelpTopics.egg.id);
+              final goals = _goalsFor(room) - (calling || eggHint ? 1 : 0);
               return SingleChildScrollView(
                 // ふつうは 1 画面に収まる。極端に狭いときだけスクロールする
                 child: SizedBox(
@@ -1528,11 +1588,19 @@ class _HomeTabState extends ConsumerState<HomeTab>
                               !NoticeGate.fullScreenBusy(ref),
                           onTap: () => _openCall(call),
                         ),
+                      if (eggHint)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                          child: FirstHint(topic: HelpTopics.egg),
+                        ),
                       // つぎの お楽しみ（Phase 6-3e）。狭い画面ほど件数を減らし、
                       // ペットの場所を先に残す
                       if (goals > 0) NextGoalsCard(limit: goals),
                       _ActionRow(
                         onFeed: _openFeed,
+                        // たまごのあいだは、ごはんの代わりに「あたためる」（Ver.2.1）
+                        onWarm: egg ? _warmEgg : null,
+                        warmed: g.warmedToday,
                         onSouvenir: widget.onShowSouvenirs,
                         hasSouvenirs: widget.hasSouvenirs,
                         onWatchRewarded: widget.onWatchRewarded,
@@ -2299,11 +2367,19 @@ class _CallToAction extends ConsumerWidget {
 class _ActionRow extends ConsumerWidget {
   const _ActionRow({
     required this.onFeed,
+    required this.onWarm,
+    required this.warmed,
     required this.onSouvenir,
     required this.hasSouvenirs,
     required this.onWatchRewarded,
   });
   final VoidCallback onFeed;
+
+  /// たまごのとき：ごはんの場所に「あたためる」を出す。null ならごはん
+  final VoidCallback? onWarm;
+
+  /// きょう、もうあたためた（うすく出す。押すと、ことばで返す）
+  final bool warmed;
   final Future<void> Function() onSouvenir;
   final bool hasSouvenirs;
   final Future<void> Function() onWatchRewarded;
@@ -2317,12 +2393,22 @@ class _ActionRow extends ConsumerWidget {
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
       child: Row(
         children: [
-          _RoundAction(
-            emoji: '🍙',
-            label: 'ごはん',
-            badge: foods > 0 ? '$foods' : null,
-            onTap: onFeed,
-          ),
+          if (onWarm case final warm?)
+            _RoundAction(
+              key: const Key('egg-warm'),
+              emoji: '🧣',
+              label: warmed ? 'あたため済み' : 'あたためる',
+              badge: warmed ? null : '1',
+              dim: warmed,
+              onTap: warm,
+            )
+          else
+            _RoundAction(
+              emoji: '🍙',
+              label: 'ごはん',
+              badge: foods > 0 ? '$foods' : null,
+              onTap: onFeed,
+            ),
           _RoundAction(
             emoji: '🎁',
             label: 'おみやげ',
@@ -2361,11 +2447,13 @@ class _ActionRow extends ConsumerWidget {
 
 class _RoundAction extends StatelessWidget {
   const _RoundAction({
+    super.key,
     required this.emoji,
     required this.label,
     required this.onTap,
     this.badge,
     this.enabled = true,
+    this.dim = false,
   });
   final String emoji;
   final String label;
@@ -2373,10 +2461,13 @@ class _RoundAction extends StatelessWidget {
   final String? badge;
   final bool enabled;
 
+  /// うすく出すが、押せる（済んだことを、押したときにことばで返す）
+  final bool dim;
+
   @override
   Widget build(BuildContext context) => Expanded(
     child: Opacity(
-      opacity: enabled ? 1 : 0.45,
+      opacity: enabled && !dim ? 1 : 0.45,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: enabled ? onTap : null,

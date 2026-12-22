@@ -9,6 +9,7 @@ import '../repositories/health_repository.dart';
 import '../../domain/achievements/achievements.dart';
 import '../../domain/island/island.dart';
 import '../../domain/items/special_items.dart';
+import '../../domain/pets/egg_care.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/appetite.dart';
@@ -295,6 +296,9 @@ abstract class GameStore {
     DateTime? clock,
     PetRest? rest,
   }) async => null;
+
+  /// たまごをあたためる（Ver.2.1。1 匹 1 日 1 回。相棒でなくてもよい）
+  Future<WarmOutcome> warmEgg(String petId) async => WarmOutcome.unavailable;
 
   /// 機嫌をもどす（開発用データ）
   Future<void> debugCalmPet(String? petId) async {}

@@ -7,7 +7,7 @@
 /// 版はファイルごとに `PRAGMA user_version` で管理する。変更のルール（報告書26 §8）：
 /// 1 つずつ順番に上げる・移行の処理は消さない・列の削除や名前の変更はしない。
 class DbSchema {
-  static const gameVersion = 13;
+  static const gameVersion = 14;
   static const healthVersion = 2;
 
   /// ATTACH したときの健康データ用 DB の名前
@@ -287,6 +287,11 @@ CREATE TABLE achievements (
     'ALTER TABLE pets ADD COLUMN food_growth_date TEXT',
     'ALTER TABLE pets ADD COLUMN food_growth_today INTEGER NOT NULL DEFAULT 0',
   ];
+
+  /// ゲーム用 DB（版 14、Ver.2.1）：たまごのお世話。あたためた日（1 匹 1 日 1 回）。
+  /// 列を足すだけ。なでた回数・きょう入った量は、今ある列を使う（報告書 174 §6）。
+  /// 引き継ぎファイルには書かない（たまごの進みと同じ）
+  static const gameV14 = <String>['ALTER TABLE pets ADD COLUMN warm_date TEXT'];
 
   /// 健康データ用 DB（版 1）。`health.` を付けて ATTACH 先に作る。
   static const healthV1 = <String>[

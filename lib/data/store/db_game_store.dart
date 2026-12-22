@@ -6,6 +6,7 @@ import '../../core/clock.dart';
 import '../../core/config/build_flags.dart';
 import '../../domain/pets/food_taste.dart';
 import '../../domain/island/island.dart';
+import '../../domain/pets/egg_care.dart';
 import '../../domain/pets/growth.dart';
 import '../../domain/pets/pet_care.dart';
 import '../../domain/pets/appetite.dart';
@@ -255,6 +256,20 @@ class DbGameStore extends GameStore {
     return rows.first['is_partner'] == 1 || rows.first['free_since'] == null;
   }
 
+  /// [petId]（null ならパートナー）が、まだたまごか
+  static Future<bool> _isEgg(Transaction t, String? petId) async {
+    final id = petId ?? await GrowthOps.partnerId(t);
+    if (id == null) return false;
+    final rows = await t.query(
+      'pets',
+      columns: ['growth_stage'],
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    return rows.isNotEmpty &&
+        rows.first['growth_stage'] == GrowthStage.egg.name;
+  }
+
   static Future<void> _addItem(Transaction t, String foodId, int n) async {
     final updated = await t.rawUpdate(
       'UPDATE inventory SET count = count + ? WHERE item_id = ?',
@@ -318,6 +333,8 @@ class DbGameStore extends GameStore {
       if (petId != null && !await _canFeed(t, petId)) {
         return FeedResult.unavailable;
       }
+      // たまごは食べない（Ver.2.1。？の木の実も）。食材は減らさない。お世話は [warmEgg]・[pat]
+      if (await _isEgg(t, petId)) return FeedResult.unavailable;
       final have = await t.query(
         'inventory',
         where: 'item_id = ? AND count > 0',
@@ -958,6 +975,20 @@ class DbGameStore extends GameStore {
         rest: rest,
       );
     });
+  }
+
+  @override
+  Future<WarmOutcome> warmEgg(String petId) {
+    final now = AppClock.now();
+    return _write(
+      'warmEgg',
+      (w) => GrowthOps.warm(
+        w.txn,
+        petId,
+        today: GameDatabase.dateString(now),
+        now: now,
+      ),
+    );
   }
 
   @override

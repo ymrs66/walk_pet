@@ -1,5 +1,6 @@
 import '../island/island.dart';
 import '../items/special_items.dart';
+import '../pets/egg_care.dart';
 import '../pets/food_growth.dart';
 import '../pets/pet_care.dart';
 import '../pets/growth.dart';
@@ -76,6 +77,23 @@ class HelpTopics {
     ],
   );
 
+  /// たまごのお世話（Ver.2.1。報告書 174）
+  static final egg = HelpTopic(
+    id: 'egg_care',
+    emoji: '🥚',
+    title: 'たまごのお世話',
+    lead: 'たまごは、歩くほかに なでたり あたためたりしても すこしずつ 育ちます。',
+    points: const [
+      'なでる：そだち +${EggCare.patGrowth}（1日 ${EggCare.patLimit}回まで）',
+      'あたためる：そだち +${EggCare.warmGrowth}（1日 1回）',
+      'おさんぽ相棒でなくても、お世話で 育ちます。いちばん育つのは いっしょの おさんぽです',
+      'つづけて なですぎると、なかよし度が 1 だけ 下がることがあります（1日 1回まで）。そだちは へりません',
+      'お世話を わすれても、よわったり へったりは しません。できるときで だいじょうぶ',
+      'お世話で育った分は、ごはんで育つ 1日 ${FoodGrowth.dailyCap} までの分に ふくみます。歩数・連続記録・おみやげは ふえません',
+    ],
+    hint: 'なでたり あたためたりすると、すこしずつ そだつよ。いっしょに歩かなくても だいじょうぶ',
+  );
+
   static final affinity = HelpTopic(
     id: 'affinity',
     emoji: '💗',
@@ -112,7 +130,8 @@ class HelpTopics {
       'ごはんをあげると、育成エネルギー（そだち）も すこし ふえます。'
           'どれだけ ふえるかは、ごはんを選ぶ画面に 出ます。だいすきな物は 多め、にがてな物は 少なめです',
       'ごはんで育つのは 1匹 1日 ${FoodGrowth.dailyCap} までです。'
-          'たまご・おなかいっぱいの時・？の木の実では 育ちません。いちばん育つのは おさんぽです',
+          'おなかいっぱいの時・？の木の実では 育ちません。いちばん育つのは おさんぽです',
+      'たまごは ごはんを 食べません（食材も へりません）。かわりに なでたり あたためたりしてね',
       '食材は、その日の歩数の おみやげ・連続記録のボーナス・動画で もらえます。'
           'ごはんを選ぶ画面の「手に入れ方」で くわしく 見られます',
     ],
@@ -266,6 +285,7 @@ class HelpTopics {
   static List<HelpTopic> all({required bool isIOS}) => [
     steps,
     growth,
+    egg,
     affinity,
     food,
     island,

@@ -90,8 +90,8 @@ void main() {
       (await r.rawQuery('PRAGMA main.user_version')).first.values.first,
       DbSchema.gameVersion,
     );
-    // Ver.2.1 で版 13（ごはんで育つ量を数える列）。版 12 までの分は変わらない
-    expect(DbSchema.gameVersion, 13);
+    // Ver.2.1 で版 13（ごはんで育つ量）・版 14（たまごをあたためた日）。版 12 までの分は変わらない
+    expect(DbSchema.gameVersion, 14);
     // 前からある表・列・行は、開いただけでは 1 つも変わらない（列が足されるだけ）
     for (final e in old.entries) {
       final now = await r.query(e.key, orderBy: 'rowid');

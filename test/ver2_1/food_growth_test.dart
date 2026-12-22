@@ -219,9 +219,13 @@ void main() {
       expect(pet(id).foodGrowthToday, 0);
       await store().debugSetGrowth(GrowthStage.egg, null);
       final egg = pet(id).energy;
+      // たまごは食べない（報告書 174）：食材も減らない。お世話は egg_care_test
+      final had = store().snapshot.inventory.length;
       final r = await feed('osakana');
+      expect(r.ok, isFalse);
       expect(r.growth, 0);
-      expect(pet(id).energy, egg, reason: 'たまごは歩数だけで かえる');
+      expect(pet(id).energy, egg);
+      expect(store().snapshot.inventory.length, had + 1);
     });
 
     test('日付が変われば、また 500 まで。端末の日付を戻しても、数えなおさない', () async {
@@ -279,7 +283,7 @@ void main() {
       expect(store().snapshot.inventory.single.count, 1);
     });
 
-    test('DB 版 12 → 13：前のデータは変わらず、新しい列は 0。そのまま育つ', () async {
+    test('DB 版 12 → 14：前のデータは変わらず、新しい列は 0。そのまま育つ', () async {
       final id = partner();
       final db = store().db.rawDatabase;
       await db.update(
@@ -294,7 +298,7 @@ void main() {
       final v = await store().db.rawDatabase.rawQuery(
         'PRAGMA main.user_version',
       );
-      expect(v.first.values.first, 13);
+      expect(v.first.values.first, 14);
       final row = (await store().db.rawDatabase.query(
         'pets',
         where: 'id = ?',

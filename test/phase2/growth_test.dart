@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:walk_pet/data/db/db_schema.dart';
 import 'package:walk_pet/data/db/game_database.dart';
 import 'package:walk_pet/data/db/storage_locations.dart';
 import 'package:walk_pet/data/store/db_game_store.dart';
@@ -300,18 +301,28 @@ void main() {
       expect(growth().affinity, 4);
     });
 
-    test('ごはんはなかよし度を増やし、育成エネルギーは増やさない（広告の食材も同じ）', () async {
+    test('ごはんはなかよし度を増やす（広告の食材も同じ）。歩数の台帳には入らない', () async {
       await launch({});
+      // たまごは食べないので、生まれた子で（Ver.2.1）
+      await store().debugSetGrowth(GrowthStage.baby, null);
       await store().debugAddFood('osakana');
       await store().feed('osakana');
       expect(growth().affinity, 5);
-      expect(growth().energy, 0);
+      expect(
+        await (store() as DbGameStore).db.rawDatabase.rawQuery(
+          'SELECT * FROM ${DbSchema.healthAlias}.energy_grants',
+        ),
+        isEmpty,
+      );
     });
 
     test('食材の好み（Phase 4）：だいすきは +1、ちょっとにがては -1（最低 +1）。下がらない', () async {
       await launch({});
       // 最初の子はさんぽどり：きのみ＝だいすき、にんじん＝ちょっとにがて、おさかな＝ふつう
       expect(growth().speciesId, 'sanpodori');
+      // たまごは食べないので、生まれた子で（Ver.2.1）
+      await store().debugSetGrowth(GrowthStage.baby, null);
+      await store().debugSetSatiety(20);
       await store().debugAddFood('kinomi');
       await store().debugAddFood('ninjin');
       await store().debugAddFood('osakana');
@@ -321,11 +332,12 @@ void main() {
       expect(growth().affinity, 4, reason: 'にんじん 3 - にがて 1');
       await store().feed('osakana');
       expect(growth().affinity, 9, reason: 'おさかな 5（ふつう）');
-      expect(growth().energy, 0, reason: '好みでも育成エネルギーは増えない');
     });
 
     test('ごはんで変身したら図鑑の「ゆめのすがた」に記録', () async {
       await launch({});
+      // たまごは食べないので、生まれた子で（Ver.2.1）
+      await store().debugSetGrowth(GrowthStage.baby, null);
       await store().debugAddFood('mystery_berry');
       final ok = await store().feed('mystery_berry');
       expect(ok, isTrue);

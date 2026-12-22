@@ -68,6 +68,10 @@ class LivelyPetController {
   void cheer({Duration? hold}) => _state?._cheer(hold);
   void hop() => _state?._jump(hearts: true);
 
+  /// たまごをあたためた（Ver.2.1）：うしろがほんのり光って、ことこと揺れる。
+  /// 動きを減らす設定では、何も動かさない（ことばと「そだち +N」だけ）
+  void warmGlow() => _state?._warmGlow();
+
   /// ごはん：食べる絵があれば先に見せて（[eatFor]）、食べおわったら [then] の反応をする。
   /// 食べる絵がなければ、すぐに [then]（Phase 5。絵が届けば、そのまま出るようになる）
   void eat(VoidCallback then) {
@@ -437,6 +441,14 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     if (_reduced) return;
     _pendingJumps = 1;
     _jumpC.forward(from: 0);
+  }
+
+  void _warmGlow() {
+    if (_reduced) return;
+    setState(() => _glow = true);
+    _emit('♥', 2, const Color(0xFFFFB366));
+    _tiltDir = 1;
+    _tilt.forward(from: 0);
   }
 
   void _mood(PetExpression x, Duration d, {String? symbol}) {

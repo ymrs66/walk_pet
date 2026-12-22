@@ -331,10 +331,10 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                egg
-                    ? '……（たまごの中で、すやすや眠っている）'
-                    : _reply != null
+                _reply != null
                     ? _reply!
+                    : egg
+                    ? '……（たまごの中で、すやすや眠っている）'
                     : asleep
                     ? '「すぅ……すぅ……」（ぐっすり眠っている）'
                     : '「${IslandTalk.line(pet.speciesId, pet.id, date)}」'
@@ -364,7 +364,9 @@ class _ResidentSheetState extends ConsumerState<_ResidentSheet> {
                         _pat = o;
                         _reply =
                             '「${o.line}」'
-                            '${o.gained ? '　なかよし +1' : ''}';
+                            '${o.gained ? '　なかよし +1' : ''}'
+                            '${o.sulked ? '　なかよし −1' : ''}'
+                            '${o.growth > 0 ? '　そだち +${o.growth}' : ''}';
                       });
                     },
                     child: const Text('なでる'),
