@@ -371,6 +371,26 @@ class PetArt(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_("home", a.ROOT / "assets")
 
+    def test_dream_needs_normal_and_big_originals(self):
+        self.put("fairy__smile.png", art(1254))
+        ng, packed, _, _ = a.dream_form(self.src, "fairy")
+        self.assertIn("fairy：normal がない", ng)
+        self.assertEqual(packed, {})
+        self.put("fairy__normal.png", art(512))
+        ng, _, _, _ = a.dream_form(self.src, "fairy")
+        self.assertTrue(any("1024 より小さい" in x for x in ng))
+        # ほかの種族の取り込み方では入れない（体のずれが残るため）
+        with self.assertRaises(SystemExit):
+            self.run_("dream", a.ROOT / "assets")
+
+    def test_calm_keeps_same_pixels_same(self):
+        x, y = art(64, color=(201, 98, 33)), art(64, color=(201, 98, 33))
+        y.putpixel((32, 40), (0, 0, 0, 255))
+        differ = (a.np.array(a.calm(x)) != a.np.array(a.calm(y))).any(2)
+        self.assertEqual(int(differ.sum()), 1)
+        gap = abs(a.np.array(a.calm(x)).astype(int) - a.np.array(x).astype(int))[..., :3]
+        self.assertLessEqual(int(gap[a.np.array(x)[..., 3] > 0].max()), 2)
+
     def test_refuses_source_inside_repo(self):
         with self.assertRaises(SystemExit):
             self.run_("check", a.ROOT / "assets" / "pets")

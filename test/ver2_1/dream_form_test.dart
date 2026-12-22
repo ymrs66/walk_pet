@@ -3,6 +3,10 @@
 // - キャラクターごとに切り替わる。仮の「うれしい顔・おなかすいた顔」（別の人物）は、どの段階でも出ない
 // - 動きの癖は変身のすがたに合わせる。変身・もとにもどるとき、まばたき・ふとした表情を持ち越さない
 // - 食べた・なでた反応は、変身をまたいでも続く
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +16,7 @@ import 'package:walk_pet/domain/pets/personality.dart';
 import 'package:walk_pet/domain/pets/pet_assets.dart';
 import 'package:walk_pet/domain/pets/species.dart';
 import 'package:walk_pet/presentation/screens/island/gift_reaction.dart';
+import 'package:walk_pet/presentation/widgets/pet2/home_actor.dart';
 import 'package:walk_pet/presentation/widgets/pet2/lively_pet.dart';
 import 'package:walk_pet/presentation/widgets/pet2/pet_sprite.dart';
 
@@ -352,6 +357,97 @@ void main() {
       expect(high, greaterThan(1));
     });
 
+    testWidgets('起動した直後：一覧を読み終わるまで、絵文字の妖精を見せない', (t) async {
+      final wait = Completer<PetAssetCatalog>();
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [petAssetCatalogProvider.overrideWith((_) => wait.future)],
+          child: const MaterialApp(
+            home: PetSprite(
+              speciesId: 'sanpodori',
+              stage: GrowthStage.child,
+              branch: null,
+              form: 'fairy',
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(Text), findsNothing);
+      wait.completeError(StateError('読めない'));
+      await t.pump();
+      await t.pump();
+      expect(find.text('🧚'), findsOneWidget); // 読めないときは、いままでどおり絵文字
+    });
+
+    testWidgets('歩き・座り：合う顔の絵がない気持ちのときは、笑った顔で歩かず、立ち絵で気持ちを出す', (t) async {
+      const poses = [
+        PetExpression.walk,
+        PetExpression.walk2,
+        PetExpression.sit,
+      ];
+      // 小人は歩き・座りの顔もそろう。狼男は、ふつうの顔の歩き・座りだけ
+      final c = _with({
+        'werewolf': [..._first, ...poses],
+        'dwarf': _x,
+      });
+      for (final (form, mood, walk, sit) in [
+        ('werewolf', PetExpression.normal, true, true),
+        ('werewolf', PetExpression.smile, true, true),
+        ('werewolf', PetExpression.sulky, false, false),
+        ('werewolf', PetExpression.sleepy, false, false),
+        ('dwarf', PetExpression.sulky, true, true),
+      ]) {
+        final a = HomeActor()..setPace(0.3, 3);
+        await show(
+          t,
+          _pet(form),
+          catalog: c,
+          child: LivelyPet(pet: _pet(form), expression: mood, actor: a),
+        );
+        final seen = <PetExpression>{};
+        void see(List<ActStep> steps) {
+          a.run(steps);
+          seen.clear();
+        }
+
+        Future<void> ticks(int n) async {
+          for (var i = 0; i < n; i++) {
+            a.tick(0.05);
+            await t.pump(const Duration(milliseconds: 50));
+            seen.add(sprite(t).expression);
+          }
+        }
+
+        see([const WalkTo(0.9)]);
+        await ticks(30);
+        final why = '$form ${mood.name} $seen';
+        expect(seen.any((x) => x.name.startsWith('walk')), walk, reason: why);
+        if (mood == PetExpression.sulky) {
+          expect(seen, isNot(contains(PetExpression.walk)), reason: why);
+          expect(seen, isNot(contains(PetExpression.normal)), reason: why);
+        }
+        a.place(0);
+        see([const Sit(5)]);
+        await ticks(30);
+        expect(
+          seen.any((x) => x.name.startsWith('sit')),
+          sit,
+          reason: '$form ${mood.name} $seen',
+        );
+        if (!sit) {
+          // 立ち絵のその気持ち。まばたきの一瞬は、目を閉じた絵（ねむいときは sleep）になる
+          expect(
+            seen.difference({mood, PetExpression.blink, PetExpression.sleep}),
+            isEmpty,
+            reason: '$form ${mood.name} $seen',
+          );
+          expect(seen, contains(mood));
+        }
+        expect(t.takeException(), isNull);
+        await end(t);
+      }
+    });
+
     testWidgets('島のおくりものの反応も、変身のすがたで出る', (t) async {
       await show(
         t,
@@ -363,4 +459,33 @@ void main() {
       await end(t);
     });
   });
+
+  // 素材は Git に入れないので、手元にあるときだけ確かめる
+  final manifest = File('assets/pets_final/manifest.json');
+  test('取り込んだ正式素材：3 人とも、依頼した 14 枚がそろい、仮の絵は 1 枚も出ない', () {
+    List<PetAssetEntry> read(File f) => [
+      for (final e
+          in (jsonDecode(f.readAsStringSync()) as Map)['images'] as List)
+        PetAssetEntry.fromJson(e as Map<String, dynamic>),
+    ];
+    final c = PetAssetCatalog.merged(
+      read(File(PetAssetCatalog.manifestPath)),
+      read(manifest),
+    );
+    for (final f in DreamForm.all) {
+      for (final x in [
+        ..._first,
+        PetExpression.walk,
+        PetExpression.walk2,
+        PetExpression.sit,
+      ]) {
+        final i = c.resolveForm(f.id, x);
+        expect(i.path, 'assets/pets_final/${f.id}__${x.name}.webp');
+        expect(File(i.path!).existsSync(), isTrue, reason: i.path);
+      }
+      for (final x in _x) {
+        expect(c.resolveForm(f.id, x).prototype, isFalse, reason: '$x');
+      }
+    }
+  }, skip: !manifest.existsSync() ? '正式素材がない' : false);
 }

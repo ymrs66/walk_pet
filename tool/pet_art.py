@@ -8,6 +8,7 @@
   python tool/pet_art.py sheet  <出力.png> [種族ID]   64・128・200 px で並べた比較画像
   python tool/pet_art.py remove <ファイル名>          取り込んだ画像を外す（仮素材にもどる）
   python tool/pet_art.py faces                        取り込みずみの絵から、顔をかえた絵（座る＋笑顔など）を作り直す
+  python tool/pet_art.py dream  <フォルダ>            ゆめのすがた（fairy__normal.png など）を、位置と顔をそろえて取り込む（--write で書く）
   python tool/pet_art.py home   <フォルダ>            ホームの背景（<種族ID>_home.png）を WebP にして取り込む
 
 - 取り込み先は assets/pets_final/・assets/home_final/（.gitignore。リポジトリは公開なので、Git に入れない）
@@ -29,6 +30,7 @@ import re
 import subprocess
 import sys
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -36,6 +38,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pet_dream  # noqa: E402
 import pet_face  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -431,6 +434,10 @@ def take(folder, write, replace):
             bad += 1
             print(f"  NG    {p.name}：{'、'.join(look.errors + look.warnings)}")
             continue
+        if s.look in FORMS:
+            bad += 1
+            print(f"  NG    {p.name}：ゆめのすがたは dream で取り込む（表情ごとの体のずれを直すため）")
+            continue
         if s.expression in MADE:
             bad += 1
             print(f"  NG    {p.name}：この絵は、取り込みのときに合成する（描いた絵は使わない）")
@@ -579,7 +586,10 @@ def problems():
             differ[y0:y1, x0:x1] = False
             if differ.any() or (n[..., 3] != b[..., 3]).any():
                 out.append(f"{name}：顔のほかが normal とちがう（{s.expression} を import --replace でやり直す）")
-        if s and s.expression in MADE and p.exists():
+        if s and s.look in FORMS:
+            if p.exists():
+                out += [f"{name}：{x}" for x in dream_problems(s, p)]
+        elif s and s.expression in MADE and p.exists():
             out += [f"{name}：{x}" for x in face_problems(s, e)]
         if s and s.expression in ("walk", "walk2"):
             pair = stem_of(s, "walk2" if s.expression == "walk" else "walk")
@@ -592,6 +602,112 @@ def problems():
     r = subprocess.run(["git", "ls-files", REL], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
     out += [f"{f}：Git に登録されている（公開される。git rm --cached で外す）" for f in r.stdout.split() if not f.endswith(".gitkeep")]
     return out
+
+
+def calm(im):
+    """色を 4 きざみに丸める（差は 2 以内で、目では分からない）。可逆のまま、大きさが約 4 割へる。
+    どの絵も同じ丸め方なので、顔のほかが 1 画素も変わらないことは、そのまま"""
+    a = np.array(im)
+    a[..., :3] = np.minimum((a[..., :3].astype(int) + 2) // 4 * 4, 255)
+    a[a[..., 3] == 0] = 0
+    return Image.fromarray(a)
+
+
+def dream_form(folder, form):
+    """1 人分を、調べて・そろえて・縮めて・圧縮する。返り値：(問題, {表情: WebP}, {表情: (もとの名前, SHA)}, 説明)"""
+    arts, src, ng = {}, {}, []
+    for p in sorted(folder.glob(f"{form}__*.png")):
+        x = p.stem.split("__")[1]
+        data = p.read_bytes()
+        look = inspect(data)
+        if x not in ["normal", *pet_dream.FACES, *pet_dream.POSES]:
+            look.errors.append("使わない名前")
+        if look.image is not None and Image.open(io.BytesIO(data)).width < pet_dream.WORK:
+            look.errors.append(f"{pet_dream.WORK} より小さい")
+        if look.errors:
+            ng.append(f"{p.name}：{'、'.join(look.errors)}")
+            continue
+        im = Image.open(io.BytesIO(data)).convert("RGBa").resize((pet_dream.WORK,) * 2, Image.LANCZOS).convert("RGBA")
+        arts[x], src[x] = clean(im)[0], (p.name, sha(data))
+    if not arts and not ng:
+        return [], {}, {}, ""
+    if "normal" not in arts:
+        ng.append(f"{form}：normal がない")
+    if ng:
+        return ng, {}, {}, ""
+    try:
+        done = pet_dream.build(form, arts)
+    except ValueError as e:
+        return [f"{form}：{e}"], {}, {}, ""
+    b = bbox(done["normal"])
+    scale = min(MAX_H * CANVAS / (b[3] - b[1]), MAX_W * CANVAS / (b[2] - b[0]))
+    at = (round(CANVAS / 2 - (b[0] + b[2]) / 2 * scale), round(CANVAS - round(CANVAS * FOOT) - b[3] * scale))
+    with ThreadPoolExecutor(4) as pool:  # 可逆の圧縮は遅いので、4 枚ずつ
+        packed = dict(zip(done, pool.map(lambda im: encode(calm(put(im, scale, at)), lossless=True), done.values())))
+    kb = sum(map(len, packed.values())) / 1024
+    return [], packed, src, f"届いた絵 {len(arts)}・合成 {len(done) - len(arts)}・{kb:.0f}KB（縮める割合 {scale:.4f}・位置 {at}）"
+
+
+def dream(folder, write):
+    """ゆめのすがたを取り込む。原画（1024 以上の正方形）→ 位置・顔をそろえる（pet_dream）→ 512×512 の可逆 WebP。
+    1 枚でも決まりに合わなければ、何も書かない"""
+    folder = folder.resolve()
+    if not folder.is_dir():
+        sys.exit(f"フォルダがない：{folder}")
+    if folder.is_relative_to(ROOT):
+        sys.exit("もとの画像は、このプロジェクトの外に置く（公開リポジトリに入るのを防ぐため）")
+    known, m = specs(), load()
+    how = sha((Path(pet_dream.__file__).read_text(encoding="utf-8")).encode())
+    bad, files = 0, {}
+    with ProcessPoolExecutor(3) as pool:  # 3 人は、たがいに関係がないので同時に
+        results = list(pool.map(dream_form, [folder] * len(FORMS), FORMS))
+    for form, (ng, packed, src, note) in zip(FORMS, results):
+        if ng:
+            bad += len(ng)
+            print("\n".join(f"  NG    {x}" for x in ng))
+            continue
+        if not packed:
+            continue
+        kept = [e for e in m["images"] if e.get("form") != form]
+        for x, out in packed.items():
+            stem = f"{form}__{x}"
+            made = x not in src
+            kept.append({
+                **dict(known[stem].fields), "expression": x, "file": f"{REL}{stem}.webp", "status": "final",
+                "source": "合成：" + pet_dream.parts_of(x) if made else src[x][0],
+                "source_sha256": sha(repr((how, sorted(src.values()))).encode()) if made else src[x][1],
+                "sha256": sha(out), "size_bytes": len(out),
+            })
+            files[f"{stem}.webp"] = out
+        for e in m["images"]:  # 前に取り込んで、もう作らない絵（None）
+            if e.get("form") == form:
+                files.setdefault(Path(e["file"]).name, None)
+        m["images"] = kept
+        print(f"  OK    {form}：{note}")
+    if write and not bad:  # 全部そろってから書く（途中で止めて、一覧と食いちがわないように）
+        FINAL.mkdir(parents=True, exist_ok=True)
+        for name, out in files.items():
+            if out is None:
+                (FINAL / name).unlink(missing_ok=True)
+            else:
+                (FINAL / name).write_bytes(out)
+        save(m)
+    return 1 if bad else 0
+
+
+def dream_problems(s, p):
+    """表情の絵は、顔のほかが、もとの絵（ふつう・歩き・座り）と 1 画素も変わらないか"""
+    base = pet_dream.base_of(s.expression)
+    q = FINAL / f"{s.look}__{base}.webp"
+    if base == s.expression:
+        return []
+    if not q.exists():
+        return [f"もとの絵（{base}）がない"]
+    a, b = (np.array(Image.open(x).convert("RGBA")) for x in (q, p))
+    differ = (a != b).any(2)
+    if (a[..., 3] != b[..., 3]).any() or differ.mean() > 0.09:
+        return [f"顔のほかが {base} とちがう（dream でやり直す）"]
+    return []
 
 
 def face_problems(s, e):
@@ -797,7 +913,12 @@ def main(argv=None):
     sub.add_parser("remove").add_argument("name")
     sub.add_parser("faces")
     sub.add_parser("home").add_argument("folder", type=Path)
+    q = sub.add_parser("dream")
+    q.add_argument("folder", type=Path)
+    q.add_argument("--write", action="store_true")
     a = p.parse_args(argv)
+    if a.cmd == "dream":
+        return dream(a.folder, a.write)
     if a.cmd == "home":
         return home(a.folder)
     if a.cmd == "faces":

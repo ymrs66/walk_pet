@@ -657,6 +657,16 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
 
   static bool _merry(PetExpression x) => FaceWhims.isMerry(x);
 
+  /// 変身中の困り顔・不満顔・眠い顔など：その形（歩き・座り）に合う顔の絵がなければ、立ち絵で気持ちを出す
+  /// （狼男・妖精の歩きは顔の向きがちがい、笑った顔の絵しかない。すねているのに、笑って歩かせない。Ver.2.1）
+  bool _wears(PetPose pose) {
+    if (widget.pet.form == 'normal') return true;
+    final x = _mind;
+    return x == PetExpression.normal ||
+        _merry(x) ||
+        pose.wearing(x, _has) != null;
+  }
+
   /// いまの体の形（歩き・座り）。その絵がない・立っているときは null
   PetPose? get _poseNow {
     final a = widget.actor;
@@ -664,7 +674,8 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
     final temporary = !_posable;
     if (a.sitting >= 0.5) {
       // 操作があって立ち上がるとちゅうは、もう立った絵で反応する
-      return _has(PetExpression.sit) && (!temporary || a.resting)
+      return _has(PetExpression.sit) &&
+              (temporary ? a.resting : _wears(PetPose.sit))
           ? PetPose.sit
           : null;
     }
@@ -675,6 +686,7 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         !_has(PetExpression.walk2)) {
       return null;
     }
+    if (!temporary && !_wears(PetPose.walk)) return null;
     return a.otherFoot ? PetPose.walk2 : PetPose.walk;
   }
 
@@ -885,7 +897,10 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
       final walk = actor?.pose(
         style,
         size,
-        drawn: _has(PetExpression.walk) && _has(PetExpression.walk2),
+        drawn:
+            _has(PetExpression.walk) &&
+            _has(PetExpression.walk2) &&
+            (!_posable || _wears(PetPose.walk)),
       );
       // 体の形（座る・歩く・立つ）と顔から、出す絵を 1 枚に決める
       final seated = _poseNow == PetPose.sit;
@@ -932,8 +947,13 @@ class _LivelyPetState extends ConsumerState<LivelyPet>
         flip = (f < 0 ? -1 : 1) * (0.72 + 0.28 * f.abs());
         // 座った絵を出せないのに座りつづけている間は、立った絵をつぶさない
         // （立ち上がるとちゅうの伸び縮みだけ使う）
-        if (seated || _posable && _has(PetExpression.sit) || !actor.resting) {
-          final s = actor.sitPose(seated: seated);
+        if (seated ||
+            _posable && _has(PetExpression.sit) && _wears(PetPose.sit) ||
+            !actor.resting) {
+          final s = actor.sitPose(
+            seated: seated,
+            tall: p.form != 'normal' && _has(PetExpression.sit),
+          );
           sx *= s.sx;
           sy *= s.sy;
         }

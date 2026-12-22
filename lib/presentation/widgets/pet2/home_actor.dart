@@ -218,9 +218,15 @@ class HomeActor extends ChangeNotifier {
 
   /// 座る・立つときの伸び縮み（0.5 で絵が入れ替わる）。立った絵を縮めた高さと、座った絵の
   /// 高さ（立った絵の約 81%）が、入れ替わる瞬間にそろう。[seated]：座った絵を出しているか
-  ({double sx, double sy}) sitPose({required bool seated}) {
+  /// [tall]：座っても頭の高さがほとんど変わらない絵（ゆめのすがた）。縮みすぎて、入れ替わりで
+  /// 急に伸びて見えないようにする
+  ({double sx, double sy}) sitPose({required bool seated, bool tall = false}) {
     if (sitting == 0) return (sx: 1, sy: 1);
     double ease(double v) => v * v * (3 - 2 * v);
+    if (tall) {
+      final q = ease(1 - (sitting * 2 - 1).abs().clamp(0.0, 1.0));
+      return (sx: 1 + 0.02 * q, sy: 1 - 0.04 * q);
+    }
     if (seated) {
       final q = 1 - ease(((sitting - 0.5) * 2).clamp(0.0, 1.0));
       return (sx: 1 + 0.02 * q, sy: 1 + 0.04 * q);

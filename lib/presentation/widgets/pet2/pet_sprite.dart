@@ -54,7 +54,8 @@ class PetSprite extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final catalog = ref.watch(petAssetCatalogProvider).valueOrNull;
+    final assets = ref.watch(petAssetCatalogProvider);
+    final catalog = assets.valueOrNull;
     final species = SpeciesCatalog.byId(speciesId);
     final img = catalog == null
         ? const PetImage.none()
@@ -91,6 +92,9 @@ class PetSprite extends ConsumerWidget {
           );
         },
       );
+    } else if (form != 'normal' && assets.isLoading) {
+      // 起動した直後、一覧を読み終わるまでの一瞬：絵文字を見せずに待つ（Ver.2.1）
+      child = const SizedBox.shrink();
     } else {
       child = _fallback(species);
     }

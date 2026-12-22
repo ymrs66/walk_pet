@@ -311,7 +311,7 @@ class _HomeStageState extends ConsumerState<HomeStage>
     final v = HomeLife.speed(idle, p.stage, Personalities.of(p.speciesId));
     final cadence = _has(p, PetExpression.walk) && _has(p, PetExpression.walk2)
         // 歩きの絵：前の足と後ろの足の間（体の大きさの約 0.2 倍）を 2 歩で進む。足がすべって見えない
-        ? v / _stepLength
+        ? (idle == IdleStyle.float ? _floatStep : v / _stepLength)
         : switch (idle) {
             IdleStyle.waddle => 2.8,
             IdleStyle.hop => 2.3,
@@ -325,6 +325,9 @@ class _HomeStageState extends ConsumerState<HomeStage>
 
   /// 歩きの絵 1 枚で進む長さ（体の大きさの何倍か）
   static const _stepLength = 0.1;
+
+  /// 浮いて進むすがた（妖精）が、2 枚の絵を入れ替える速さ（1 秒に）。足で進まないので、ゆっくり
+  static const _floatStep = 1.4;
 
   bool _has(PetGrowth p, PetExpression x) =>
       ref
