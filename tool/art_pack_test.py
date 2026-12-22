@@ -30,6 +30,8 @@ class ArtPack(unittest.TestCase):
                 (a.ROOT / d / n).write_bytes(n.encode())
                 rows.append({"file": n, "sha256": a.sha(n.encode())})
             (a.ROOT / d / "manifest.json").write_text(json.dumps({key: rows}))
+        (a.ROOT / a.DIRS[2]).mkdir()  # 思い出の品は、届くまで空のフォルダ
+        (a.ROOT / a.DIRS[2] / ".gitkeep").touch()
         self.assertEqual(self.run_("lock")[0], 0)
 
     def run_(self, *args):
@@ -59,8 +61,6 @@ class ArtPack(unittest.TestCase):
 
     def test_items(self):
         d = a.ROOT / a.DIRS[2]  # 届くまでは 1 枚もなくてよい（setUp）
-        d.mkdir()
-        (d / ".gitkeep").touch()
         self.assertEqual(self.run_("verify")[0], 0)
         (d / "t.webp").write_bytes(b"t")
         self.assertIn("manifest.json：ない", self.run_("verify")[1])
