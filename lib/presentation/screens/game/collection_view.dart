@@ -7,6 +7,7 @@ import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
 import '../../widgets/collect_art.dart';
+import '../../widgets/big_text.dart';
 import 'dream_dialog.dart';
 
 /// 図鑑の「思い出」（Ver.2.1。報告書 178 §7）：たからもの（姿ごとに 3 つ）と、きねんひん。
@@ -22,7 +23,9 @@ class CollectionView extends ConsumerWidget {
         items.where((i) => have.containsKey(i.key)).length;
     Widget grid(List<CollectItem> items) => LayoutBuilder(
       builder: (context, c) {
-        final w = (c.maxWidth - 16) / 3;
+        // 文字がとても大きいときは 2 列（名前が細切れにならないように）
+        final n = MediaQuery.textScalerOf(context).scale(10) >= 15 ? 2 : 3;
+        final w = (c.maxWidth - 8 * (n - 1)) / n;
         return Wrap(
           spacing: 8,
           runSpacing: 8,
@@ -137,7 +140,7 @@ class _Cell extends StatelessWidget {
                 Text(
                   r == null ? '？？？' : item.lines,
                   textAlign: TextAlign.center,
-                  maxLines: 3,
+                  maxLines: linesFor(context, 3),
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, height: 1.3),
                 ),

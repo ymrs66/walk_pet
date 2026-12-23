@@ -15,6 +15,7 @@ import '../../providers/providers.dart';
 import '../../providers/tab_request.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/island_events_screen.dart';
+import '../../widgets/big_text.dart';
 import 'collection_reveal.dart';
 import 'notice_gate.dart';
 
@@ -321,7 +322,7 @@ class FindNoticeCard extends ConsumerWidget {
                         ),
                       Text(
                         n.title,
-                        maxLines: 3,
+                        maxLines: linesFor(context, 3),
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           fontSize: 13,

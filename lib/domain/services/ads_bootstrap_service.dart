@@ -168,7 +168,7 @@ class AdsBootstrapService {
         )) {
           return;
         }
-        if (context.mounted) await _showAttExplanationDialog(context);
+        if (context.mounted) await showAttExplanationDialog(context);
         await AppTrackingTransparency.requestTrackingAuthorization();
       },
       initSdk: () async {
@@ -376,11 +376,13 @@ class AdsBootstrapService {
   /// ATT 事前説明ダイアログ
   ///
   /// OS標準の ATT ダイアログの前に、なぜトラッキング許可が必要かを説明する。
-  static Future<void> _showAttExplanationDialog(BuildContext context) async {
+  @visibleForTesting
+  static Future<void> showAttExplanationDialog(BuildContext context) async {
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (_) => AlertDialog(
+        scrollable: true, // 大きい文字でも、最後まで読める
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Row(
           children: [

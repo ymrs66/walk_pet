@@ -25,6 +25,7 @@ import '../widgets/home/home_dialogs.dart';
 import '../widgets/pet2/pet_sprite.dart';
 import '../widgets/pet2/pet_status.dart';
 import '../../domain/pets/growth.dart';
+import '../widgets/big_text.dart';
 
 /// インベントリ画面
 class InventoryScreen extends ConsumerStatefulWidget {
@@ -702,7 +703,7 @@ class _FeedTargetCard extends StatelessWidget {
                         ? '${pet.name}は まだ たまご'
                         : '${pet.name}に あげる',
                     key: const Key('feed-target-name'),
-                    maxLines: 2,
+                    maxLines: linesFor(context, 2),
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       fontSize: 17,

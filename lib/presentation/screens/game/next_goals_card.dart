@@ -7,6 +7,7 @@ import '../../providers/growth_providers.dart';
 import '../../providers/tab_request.dart';
 import '../../widgets/pet2/pet_status.dart';
 import '../island/island_events_screen.dart';
+import '../../widgets/big_text.dart';
 import 'achievements_view.dart';
 
 /// ホームに出す「つぎの お楽しみ」（件数は画面の広さで決まる。2 件まで）
@@ -141,7 +142,7 @@ class _GoalText extends StatelessWidget {
       }
       return Text(
         text,
-        maxLines: 2,
+        maxLines: linesFor(context, 2),
         overflow: TextOverflow.ellipsis,
         style: _style,
       );

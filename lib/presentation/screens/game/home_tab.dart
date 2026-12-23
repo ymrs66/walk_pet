@@ -69,6 +69,7 @@ import '../../widgets/attention_glow.dart';
 import '../../widgets/home/pet_switcher.dart';
 import '../../providers/hint_provider.dart';
 import '../../../domain/services/emotion_service.dart';
+import '../../widgets/big_text.dart';
 
 /// 新しいホーム（Phase 2a）：ペットが主役。スクロールせずに 1 画面で見られるようにする。
 class HomeTab extends ConsumerStatefulWidget {
@@ -1120,7 +1121,11 @@ class _HomeTabState extends ConsumerState<HomeTab>
   /// （足りずに はみ出すのを防ぐ。測ったら、ちょうどの高さに直す）
   double _homeHeight(BuildContext context, double view) => math.max(
     math.max(view, _minHomeHeight),
-    _needHeight ?? (_stackedLayout(context) ? view + 800 : 0),
+    _needHeight ??
+        (_stackedLayout(context)
+            ? view +
+                  math.max(800, MediaQuery.textScalerOf(context).scale(1) * 600)
+            : 0),
   );
 
   void _fitHome(double view) {
@@ -2059,7 +2064,7 @@ class _NamePlate extends StatelessWidget {
         Flexible(
           child: Text(
             pet.name,
-            maxLines: compact ? 2 : 1,
+            maxLines: linesFor(context, compact ? 2 : 1),
             textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
@@ -2193,12 +2198,15 @@ class _StatusCard extends StatelessWidget {
             key: const Key('status-card-stacked'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(child: hearts),
-                  const SizedBox(width: 10),
-                  goal,
-                ],
+              // 並びきらないほど大きい文字では、目標を次の行へ
+              SizedBox(
+                width: double.infinity,
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  children: [hearts, goal],
+                ),
               ),
               const SizedBox(height: 6),
               growth,
@@ -2403,7 +2411,7 @@ class _CallToAction extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         text,
-                        maxLines: 2,
+                        maxLines: linesFor(context, 2),
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
@@ -2545,7 +2553,12 @@ class _RoundAction extends StatelessWidget {
                         BoxShadow(color: Colors.black12, blurRadius: 4),
                       ],
                     ),
-                    child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                    // 丸の中の絵文字は、文字を大きくしても丸からはみ出さないように固定
+                    child: Text(
+                      emoji,
+                      textScaler: TextScaler.noScaling,
+                      style: const TextStyle(fontSize: 26),
+                    ),
                   ),
                   if (badge != null)
                     Positioned(
@@ -2562,6 +2575,10 @@ class _RoundAction extends StatelessWidget {
                         ),
                         child: Text(
                           badge!,
+                          // 大きくしすぎると、絵文字を隠してしまう
+                          textScaler: MediaQuery.textScalerOf(
+                            context,
+                          ).clamp(maxScaleFactor: 1.3),
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 11,

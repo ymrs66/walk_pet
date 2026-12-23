@@ -5,6 +5,7 @@ import '../../../domain/achievements/achievements.dart';
 import '../../../domain/items/special_items.dart';
 import '../../providers/growth_providers.dart';
 import '../../providers/honor_provider.dart';
+import '../../widgets/big_text.dart';
 
 /// バッジ・称号のコレクション（Phase 4j）。
 ///
@@ -140,7 +141,7 @@ class _Badge extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                maxLines: 2,
+                maxLines: linesFor(context, 2),
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 11,

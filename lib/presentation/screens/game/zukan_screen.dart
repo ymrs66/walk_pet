@@ -9,6 +9,7 @@ import '../../../domain/pets/growth.dart';
 import '../../../domain/pets/profile.dart';
 import '../../../domain/pets/species.dart';
 import '../../providers/growth_providers.dart';
+import '../../widgets/big_text.dart';
 import '../../widgets/fit_tab.dart';
 import '../../widgets/pet2/pet_sprite.dart';
 import '../island/material_detail.dart';
@@ -185,11 +186,7 @@ class ZukanScreen extends ConsumerWidget {
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverGrid.count(
-                    crossAxisCount: 4,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 6,
-                    childAspectRatio: 0.9 / tall,
+                  sliver: _ItemGrid(
                     children: [
                       for (final m in IslandCatalog.materials)
                         _ItemCell(
@@ -217,11 +214,7 @@ class ZukanScreen extends ConsumerWidget {
                 ),
                 SliverPadding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                  sliver: SliverGrid.count(
-                    crossAxisCount: 4,
-                    mainAxisSpacing: 6,
-                    crossAxisSpacing: 6,
-                    childAspectRatio: 0.9 / tall,
+                  sliver: _ItemGrid(
                     children: [
                       for (final i in SpecialItems.all)
                         _ItemCell(
@@ -443,6 +436,39 @@ class _StageTile extends StatelessWidget {
   );
 }
 
+/// 素材・どうぐのます目。ふつうの文字では 4 列。文字が大きいときは列を減らし、
+/// 名前の長さに合わせて縦にのばす（名前が途中で切れないように）
+class _ItemGrid extends StatelessWidget {
+  const _ItemGrid({required this.children});
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isBigText(context)) {
+      return SliverGrid.count(
+        crossAxisCount: 4,
+        mainAxisSpacing: 6,
+        crossAxisSpacing: 6,
+        childAspectRatio: 0.9,
+        children: children,
+      );
+    }
+    final n = MediaQuery.textScalerOf(context).scale(10) >= 15 ? 2 : 3;
+    return SliverToBoxAdapter(
+      child: LayoutBuilder(
+        builder: (context, c) => Wrap(
+          spacing: 6,
+          runSpacing: 6,
+          children: [
+            for (final w in children)
+              SizedBox(width: (c.maxWidth - 6 * (n - 1)) / n, child: w),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// 島の素材・どうぐの 1 マス（まだの物は「？」。名前・絵は出さない）
 class _ItemCell extends StatelessWidget {
   const _ItemCell({
@@ -473,7 +499,7 @@ class _ItemCell extends StatelessWidget {
           Text(known ? icon : '？', style: const TextStyle(fontSize: 26)),
           Text(
             known ? name : '？？？',
-            maxLines: 2,
+            maxLines: linesFor(context, 2),
             textAlign: TextAlign.center,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 10),
